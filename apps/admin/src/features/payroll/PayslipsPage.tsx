@@ -1,0 +1,53 @@
+import { useQuery } from '@tanstack/react-query';
+import type { PayslipItem } from '@revotek/shared';
+import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { PageHeader } from '@/components/shared/StateViews';
+import { Badge } from '@/components/ui/badge';
+import { apiGet } from '@/lib/api/client';
+
+export function PayslipsPage() {
+  const payslipsQuery = useQuery({
+    queryKey: ['payroll', 'payslips'],
+    queryFn: () => apiGet<PayslipItem[]>('/payroll/payslips'),
+  });
+
+  const columns: DataTableColumn<PayslipItem>[] = [
+    { key: 'payslipNumber', header: 'Payslip #', exportValue: (r) => r.payslipNumber, render: (r) => <span className="font-mono text-xs font-semibold">{r.payslipNumber}</span> },
+    { key: 'payrollMonth', header: 'Month', exportValue: (r) => r.payrollMonth, render: (r) => <span className="font-mono text-xs">{r.payrollMonth}</span> },
+    { key: 'employeeName', header: 'Employee', exportValue: (r) => `${r.employeeCode} ${r.employeeName}`, render: (r) => `${r.employeeCode} — ${r.employeeName}` },
+    { key: 'grossPay', header: 'Gross', exportValue: (r) => r.grossPay, render: (r) => <span className="font-mono text-xs">₹{Number(r.grossPay).toLocaleString('en-IN')}</span> },
+    { key: 'netPay', header: 'Net Pay', exportValue: (r) => r.netPay, render: (r) => <span className="font-mono text-xs font-semibold">₹{Number(r.netPay).toLocaleString('en-IN')}</span> },
+    { key: 'runStatus', header: 'Run Status', exportValue: (r) => r.runStatus, render: (r) => <Badge variant={r.runStatus === 'paid' ? 'success' : 'outline'}>{r.runStatus.toUpperCase()}</Badge> },
+  ];
+
+  const rowActions: DataTableRowAction<PayslipItem>[] = [
+    {
+      label: 'Download Payslip PDF',
+      onClick: (r) => {
+        window.open(`/api/v1/payroll/payslips/${r.id}/pdf`, '_blank', 'noopener,noreferrer');
+      },
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Payslips"
+        description="View monthly salary payslips and download official PDF salary statements."
+      />
+
+      <DataTable
+        data={payslipsQuery.data?.data ?? []}
+        columns={columns}
+        isLoading={payslipsQuery.isLoading}
+        isError={payslipsQuery.isError}
+        errorMessage={payslipsQuery.error?.message}
+        onRetry={() => void payslipsQuery.refetch()}
+        onRefresh={() => void payslipsQuery.refetch()}
+        exportFilename="revotek-payslips"
+        rowActions={rowActions}
+        emptyTitle="No payslips generated yet"
+      />
+    </div>
+  );
+}

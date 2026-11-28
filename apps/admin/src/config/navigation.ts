@@ -1,0 +1,272 @@
+import {
+  BarChart3,
+  Bell,
+  Building2,
+  ClipboardCheck,
+  FileText,
+  IndianRupee,
+  LayoutDashboard,
+  Package,
+  Shield,
+  ShoppingCart,
+  Target,
+  Users,
+  Wallet,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react';
+
+export interface NavSubItem {
+  id: string;
+  label: string;
+  path: string;
+  permission?: string;
+  phaseLabel?: string;
+}
+
+export interface NavModule {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  permission?: string;
+  items: NavSubItem[];
+}
+
+export const NAV_MODULES: NavModule[] = [
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    icon: LayoutDashboard,
+    permission: 'dashboard.read',
+    items: [
+      { id: 'dashboard-overview', label: 'Overview', path: '/', permission: 'dashboard.read', phaseLabel: 'Phase 4' },
+      { id: 'dashboard-analytics', label: 'Business Analytics', path: '/analytics', permission: 'dashboard.read', phaseLabel: 'Phase 4' },
+    ],
+  },
+  {
+    id: 'hr',
+    label: 'HR Management',
+    icon: Users,
+    permission: 'hr.read',
+    items: [
+      { id: 'hr-employees', label: 'Employees', path: '/hr/employees', permission: 'employees.read', phaseLabel: 'Phase 5' },
+      { id: 'hr-departments', label: 'Departments', path: '/hr/departments', permission: 'departments.read', phaseLabel: 'Phase 5' },
+      { id: 'hr-designations', label: 'Designations', path: '/hr/designations', permission: 'designations.read', phaseLabel: 'Phase 5' },
+      { id: 'hr-attendance', label: 'Attendance', path: '/hr/attendance', permission: 'attendance.read', phaseLabel: 'Phase 6' },
+      { id: 'hr-leave', label: 'Leave Management', path: '/hr/leave', permission: 'leave.read', phaseLabel: 'Phase 6' },
+      { id: 'hr-holidays', label: 'Holidays', path: '/hr/holidays', permission: 'holidays.read', phaseLabel: 'Phase 6' },
+      { id: 'hr-shifts', label: 'Shifts', path: '/hr/shifts', permission: 'shifts.read', phaseLabel: 'Phase 6' },
+      { id: 'hr-documents', label: 'Employee Documents', path: '/hr/documents', permission: 'employee_documents.read', phaseLabel: 'Phase 5' },
+      { id: 'hr-performance', label: 'Performance Management', path: '/hr/performance', permission: 'performance.read', phaseLabel: 'Phase 5' },
+    ],
+  },
+  {
+    id: 'payroll',
+    label: 'Payroll Management',
+    icon: Wallet,
+    permission: 'payroll.read',
+    items: [
+      { id: 'payroll-structures', label: 'Salary Structure', path: '/payroll/salary-structures', permission: 'payroll.read', phaseLabel: 'Phase 14' },
+      { id: 'payroll-monthly', label: 'Monthly Payroll', path: '/payroll/monthly', permission: 'payroll.read', phaseLabel: 'Phase 14' },
+      { id: 'payroll-advances', label: 'Salary Advances', path: '/payroll/advances', permission: 'payroll.read', phaseLabel: 'Phase 14' },
+      { id: 'payroll-loans', label: 'Employee Loans', path: '/payroll/loans', permission: 'payroll.read', phaseLabel: 'Phase 14' },
+      { id: 'payroll-payslips', label: 'Payslips', path: '/payroll/payslips', permission: 'payslips.read', phaseLabel: 'Phase 14' },
+      { id: 'payroll-reports', label: 'Payroll Reports', path: '/payroll/reports', permission: 'payroll.export', phaseLabel: 'Phase 14' },
+    ],
+  },
+  {
+    id: 'tasks',
+    label: 'Task Management',
+    icon: ClipboardCheck,
+    permission: 'tasks.read',
+    items: [
+      { id: 'tasks-all', label: 'All Tasks', path: '/tasks', permission: 'tasks.read', phaseLabel: 'Phase 7' },
+      { id: 'tasks-new', label: 'Create Task', path: '/tasks/new', permission: 'tasks.create', phaseLabel: 'Phase 7' },
+      { id: 'tasks-assignments', label: 'Task Assignments', path: '/tasks/assignments', permission: 'tasks.assign', phaseLabel: 'Phase 7' },
+      { id: 'tasks-in-progress', label: 'In Progress', path: '/tasks/in-progress', permission: 'tasks.read', phaseLabel: 'Phase 7' },
+      { id: 'tasks-completed', label: 'Completed Tasks', path: '/tasks/completed', permission: 'tasks.read', phaseLabel: 'Phase 7' },
+      { id: 'tasks-overdue', label: 'Overdue Tasks', path: '/tasks/overdue', permission: 'tasks.read', phaseLabel: 'Phase 7' },
+      { id: 'tasks-reports', label: 'Task Reports', path: '/tasks/reports', permission: 'tasks.export', phaseLabel: 'Phase 7' },
+    ],
+  },
+  {
+    id: 'crm',
+    label: 'CRM Management',
+    icon: Target,
+    permission: 'crm.read',
+    items: [
+      { id: 'crm-leads', label: 'Leads / Inquiries', path: '/crm/leads', permission: 'leads.read', phaseLabel: 'Phase 8' },
+      { id: 'crm-sources', label: 'Lead Sources', path: '/crm/sources', permission: 'leads.read', phaseLabel: 'Phase 8' },
+      { id: 'crm-followups', label: 'Follow-ups', path: '/crm/follow-ups', permission: 'leads.read', phaseLabel: 'Phase 8' },
+      { id: 'crm-pipeline', label: 'Sales Pipeline', path: '/crm/pipeline', permission: 'leads.read', phaseLabel: 'Phase 8' },
+      { id: 'crm-lost', label: 'Lost Leads', path: '/crm/lost', permission: 'leads.read', phaseLabel: 'Phase 8' },
+      { id: 'crm-reports', label: 'CRM Reports', path: '/crm/reports', permission: 'crm.export', phaseLabel: 'Phase 8' },
+    ],
+  },
+  {
+    id: 'customers',
+    label: 'Customer Management',
+    icon: Building2,
+    permission: 'customers.read',
+    items: [
+      { id: 'customers-list', label: 'Customers', path: '/customers', permission: 'customers.read', phaseLabel: 'Phase 9' },
+      { id: 'customers-contacts', label: 'Customer Contacts', path: '/customers/contacts', permission: 'customers.read', phaseLabel: 'Phase 9' },
+      { id: 'customers-sites', label: 'Sites / Buildings', path: '/customers/sites', permission: 'sites.read', phaseLabel: 'Phase 9' },
+      { id: 'customers-elevators', label: 'Elevators', path: '/customers/elevators', permission: 'elevators.read', phaseLabel: 'Phase 9' },
+      { id: 'customers-history', label: 'Service History', path: '/customers/service-history', permission: 'elevators.read', phaseLabel: 'Phase 9' },
+    ],
+  },
+  {
+    id: 'documents',
+    label: 'Document Management',
+    icon: FileText,
+    permission: 'documents.read',
+    items: [
+      { id: 'docs-estimates', label: 'Estimates', path: '/documents/estimates', permission: 'estimates.read', phaseLabel: 'Phase 10' },
+      { id: 'docs-contracts', label: 'Contracts', path: '/documents/contracts', permission: 'contracts.read', phaseLabel: 'Phase 10' },
+      { id: 'docs-invoices', label: 'Invoices', path: '/documents/invoices', permission: 'invoices.read', phaseLabel: 'Phase 10' },
+      { id: 'docs-receipts', label: 'Receipts', path: '/documents/receipts', permission: 'receipts.read', phaseLabel: 'Phase 10' },
+      { id: 'docs-work-orders', label: 'Work Orders', path: '/documents/work-orders', permission: 'work_orders.read', phaseLabel: 'Phase 10' },
+      { id: 'docs-service-reports', label: 'Service Reports', path: '/documents/service-reports', permission: 'service_reports.read', phaseLabel: 'Phase 10' },
+      { id: 'docs-library', label: 'Document Library', path: '/documents/library', permission: 'documents.read', phaseLabel: 'Phase 10' },
+    ],
+  },
+  {
+    id: 'amc',
+    label: 'AMC Management',
+    icon: Wrench,
+    permission: 'amc.read',
+    items: [
+      { id: 'amc-contracts', label: 'AMC Contracts', path: '/amc/contracts', permission: 'amc.read', phaseLabel: 'Phase 11' },
+      { id: 'amc-active', label: 'Active AMC', path: '/amc/active', permission: 'amc.read', phaseLabel: 'Phase 11' },
+      { id: 'amc-expiring', label: 'Expiring AMC', path: '/amc/expiring', permission: 'amc.read', phaseLabel: 'Phase 11' },
+      { id: 'amc-expired', label: 'Expired AMC', path: '/amc/expired', permission: 'amc.read', phaseLabel: 'Phase 11' },
+      { id: 'amc-visits', label: 'AMC Visit Schedule', path: '/amc/visits', permission: 'amc.read', phaseLabel: 'Phase 11' },
+      { id: 'amc-reports', label: 'AMC Reports', path: '/amc/reports', permission: 'amc.export', phaseLabel: 'Phase 11' },
+    ],
+  },
+  {
+    id: 'inventory',
+    label: 'Inventory Management',
+    icon: Package,
+    permission: 'inventory.read',
+    items: [
+      { id: 'inv-items', label: 'Items / Materials', path: '/inventory/items', permission: 'inventory.read', phaseLabel: 'Phase 12' },
+      { id: 'inv-categories', label: 'Categories', path: '/inventory/categories', permission: 'inventory.read', phaseLabel: 'Phase 12' },
+      { id: 'inv-units', label: 'Units', path: '/inventory/units', permission: 'inventory.read', phaseLabel: 'Phase 12' },
+      { id: 'inv-warehouses', label: 'Warehouses', path: '/inventory/warehouses', permission: 'inventory.read', phaseLabel: 'Phase 12' },
+      { id: 'inv-stock-in', label: 'Stock In', path: '/inventory/stock-in', permission: 'inventory.write', phaseLabel: 'Phase 12' },
+      { id: 'inv-stock-out', label: 'Stock Out', path: '/inventory/stock-out', permission: 'inventory.write', phaseLabel: 'Phase 12' },
+      { id: 'inv-transfers', label: 'Stock Transfers', path: '/inventory/transfers', permission: 'inventory.write', phaseLabel: 'Phase 12' },
+      { id: 'inv-allocations', label: 'Material Allocation', path: '/inventory/allocations', permission: 'inventory.write', phaseLabel: 'Phase 12' },
+      { id: 'inv-ledger', label: 'Stock Ledger', path: '/inventory/ledger', permission: 'inventory.read', phaseLabel: 'Phase 12' },
+      { id: 'inv-low-stock', label: 'Low Stock Alerts', path: '/inventory/low-stock', permission: 'inventory.read', phaseLabel: 'Phase 12' },
+    ],
+  },
+  {
+    id: 'purchases',
+    label: 'Purchase Management',
+    icon: ShoppingCart,
+    permission: 'purchases.read',
+    items: [
+      { id: 'pur-suppliers', label: 'Suppliers', path: '/purchases/suppliers', permission: 'suppliers.read', phaseLabel: 'Phase 13' },
+      { id: 'pur-requests', label: 'Purchase Requests', path: '/purchases/requests', permission: 'purchases.read', phaseLabel: 'Phase 13' },
+      { id: 'pur-orders', label: 'Purchase Orders', path: '/purchases/orders', permission: 'purchases.read', phaseLabel: 'Phase 13' },
+      { id: 'pur-receipts', label: 'Goods Receipt', path: '/purchases/receipts', permission: 'purchases.read', phaseLabel: 'Phase 13' },
+      { id: 'pur-invoices', label: 'Supplier Invoices', path: '/purchases/invoices', permission: 'purchases.read', phaseLabel: 'Phase 13' },
+      { id: 'pur-returns', label: 'Purchase Returns', path: '/purchases/returns', permission: 'purchases.read', phaseLabel: 'Phase 13' },
+    ],
+  },
+  {
+    id: 'finance',
+    label: 'Finance Management',
+    icon: IndianRupee,
+    permission: 'finance.read',
+    items: [
+      { id: 'fin-expenses', label: 'Expenses', path: '/finance/expenses', permission: 'expenses.read', phaseLabel: 'Phase 15' },
+      { id: 'fin-categories', label: 'Expense Categories', path: '/finance/expense-categories', permission: 'expenses.read', phaseLabel: 'Phase 15' },
+      { id: 'fin-cust-pay', label: 'Customer Payments', path: '/finance/customer-payments', permission: 'payments.read', phaseLabel: 'Phase 15' },
+      { id: 'fin-sup-pay', label: 'Supplier Payments', path: '/finance/supplier-payments', permission: 'payments.read', phaseLabel: 'Phase 15' },
+      { id: 'fin-outstanding', label: 'Outstanding Payments', path: '/finance/outstanding', permission: 'payments.read', phaseLabel: 'Phase 15' },
+      { id: 'fin-reports', label: 'Financial Reports', path: '/finance/reports', permission: 'finance.export', phaseLabel: 'Phase 15' },
+    ],
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    icon: Bell,
+    items: [
+      { id: 'notif-all', label: 'All Notifications', path: '/notifications', phaseLabel: 'Phase 16' },
+      { id: 'notif-history', label: 'Notification History', path: '/notifications/history', phaseLabel: 'Phase 16' },
+      { id: 'notif-settings', label: 'Notification Settings', path: '/notifications/settings', phaseLabel: 'Phase 16' },
+    ],
+  },
+  {
+    id: 'reports',
+    label: 'Reports',
+    icon: BarChart3,
+    permission: 'reports.read',
+    items: [
+      { id: 'rep-hr', label: 'HR Reports', path: '/reports/hr', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-att', label: 'Attendance Reports', path: '/reports/attendance', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-pay', label: 'Payroll Reports', path: '/reports/payroll', permission: 'payroll.export', phaseLabel: 'Phase 16' },
+      { id: 'rep-tasks', label: 'Task Reports', path: '/reports/tasks', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-crm', label: 'CRM Reports', path: '/reports/crm', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-sales', label: 'Sales Reports', path: '/reports/sales', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-amc', label: 'AMC Reports', path: '/reports/amc', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-inv', label: 'Inventory Reports', path: '/reports/inventory', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-pur', label: 'Purchase Reports', path: '/reports/purchases', permission: 'reports.read', phaseLabel: 'Phase 16' },
+      { id: 'rep-fin', label: 'Finance Reports', path: '/reports/finance', permission: 'finance.export', phaseLabel: 'Phase 16' },
+    ],
+  },
+  {
+    id: 'administration',
+    label: 'Administration',
+    icon: Shield,
+    permission: 'admin.read',
+    items: [
+      { id: 'admin-users', label: 'User Management', path: '/admin/users', permission: 'users.read', phaseLabel: 'Phase 3' },
+      { id: 'admin-roles', label: 'Roles & Permissions', path: '/admin/roles', permission: 'roles.read', phaseLabel: 'Phase 3' },
+      { id: 'admin-workflows', label: 'Approval Workflows', path: '/admin/workflows', permission: 'workflows.read', phaseLabel: 'Phase 17' },
+      { id: 'admin-audit', label: 'Audit Logs', path: '/admin/audit-logs', permission: 'audit_logs.read', phaseLabel: 'Phase 17' },
+      { id: 'admin-company', label: 'Company Settings', path: '/admin/company-settings', permission: 'settings.read', phaseLabel: 'Phase 17' },
+      { id: 'admin-system', label: 'System Settings', path: '/admin/system-settings', permission: 'settings.read', phaseLabel: 'Phase 17' },
+    ],
+  },
+];
+
+export function filterNavigationByPermissions(
+  modules: NavModule[],
+  hasPermission: (permission?: string) => boolean,
+): NavModule[] {
+  return modules
+    .filter((mod) => hasPermission(mod.permission))
+    .map((mod) => ({
+      ...mod,
+      items: mod.items.filter((item) => hasPermission(item.permission)),
+    }))
+    .filter((mod) => mod.items.length > 0);
+}
+
+export interface BreadcrumbSegment {
+  label: string;
+  path?: string;
+}
+
+export function findBreadcrumbTrail(pathname: string): BreadcrumbSegment[] {
+  if (pathname === '/') {
+    return [{ label: 'Dashboard', path: '/' }, { label: 'Overview' }];
+  }
+
+  for (const mod of NAV_MODULES) {
+    const match = mod.items.find((item) => item.path === pathname);
+    if (match) {
+      return [
+        { label: mod.label, path: mod.items[0]?.path },
+        { label: match.label },
+      ];
+    }
+  }
+
+  return [{ label: 'Dashboard', path: '/' }, { label: 'Page' }];
+}

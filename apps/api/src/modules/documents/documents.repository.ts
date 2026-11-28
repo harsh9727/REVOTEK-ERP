@@ -1,0 +1,285 @@
+import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import type {
+  CommercialDocumentItem,
+  CommercialDocumentStatus,
+  CommercialDocumentType,
+  CreateCommercialDocumentInput,
+  ListCommercialDocumentsQuery,
+} from '@revotek/shared';
+import { getDb } from '../../db/index.js';
+import {
+  commercialDocumentItems,
+  commercialDocuments,
+  customers,
+  sites,
+} from '../../db/schema/index.js';
+
+const PREFIX_MAP: Record<CommercialDocumentType, string> = {
+  estimate: 'EST',
+  contract: 'CNT',
+  invoice: 'INV',
+  receipt: 'RCP',
+  work_order: 'WO',
+  service_report: 'SR',
+};
+
+export function calculateDocumentLineTotals(
+  items: CreateCommercialDocumentInput['items'],
+): {
+  computedItems: Array<{
+    description: string;
+    quantity: string;
+    unitPrice: string;
+    taxRatePercent: string;
+    lineSubtotal: string;
+    lineTax: string;
+    lineTotal: string;
+  }>;
+  subtotalAmount: string;
+  taxAmount: string;
+  totalAmount: string;
+} {
+  let subtotalCents = 0;
+  let taxCents = 0;
+
+  const computedItems = items.map((item) => {
+    const qty = Number(item.quantity);
+    const rate = Number(item.unitPrice);
+    const taxRate = Number(item.taxRatePercent);
+
+    const lineSubCents = Math.round(qty * rate * 100);
+    const lineTaxCents = Math.round(lineSubCents * (taxRate / 100));
+    const lineTotCents = lineSubCents + lineTaxCents;
+
+    subtotalCents += lineSubCents;
+    taxCents += lineTaxCents;
+
+    return {
+      description: item.description,
+      quantity: qty.toFixed(2),
+      unitPrice: rate.toFixed(2),
+      taxRatePercent: taxRate.toFixed(2),
+      lineSubtotal: (lineSubCents / 100).toFixed(2),
+      lineTax: (lineTaxCents / 100).toFixed(2),
+      lineTotal: (lineTotCents / 100).toFixed(2),
+    };
+  });
+
+  return {
+    computedItems,
+    subtotalAmount: (subtotalCents / 100).toFixed(2),
+    taxAmount: (taxCents / 100).toFixed(2),
+    totalAmount: ((subtotalCents + taxCents) / 100).toFixed(2),
+  };
+}
+
+export const documentsRepository = {
+  async list(
+    query: ListCommercialDocumentsQuery,
+  ): Promise<{ items: CommercialDocumentItem[]; totalItems: number }> {
+    const db = getDb();
+    const conditions: SQL[] = [isNull(commercialDocuments.deletedAt)];
+    if (query.documentType !== 'all') {
+      conditions.push(eq(commercialDocuments.documentType, query.documentType));
+    }
+    if (query.status !== 'all') {
+      conditions.push(eq(commercialDocuments.status, query.status));
+    }
+    if (query.search) {
+      const pattern = `%${query.search}%`;
+      const cond = or(
+        ilike(commercialDocuments.documentNumber, pattern),
+        ilike(commercialDocuments.subject, pattern),
+      );
+      if (cond) conditions.push(cond);
+    }
+
+    const whereClause = and(...conditions);
+    const [countRow] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(commercialDocuments)
+      .where(whereClause);
+
+    const totalItems = countRow?.count ?? 0;
+    if (totalItems === 0) return { items: [], totalItems: 0 };
+
+    const rows = await db
+      .select({
+        id: commercialDocuments.id,
+        documentNumber: commercialDocuments.documentNumber,
+        documentType: commercialDocuments.documentType,
+        customerId: commercialDocuments.customerId,
+        customerName: customers.companyName,
+        siteId: commercialDocuments.siteId,
+        siteName: sites.siteName,
+        issueDate: commercialDocuments.issueDate,
+        dueDate: commercialDocuments.dueDate,
+        subject: commercialDocuments.subject,
+        status: commercialDocuments.status,
+        subtotalAmount: commercialDocuments.subtotalAmount,
+        taxAmount: commercialDocuments.taxAmount,
+        totalAmount: commercialDocuments.totalAmount,
+        paidAmount: commercialDocuments.paidAmount,
+        notes: commercialDocuments.notes,
+        createdAt: commercialDocuments.createdAt,
+      })
+      .from(commercialDocuments)
+      .innerJoin(customers, eq(commercialDocuments.customerId, customers.id))
+      .leftJoin(sites, eq(commercialDocuments.siteId, sites.id))
+      .where(whereClause)
+      .orderBy(desc(commercialDocuments.issueDate), desc(commercialDocuments.createdAt))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize);
+
+    const docIds = rows.map((r) => r.id);
+    const itemRows = await db
+      .select()
+      .from(commercialDocumentItems)
+      .where(inArray(commercialDocumentItems.documentId, docIds));
+
+    const itemsMap = new Map<string, CommercialDocumentItem['items']>();
+    for (const row of itemRows) {
+      const list = itemsMap.get(row.documentId) ?? [];
+      list.push({
+        id: row.id,
+        description: row.description,
+        quantity: row.quantity,
+        unitPrice: row.unitPrice,
+        taxRatePercent: row.taxRatePercent,
+        lineSubtotal: row.lineSubtotal,
+        lineTax: row.lineTax,
+        lineTotal: row.lineTotal,
+      });
+      itemsMap.set(row.documentId, list);
+    }
+
+    return {
+      totalItems,
+      items: rows.map((r) => ({
+        ...r,
+        siteName: r.siteName ?? null,
+        items: itemsMap.get(r.id) ?? [],
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  },
+
+  async findById(id: string): Promise<CommercialDocumentItem | null> {
+    const db = getDb();
+    const [row] = await db
+      .select({
+        id: commercialDocuments.id,
+        documentNumber: commercialDocuments.documentNumber,
+        documentType: commercialDocuments.documentType,
+        customerId: commercialDocuments.customerId,
+        customerName: customers.companyName,
+        siteId: commercialDocuments.siteId,
+        siteName: sites.siteName,
+        issueDate: commercialDocuments.issueDate,
+        dueDate: commercialDocuments.dueDate,
+        subject: commercialDocuments.subject,
+        status: commercialDocuments.status,
+        subtotalAmount: commercialDocuments.subtotalAmount,
+        taxAmount: commercialDocuments.taxAmount,
+        totalAmount: commercialDocuments.totalAmount,
+        paidAmount: commercialDocuments.paidAmount,
+        notes: commercialDocuments.notes,
+        createdAt: commercialDocuments.createdAt,
+      })
+      .from(commercialDocuments)
+      .innerJoin(customers, eq(commercialDocuments.customerId, customers.id))
+      .leftJoin(sites, eq(commercialDocuments.siteId, sites.id))
+      .where(and(eq(commercialDocuments.id, id), isNull(commercialDocuments.deletedAt)))
+      .limit(1);
+
+    if (!row) return null;
+    const items = await db
+      .select()
+      .from(commercialDocumentItems)
+      .where(eq(commercialDocumentItems.documentId, id));
+
+    return {
+      ...row,
+      siteName: row.siteName ?? null,
+      items: items.map((i) => ({
+        id: i.id,
+        description: i.description,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        taxRatePercent: i.taxRatePercent,
+        lineSubtotal: i.lineSubtotal,
+        lineTax: i.lineTax,
+        lineTotal: i.lineTotal,
+      })),
+      createdAt: row.createdAt.toISOString(),
+    };
+  },
+
+  async createDocumentTransaction(
+    input: CreateCommercialDocumentInput,
+    actorUserId: string,
+  ): Promise<string> {
+    const db = getDb();
+    const totals = calculateDocumentLineTotals(input.items);
+
+    return db.transaction(async (tx) => {
+      const [countRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(commercialDocuments)
+        .where(eq(commercialDocuments.documentType, input.documentType));
+
+      const prefix = PREFIX_MAP[input.documentType];
+      const documentNumber = `${prefix}-${String((countRow?.count ?? 0) + 1).padStart(4, '0')}`;
+
+      const [created] = await tx
+        .insert(commercialDocuments)
+        .values({
+          documentNumber,
+          documentType: input.documentType,
+          customerId: input.customerId,
+          siteId: input.siteId ?? null,
+          issueDate: input.issueDate,
+          dueDate: input.dueDate || null,
+          subject: input.subject,
+          status: 'draft',
+          subtotalAmount: totals.subtotalAmount,
+          taxAmount: totals.taxAmount,
+          totalAmount: totals.totalAmount,
+          notes: input.notes || null,
+          createdBy: actorUserId,
+          updatedBy: actorUserId,
+        })
+        .returning({ id: commercialDocuments.id });
+
+      if (!created) throw new Error('Failed to create commercial document');
+
+      await tx.insert(commercialDocumentItems).values(
+        totals.computedItems.map((item) => ({
+          documentId: created.id,
+          ...item,
+        })),
+      );
+
+      return created.id;
+    });
+  },
+
+  async updateStatus(
+    id: string,
+    status: CommercialDocumentStatus,
+    actorUserId: string,
+  ): Promise<void> {
+    const db = getDb();
+    await db
+      .update(commercialDocuments)
+      .set({
+        status,
+        ...(status === 'approved' || status === 'issued'
+          ? { approvedByUserId: actorUserId, approvedAt: new Date() }
+          : {}),
+        updatedBy: actorUserId,
+        updatedAt: new Date(),
+      })
+      .where(eq(commercialDocuments.id, id));
+  },
+};

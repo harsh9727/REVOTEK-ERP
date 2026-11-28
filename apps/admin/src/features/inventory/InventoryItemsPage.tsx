@@ -1,0 +1,239 @@
+import * as React from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  createInventoryItemSchema,
+  type CreateInventoryItemInput,
+  type InventoryItemRecord,
+  type ItemCategoryItem,
+  type UnitItem,
+} from '@revotek/shared';
+import { AlertTriangle, Plus } from 'lucide-react';
+import { useForm } from 'react-hook-form';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
+import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { PageHeader } from '@/components/shared/StateViews';
+import { useToast } from '@/components/shared/ToastProvider';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { apiGet, apiPost } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/permissions';
+
+export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: boolean }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const { hasPermission } = useAuth();
+  const [open, setOpen] = React.useState(false);
+
+  const itemsQuery = useQuery({
+    queryKey: ['inventory', 'items', { lowStockOnly }],
+    queryFn: () =>
+      apiGet<InventoryItemRecord[]>(
+        lowStockOnly ? '/inventory/items?lowStockOnly=true' : '/inventory/items',
+      ),
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: ['inventory', 'categories'],
+    queryFn: () => apiGet<ItemCategoryItem[]>('/inventory/categories'),
+  });
+
+  const unitsQuery = useQuery({
+    queryKey: ['inventory', 'units'],
+    queryFn: () => apiGet<UnitItem[]>('/inventory/units'),
+  });
+
+  const categories = React.useMemo(
+    () => (categoriesQuery.data?.data ?? []).filter((c) => c.isActive),
+    [categoriesQuery.data],
+  );
+  const units = React.useMemo(() => unitsQuery.data?.data ?? [], [unitsQuery.data]);
+
+  const form = useForm<CreateInventoryItemInput>({
+    resolver: zodResolver(createInventoryItemSchema),
+    defaultValues: {
+      name: '',
+      categoryId: '',
+      unitId: '',
+      reorderLevel: 5,
+      unitCost: 0,
+      isActive: true,
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (payload: CreateInventoryItemInput) => apiPost('/inventory/items', payload),
+    onSuccess: () => {
+      toast.success('Inventory item created');
+      setOpen(false);
+      form.reset();
+      void queryClient.invalidateQueries({ queryKey: ['inventory', 'items'] });
+    },
+    onError: (err) => toast.error('Creation failed', err.message),
+  });
+
+  const columns: DataTableColumn<InventoryItemRecord>[] = [
+    {
+      key: 'sku',
+      header: 'SKU',
+      exportValue: (r) => r.sku,
+      render: (r) => <span className="font-mono text-xs font-semibold">{r.sku}</span>,
+    },
+    {
+      key: 'name',
+      header: 'Item / Material',
+      exportValue: (r) => r.name,
+      render: (r) => <span className="font-medium">{r.name}</span>,
+    },
+    {
+      key: 'categoryName',
+      header: 'Category',
+      exportValue: (r) => r.categoryName,
+      render: (r) => r.categoryName,
+    },
+    {
+      key: 'totalOnHand',
+      header: 'On Hand',
+      exportValue: (r) => `${r.totalOnHand} ${r.unitCode}`,
+      render: (r) => (
+        <span className="font-mono text-xs font-semibold">
+          {r.totalOnHand} {r.unitCode}
+        </span>
+      ),
+    },
+    {
+      key: 'reorderLevel',
+      header: 'Reorder Level',
+      exportValue: (r) => r.reorderLevel,
+      render: (r) => <span className="font-mono text-xs">{r.reorderLevel}</span>,
+    },
+    {
+      key: 'unitCost',
+      header: 'Unit Cost (INR)',
+      exportValue: (r) => r.unitCost,
+      render: (r) => (
+        <span className="font-mono text-xs">
+          ₹{Number(r.unitCost).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+        </span>
+      ),
+    },
+    {
+      key: 'isLowStock',
+      header: 'Stock Health',
+      exportValue: (r) => (r.isLowStock ? 'Low Stock' : 'Healthy'),
+      render: (r) =>
+        r.isLowStock ? (
+          <Badge variant="destructive" className="gap-1">
+            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+            Low Stock
+          </Badge>
+        ) : (
+          <Badge variant="success">Healthy</Badge>
+        ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={lowStockOnly ? 'Low Stock Alerts' : 'Items / Materials'}
+        description={
+          lowStockOnly
+            ? 'Elevator spare parts, ropes, motors, and controllers at or below reorder threshold.'
+            : 'Manage elevator installation and maintenance SKUs, categories, and reorder thresholds.'
+        }
+        actions={
+          !lowStockOnly && hasPermission('inventory.write') ? (
+            <Button type="button" onClick={() => setOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add Item SKU
+            </Button>
+          ) : null
+        }
+      />
+
+      <DataTable
+        data={itemsQuery.data?.data ?? []}
+        columns={columns}
+        isLoading={itemsQuery.isLoading}
+        isError={itemsQuery.isError}
+        errorMessage={itemsQuery.error?.message}
+        onRetry={() => void itemsQuery.refetch()}
+        onRefresh={() => void itemsQuery.refetch()}
+        exportFilename={lowStockOnly ? 'revotek-low-stock-alerts' : 'revotek-inventory-items'}
+        emptyTitle={lowStockOnly ? 'No low stock alerts' : 'No inventory items yet'}
+        emptyDescription={
+          lowStockOnly
+            ? 'All active spare parts and materials are currently above their reorder levels.'
+            : 'Create an inventory item SKU after configuring categories and units.'
+        }
+      />
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Inventory Item</DialogTitle>
+            <DialogDescription>
+              Register an elevator spare part, cable, controller, or consumable SKU.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={form.handleSubmit((data) => createMutation.mutate(data))}
+          >
+            <TextInputField control={form.control} name="name" label="Item Name" required />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                control={form.control}
+                name="categoryId"
+                label="Category"
+                required
+                options={categories.map((c) => ({ value: c.id, label: `${c.code} - ${c.name}` }))}
+              />
+              <SelectField
+                control={form.control}
+                name="unitId"
+                label="Unit of Measure"
+                required
+                options={units.map((u) => ({ value: u.id, label: `${u.code} - ${u.name}` }))}
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInputField
+                control={form.control}
+                name="reorderLevel"
+                label="Reorder Level"
+                type="number"
+                required
+              />
+              <TextInputField
+                control={form.control}
+                name="unitCost"
+                label="Standard Unit Cost (INR)"
+                type="number"
+                required
+              />
+            </div>
+            <CheckboxField control={form.control} name="isActive" label="Active SKU" />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending ? 'Creating...' : 'Create Item'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

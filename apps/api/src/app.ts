@@ -1,0 +1,87 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express, { type Express } from 'express';
+import helmet from 'helmet';
+import swaggerUi from 'swagger-ui-express';
+import { APP_CONSTANTS } from '@revotek/shared';
+import { getEnv } from './config/env.js';
+import { openApiSpec } from './docs/openapi.js';
+import { errorHandler } from './middleware/error-handler.js';
+import { createHttpLogger } from './middleware/http-logger.js';
+import { notFoundHandler } from './middleware/not-found.js';
+import { createApiRateLimiter } from './middleware/rate-limit.js';
+import { requestIdMiddleware } from './middleware/request-id.js';
+import { createAdminRouter } from './modules/admin/admin.routes.js';
+import { createAmcRouter } from './modules/amc/amc.routes.js';
+import { createAttendanceRouter } from './modules/attendance/attendance.routes.js';
+import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createCrmRouter } from './modules/crm/crm.routes.js';
+import { createCustomersRouter } from './modules/customers/customers.routes.js';
+import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
+import { createDocumentsRouter } from './modules/documents/documents.routes.js';
+import { createFinanceRouter } from './modules/finance/finance.routes.js';
+import { createHealthRouter } from './modules/health/health.routes.js';
+import { createHrRouter } from './modules/hr/hr.routes.js';
+import { createInventoryRouter } from './modules/inventory/inventory.routes.js';
+import { createMediaRouter } from './modules/media/media.routes.js';
+import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
+import { createPayrollRouter } from './modules/payroll/payroll.routes.js';
+import { createPurchasesRouter } from './modules/purchases/purchases.routes.js';
+import { createReportsRouter } from './modules/reports/reports.routes.js';
+import { createRolesRouter } from './modules/roles/roles.routes.js';
+import { createTasksRouter } from './modules/tasks/tasks.routes.js';
+import { createUsersRouter } from './modules/users/users.routes.js';
+
+export function createApp(): Express {
+  const env = getEnv();
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.use(requestIdMiddleware);
+  app.use(createHttpLogger());
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN,
+      credentials: true,
+    }),
+  );
+  app.use(cookieParser());
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+  app.use(APP_CONSTANTS.apiBasePath, createApiRateLimiter());
+
+  const apiRouter = express.Router();
+  apiRouter.use('/health', createHealthRouter());
+  apiRouter.use('/admin', createAdminRouter());
+  apiRouter.use('/amc', createAmcRouter());
+  apiRouter.use('/auth', createAuthRouter());
+  apiRouter.use('/attendance', createAttendanceRouter());
+  apiRouter.use('/crm', createCrmRouter());
+  apiRouter.use('/customers', createCustomersRouter());
+  apiRouter.use('/dashboard', createDashboardRouter());
+  apiRouter.use('/documents', createDocumentsRouter());
+  apiRouter.use('/finance', createFinanceRouter());
+  apiRouter.use('/hr', createHrRouter());
+  apiRouter.use('/inventory', createInventoryRouter());
+  apiRouter.use('/media', createMediaRouter());
+  apiRouter.use('/notifications', createNotificationsRouter());
+  apiRouter.use('/payroll', createPayrollRouter());
+  apiRouter.use('/purchases', createPurchasesRouter());
+  apiRouter.use('/reports', createReportsRouter());
+  apiRouter.use('/tasks', createTasksRouter());
+  apiRouter.use('/users', createUsersRouter());
+  apiRouter.use('/roles', createRolesRouter());
+
+  apiRouter.get('/openapi.json', (_req, res) => {
+    res.json(openApiSpec);
+  });
+  apiRouter.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+
+  app.use(APP_CONSTANTS.apiBasePath, apiRouter);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

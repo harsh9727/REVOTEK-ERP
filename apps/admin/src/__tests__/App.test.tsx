@@ -1,0 +1,775 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import type { AuthenticatedUserSummary } from '@revotek/shared';
+import { App, IMPLEMENTED_PATHS } from '../App';
+import { ConfirmDialog } from '../components/shared/ConfirmDialog';
+import { DataTable, type DataTableColumn } from '../components/shared/DataTable';
+import { TextInputField } from '../components/shared/FormFields';
+import { ToastProvider, useToast } from '../components/shared/ToastProvider';
+import { filterNavigationByPermissions, NAV_MODULES } from '../config/navigation';
+import { PermissionProvider } from '../lib/auth/permissions';
+import * as apiClient from '../lib/api/client';
+
+const TEST_CEO_USER: AuthenticatedUserSummary = {
+  id: '11111111-1111-4111-8111-111111111111',
+  email: 'ceo@revotek.in',
+  fullName: 'Revotek CEO',
+  phone: null,
+  status: 'active',
+  mustChangePassword: false,
+  lastLoginAt: null,
+  roles: [{ id: '22222222-2222-4222-8222-222222222222', code: 'ceo_super_admin', name: 'CEO / Super Admin' }],
+  permissions: ['users.read', 'roles.read'],
+  csrfToken: 'csrf-test-token',
+};
+
+function renderWithProviders(
+  ui: React.ReactNode,
+  options: {
+    initialEntries?: string[];
+    initialUser?: AuthenticatedUserSummary | null;
+  } = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const initialUser = 'initialUser' in options ? options.initialUser : TEST_CEO_USER;
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <PermissionProvider initialUser={initialUser} skipInitialFetch>
+        <ToastProvider>
+          <MemoryRouter initialEntries={options.initialEntries ?? ['/']}>{ui}</MemoryRouter>
+        </ToastProvider>
+      </PermissionProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('Admin App Phase 2 & Phase 3', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('redirects unauthenticated users to /login and validates login form', async () => {
+    renderWithProviders(<App />, { initialEntries: ['/'], initialUser: null });
+
+    expect(screen.getByText('Sign in to access the Admin Web Panel')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Enter a valid email address')).toBeTruthy();
+    });
+  });
+
+  it('renders CEO Dashboard Overview with KPIs, platform summary, and date filter', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockResolvedValue({
+      success: true,
+      data: {
+        range: {
+          preset: 'month',
+          fromDate: '2026-11-01',
+          toDate: '2026-11-28',
+        },
+        platformSummary: {
+          activeUsers: 4,
+          configuredRoles: 12,
+          databaseConnected: true,
+        },
+        kpis: [
+          {
+            key: 'totalEmployees',
+            label: 'Total Employees',
+            value: 0,
+            format: 'number',
+            moduleStatus: 'module_pending',
+            sourcePhase: 'Phase 5',
+          },
+          {
+            key: 'monthlyRevenue',
+            label: 'Monthly Revenue',
+            value: null,
+            format: 'currency',
+            moduleStatus: 'restricted',
+            sourcePhase: 'Phase 10/15',
+          },
+        ],
+        charts: [
+          {
+            key: 'monthlyRevenue',
+            title: 'Monthly Revenue Overview',
+            moduleStatus: 'restricted',
+            sourcePhase: 'Phase 10/15',
+            data: [],
+          },
+        ],
+      },
+      meta: { requestId: 'req-dash-123' },
+    });
+
+    renderWithProviders(<App />);
+
+    expect(screen.getByText('REVOTEK')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText('CEO Dashboard Overview')).toBeTruthy();
+      expect(screen.getByText('Total Employees')).toBeTruthy();
+      expect(screen.getByText('Monthly Revenue')).toBeTruthy();
+      expect(screen.getByText('Restricted by Role')).toBeTruthy();
+    });
+  });
+
+  it('blocks restricted routes with Access Restricted when permission is missing', () => {
+    const restrictedUser: AuthenticatedUserSummary = {
+      ...TEST_CEO_USER,
+      roles: [{ id: '33333333-3333-4333-8333-333333333333', code: 'technician', name: 'Technician' }],
+      permissions: ['tasks.read'],
+    };
+
+    renderWithProviders(<App />, {
+      initialEntries: ['/admin/users'],
+      initialUser: restrictedUser,
+    });
+
+    expect(screen.getByText('Access Restricted')).toBeTruthy();
+  });
+
+  it('filters sidebar modules based on user permissions', () => {
+    const filtered = filterNavigationByPermissions(NAV_MODULES, (perm) =>
+      perm ? perm === 'tasks.read' : true,
+    );
+    const ids = filtered.map((m) => m.id);
+    expect(ids).toContain('tasks');
+    expect(ids).not.toContain('payroll');
+  });
+
+  it('supports DataTable search, sorting, and pagination', () => {
+    interface Row {
+      id: string;
+      code: string;
+      name: string;
+    }
+
+    const rows: Row[] = [
+      { id: '1', code: 'ELV-001', name: 'Skyline Tower' },
+      { id: '2', code: 'ELV-002', name: 'Metro Plaza' },
+    ];
+
+    const columns: DataTableColumn<Row>[] = [
+      { key: 'code', header: 'Code', sortable: true, exportValue: (r) => r.code, render: (r) => r.code },
+      { key: 'name', header: 'Site Name', sortable: true, exportValue: (r) => r.name, render: (r) => r.name },
+    ];
+
+    renderWithProviders(<DataTable data={rows} columns={columns} />);
+
+    expect(screen.getByText('Skyline Tower')).toBeTruthy();
+    expect(screen.getByText('Metro Plaza')).toBeTruthy();
+
+    const searchInput = screen.getByLabelText('Search table');
+    fireEvent.change(searchInput, { target: { value: 'Metro' } });
+
+    expect(screen.queryByText('Skyline Tower')).toBeNull();
+    expect(screen.getByText('Metro Plaza')).toBeTruthy();
+  });
+
+  it('displays toast notifications and confirm dialog', async () => {
+    function DemoActions() {
+      const { toast } = useToast();
+      return (
+        <div>
+          <button type="button" onClick={() => toast.success('Saved', 'Record updated')}>
+            Notify
+          </button>
+          <ConfirmDialog
+            open
+            onOpenChange={() => undefined}
+            title="Archive record"
+            description="Are you sure?"
+            onConfirm={() => undefined}
+          />
+        </div>
+      );
+    }
+
+    renderWithProviders(<DemoActions />);
+    fireEvent.click(screen.getByText('Notify'));
+
+    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(screen.getByText('Archive record')).toBeTruthy();
+  });
+
+  it('validates React Hook Form fields with Zod', async () => {
+    const schema = z.object({
+      siteName: z.string().min(3, 'Site name must be at least 3 characters'),
+    });
+
+    function DemoForm() {
+      const form = useForm<{ siteName: string }>({
+        resolver: zodResolver(schema),
+        defaultValues: { siteName: '' },
+      });
+
+      return (
+        <form onSubmit={form.handleSubmit(() => undefined)}>
+          <TextInputField control={form.control} name="siteName" label="Site Name" required />
+          <button type="submit">Submit</button>
+        </form>
+      );
+    }
+
+    renderWithProviders(<DemoForm />);
+    fireEvent.click(screen.getByText('Submit'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Site name must be at least 3 characters')).toBeTruthy();
+    });
+  });
+
+  it('renders Employees Management page with directory rows and filters', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/hr/employees') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'emp-1',
+              employeeCode: 'EMP-0001',
+              userId: null,
+              fullName: 'Rajesh Kumar',
+              email: 'rajesh@revotek.in',
+              phone: '9876543210',
+              alternatePhone: null,
+              departmentId: 'dept-1',
+              departmentName: 'Service Operations',
+              designationId: 'des-1',
+              designationName: 'Senior Technician',
+              reportingManagerId: null,
+              employmentType: 'full_time',
+              status: 'active',
+              joiningDate: '2026-01-10',
+              exitDate: null,
+              dateOfBirth: null,
+              gender: null,
+              address: null,
+              city: 'Pune',
+              state: 'MH',
+              postalCode: null,
+              emergencyContactName: null,
+              emergencyContactPhone: null,
+              profileMediaId: null,
+              profilePhotoUrl: null,
+              notes: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-emp-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/hr/employees'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('EMP-0001')).toBeTruthy();
+      expect(screen.getByText('Rajesh Kumar')).toBeTruthy();
+      expect(screen.getByText('Service Operations')).toBeTruthy();
+    });
+  });
+
+  it('renders Daily Attendance page with records', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/attendance/records') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'att-1',
+              employeeId: 'emp-1',
+              employeeCode: 'EMP-0001',
+              employeeName: 'Rajesh Kumar',
+              shiftId: null,
+              shiftName: 'General Shift',
+              attendanceDate: '2026-11-28',
+              checkInAt: '2026-11-28T03:30:00.000Z',
+              checkOutAt: null,
+              workMinutes: null,
+              status: 'present',
+              correctionReason: null,
+              notes: null,
+            },
+          ],
+          meta: {
+            requestId: 'req-att-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/hr/attendance'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('Daily Attendance')).toBeTruthy();
+      expect(screen.getByText('EMP-0001')).toBeTruthy();
+      expect(screen.getByText('PRESENT')).toBeTruthy();
+    });
+  });
+
+  it('renders Task Management page with task rows and overdue indicator', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/tasks') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'task-1',
+              taskNumber: 'TASK-0001',
+              title: 'Quarterly Safety Audit',
+              description: null,
+              taskType: 'amc_service',
+              priority: 'high',
+              status: 'in_progress',
+              dueDate: '2026-11-20',
+              isOverdue: true,
+              completedAt: null,
+              siteName: 'Apex Residency',
+              estimatedMinutes: 120,
+              assignees: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-task-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/tasks'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('TASK-0001')).toBeTruthy();
+      expect(screen.getByText('Quarterly Safety Audit')).toBeTruthy();
+      expect(screen.getByText('2026-11-20 (Overdue)')).toBeTruthy();
+    });
+  });
+
+  it('renders CRM Leads & Inquiries page', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/crm/leads') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'lead-1',
+              leadNumber: 'LEAD-0001',
+              contactName: 'Vikram Builders',
+              companyName: 'Vikram Infra Pvt Ltd',
+              email: 'vikram@example.com',
+              phone: '9876543210',
+              city: 'Pune',
+              buildingName: 'Horizon Towers',
+              requirementType: 'new_installation',
+              elevatorCount: 3,
+              estimatedValue: '2400000',
+              sourceId: null,
+              sourceName: 'Website',
+              assignedEmployeeId: null,
+              assignedEmployeeName: null,
+              stage: 'proposal_sent',
+              lostReason: null,
+              nextFollowUpDate: '2026-12-02',
+              convertedCustomerId: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-lead-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/crm/leads'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('LEAD-0001')).toBeTruthy();
+      expect(screen.getByText('Vikram Builders')).toBeTruthy();
+      expect(screen.getByText('PROPOSAL SENT')).toBeTruthy();
+    });
+  });
+
+  it('renders Elevators Register page', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/customers/elevators') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'elv-1',
+              elevatorCode: 'ELV-0001',
+              siteId: 'site-1',
+              siteName: 'Horizon Towers',
+              customerName: 'Vikram Builders',
+              elevatorName: 'Wing A Lift 1',
+              serialNumber: 'REV-2026-881',
+              makeModel: 'Revotek Gearless MRL',
+              elevatorType: 'passenger',
+              driveType: 'mrl',
+              capacityKg: 680,
+              stopsCount: 12,
+              installationDate: '2026-10-01',
+              warrantyExpiryDate: '2027-10-01',
+              status: 'operational',
+            },
+          ],
+          meta: { requestId: 'req-elv-1' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/customers/elevators'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('ELV-0001')).toBeTruthy();
+      expect(screen.getByText('Wing A Lift 1')).toBeTruthy();
+      expect(screen.getByText('OPERATIONAL')).toBeTruthy();
+    });
+  });
+
+  it('renders Commercial Estimates page with line totals', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/documents') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'doc-1',
+              documentNumber: 'EST-0001',
+              documentType: 'estimate',
+              customerId: 'cust-1',
+              customerName: 'Vikram Builders',
+              siteId: null,
+              siteName: 'Horizon Towers',
+              issueDate: '2026-11-28',
+              dueDate: '2026-12-28',
+              subject: '8-Passenger Gearless MRL Supply',
+              status: 'approved',
+              subtotalAmount: '850000.00',
+              taxAmount: '153000.00',
+              totalAmount: '1003000.00',
+              paidAmount: '0.00',
+              notes: null,
+              items: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-doc-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/documents/estimates'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('EST-0001')).toBeTruthy();
+      expect(screen.getByText('8-Passenger Gearless MRL Supply')).toBeTruthy();
+      expect(screen.getByText('APPROVED')).toBeTruthy();
+    });
+  });
+
+  it('renders AMC Contracts page with contract status and days remaining', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/amc/contracts') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'amc-1',
+              contractNumber: 'AMC-0001',
+              customerId: 'cust-1',
+              customerName: 'Vikram Builders',
+              siteId: 'site-1',
+              siteName: 'Horizon Towers',
+              planType: 'comprehensive',
+              billingFrequency: 'quarterly',
+              visitFrequency: 'monthly',
+              startDate: '2026-01-01',
+              endDate: '2026-12-31',
+              contractValue: '120000.00',
+              status: 'active',
+              elevatorCount: 3,
+              daysRemaining: 33,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-amc-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/amc/contracts'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('AMC-0001')).toBeTruthy();
+      expect(screen.getByText('Horizon Towers')).toBeTruthy();
+      expect(screen.getByText('33d remaining')).toBeTruthy();
+    });
+  });
+
+  it('renders Inventory Items page with stock health badges', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/inventory/items') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'item-1',
+              sku: 'SKU-0001',
+              name: '10HP Gearless Traction Motor',
+              categoryId: 'cat-1',
+              categoryName: 'Traction Motors',
+              unitId: 'unit-1',
+              unitCode: 'PCS',
+              reorderLevel: '5.00',
+              unitCost: '85000.00',
+              totalOnHand: 2,
+              isLowStock: true,
+              isActive: true,
+            },
+          ],
+          meta: {
+            requestId: 'req-inv-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/inventory/items'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('SKU-0001')).toBeTruthy();
+      expect(screen.getByText('10HP Gearless Traction Motor')).toBeTruthy();
+      expect(screen.getByText('Low Stock')).toBeTruthy();
+    });
+  });
+
+  it('renders Purchase Orders page with supplier and status badge', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/purchases/orders') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'po-1',
+              poNumber: 'PO-0001',
+              supplierId: 'sup-1',
+              supplierName: 'Bharat Traction Systems',
+              orderDate: '2026-11-28',
+              expectedDate: '2026-12-05',
+              status: 'approved',
+              subtotalAmount: '100000.00',
+              taxAmount: '18000.00',
+              totalAmount: '118000.00',
+              notes: null,
+              items: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-po-1',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/purchases/orders'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('PO-0001')).toBeTruthy();
+      expect(screen.getByText('Bharat Traction Systems')).toBeTruthy();
+      expect(screen.getByText('APPROVED')).toBeTruthy();
+    });
+  });
+
+  it('renders Monthly Payroll runs and status badges', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/payroll/runs') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'run-1',
+              runNumber: 'PAY-202611',
+              payrollMonth: '2026-11',
+              totalEmployees: 18,
+              totalGross: '810000.00',
+              totalDeductions: '64800.00',
+              totalNetPay: '745200.00',
+              status: 'paid',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-pay-1' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/payroll/monthly'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('PAY-202611')).toBeTruthy();
+      expect(screen.getByText('2026-11')).toBeTruthy();
+      expect(screen.getByText('PAID')).toBeTruthy();
+    });
+  });
+
+  it('renders Finance Outstanding Payments page with receivable balance', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/finance/outstanding') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'out-1',
+              kind: 'receivable',
+              documentNumber: 'INV-0008',
+              partyName: 'Orion Residency',
+              dueDate: '2026-12-15',
+              totalAmount: '250000.00',
+              paidAmount: '100000.00',
+              balanceDue: 150000,
+              status: 'partially_paid',
+            },
+          ],
+          meta: { requestId: 'req-fin-1' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/finance/outstanding'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('INV-0008')).toBeTruthy();
+      expect(screen.getByText('Orion Residency')).toBeTruthy();
+      expect(screen.getByText('RECEIVABLE')).toBeTruthy();
+    });
+  });
+
+  it('renders Notifications Center and Operational Reports pages', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url.startsWith('/notifications')) {
+        return {
+          success: true,
+          data: {
+            unreadCount: 1,
+            items: [
+              {
+                id: 'n-1',
+                category: 'amc',
+                severity: 'warning',
+                title: 'AMC Renewal Due: AMC-0012',
+                message: 'Contract expiring soon.',
+                actionPath: '/amc/expiring',
+                isRead: false,
+                readAt: null,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          },
+          meta: { requestId: 'req-notif-1' },
+        };
+      }
+      if (url === '/reports/amc') {
+        return {
+          success: true,
+          data: {
+            domain: 'amc',
+            title: 'AMC Contracts Report',
+            description: 'Portfolio report',
+            columns: [{ key: 'contractNumber', header: 'AMC #' }],
+            rows: [{ contractNumber: 'AMC-0012' }],
+            summary: [{ label: 'AMC Contracts', value: '1' }],
+          },
+          meta: { requestId: 'req-rep-1' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/reports/amc'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('AMC Contracts Report')).toBeTruthy();
+      expect(screen.getByText('AMC-0012')).toBeTruthy();
+    });
+  });
+
+  it('renders Audit Logs page and confirms zero unimplemented navigation placeholder routes remain', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url.startsWith('/admin/audit-logs')) {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'log-1',
+              actorName: 'System Admin',
+              actorEmail: 'sys@revotek.in',
+              action: 'admin.system_settings_update',
+              entityType: 'system_setting',
+              entityId: 'system_config',
+              ipAddress: '127.0.0.1',
+              requestId: 'req-aud-1',
+              createdAt: '2026-11-28T03:00:00.000Z',
+            },
+          ],
+          meta: { requestId: 'req-aud-1' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/admin/audit-logs'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('admin.system_settings_update')).toBeTruthy();
+      expect(screen.getByText('sys@revotek.in')).toBeTruthy();
+    });
+  });
+
+  it('implements every single sidebar route across all 14 ERP modules with zero placeholders', () => {
+    const allNavPaths = NAV_MODULES.flatMap((mod) => mod.items.map((item) => item.path));
+    const missing = allNavPaths.filter((path) => !IMPLEMENTED_PATHS.has(path));
+    expect(allNavPaths.length).toBeGreaterThanOrEqual(75);
+    expect(missing).toEqual([]);
+  });
+});

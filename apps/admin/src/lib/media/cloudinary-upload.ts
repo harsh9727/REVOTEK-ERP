@@ -1,0 +1,71 @@
+import type {
+  ConfirmMediaUploadInput,
+  MediaAssetItem,
+  MediaCategory,
+  MediaSignatureRequest,
+  MediaSignatureResponse,
+} from '@revotek/shared';
+import { apiPost } from '@/lib/api/client';
+
+export async function uploadFileViaSignedCloudinary(options: {
+  file: File;
+  category: MediaCategory;
+  relatedEntityType: string;
+  relatedEntityId: string;
+}): Promise<MediaAssetItem> {
+  const sigRes = await apiPost<MediaSignatureResponse, MediaSignatureRequest>('/media/signature', {
+    category: options.category,
+    relatedEntityType: options.relatedEntityType,
+    relatedEntityId: options.relatedEntityId,
+    filename: options.file.name,
+    mimeType: options.file.type || 'application/octet-stream',
+    bytes: options.file.size,
+  });
+
+  const sig = sigRes.data;
+  const formData = new FormData();
+  formData.append('file', options.file);
+  formData.append('api_key', sig.apiKey);
+  formData.append('timestamp', String(sig.timestamp));
+  formData.append('signature', sig.signature);
+  formData.append('folder', sig.folder);
+  formData.append('public_id', sig.publicId.replace(`${sig.folder}/`, ''));
+  formData.append('type', sig.deliveryType);
+
+  const cloudResponse = await fetch(sig.uploadUrl, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!cloudResponse.ok) {
+    throw new Error('Failed to upload file to Cloudinary');
+  }
+
+  const uploaded = (await cloudResponse.json()) as {
+    public_id: string;
+    resource_type: 'image' | 'raw' | 'video';
+    secure_url?: string;
+    format?: string;
+    width?: number;
+    height?: number;
+    bytes: number;
+  };
+
+  const confirmRes = await apiPost<MediaAssetItem, ConfirmMediaUploadInput>('/media', {
+    publicId: uploaded.public_id,
+    resourceType: uploaded.resource_type,
+    deliveryType: sig.deliveryType,
+    secureUrl: uploaded.secure_url,
+    format: uploaded.format,
+    width: uploaded.width,
+    height: uploaded.height,
+    bytes: uploaded.bytes,
+    originalFilename: options.file.name,
+    mimeType: options.file.type || 'application/octet-stream',
+    category: options.category,
+    relatedEntityType: options.relatedEntityType,
+    relatedEntityId: options.relatedEntityId,
+  });
+
+  return confirmRes.data;
+}

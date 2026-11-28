@@ -1,0 +1,801 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { ProtectedRoute, RequirePermission } from '@/components/auth/ProtectedRoute';
+import { AdminLayout } from '@/components/layout/AdminLayout';
+import { NAV_MODULES } from '@/config/navigation';
+import { AuditLogsPage } from '@/features/admin/AuditLogsPage';
+import { CompanySettingsPage } from '@/features/admin/CompanySettingsPage';
+import { RolesPermissionsPage } from '@/features/admin/RolesPermissionsPage';
+import { SystemSettingsPage } from '@/features/admin/SystemSettingsPage';
+import { UsersManagementPage } from '@/features/admin/UsersManagementPage';
+import { WorkflowsPage } from '@/features/admin/WorkflowsPage';
+import { AmcContractsPage } from '@/features/amc/AmcContractsPage';
+import { AmcVisitsPage } from '@/features/amc/AmcVisitsPage';
+import { AttendancePage } from '@/features/attendance/AttendancePage';
+import { HolidaysPage } from '@/features/attendance/HolidaysPage';
+import { LeaveManagementPage } from '@/features/attendance/LeaveManagementPage';
+import { ShiftsPage } from '@/features/attendance/ShiftsPage';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { CrmFollowUpsPage } from '@/features/crm/CrmFollowUpsPage';
+import { CrmLeadsPage } from '@/features/crm/CrmLeadsPage';
+import { CrmSourcesPage } from '@/features/crm/CrmSourcesPage';
+import { CustomerContactsPage } from '@/features/customers/CustomerContactsPage';
+import { CustomersPage } from '@/features/customers/CustomersPage';
+import { ElevatorsPage } from '@/features/customers/ElevatorsPage';
+import { ServiceHistoryPage } from '@/features/customers/ServiceHistoryPage';
+import { SitesPage } from '@/features/customers/SitesPage';
+import { BusinessAnalyticsPage } from '@/features/dashboard/BusinessAnalyticsPage';
+import { DashboardOverviewPage } from '@/features/dashboard/DashboardOverviewPage';
+import { CommercialDocumentsPage } from '@/features/documents/CommercialDocumentsPage';
+import { DocumentLibraryPage } from '@/features/documents/DocumentLibraryPage';
+import { ExpensesPage } from '@/features/finance/ExpensesPage';
+import { OutstandingReportsPage } from '@/features/finance/OutstandingReportsPage';
+import { PaymentsPage } from '@/features/finance/PaymentsPage';
+import { DepartmentsPage } from '@/features/hr/DepartmentsPage';
+import { DesignationsPage } from '@/features/hr/DesignationsPage';
+import { EmployeeDocumentsPage } from '@/features/hr/EmployeeDocumentsPage';
+import { EmployeesPage } from '@/features/hr/EmployeesPage';
+import { PerformanceManagementPage } from '@/features/hr/PerformanceManagementPage';
+import { InventoryItemsPage } from '@/features/inventory/InventoryItemsPage';
+import { InventoryMovementsPage } from '@/features/inventory/InventoryMovementsPage';
+import { InventorySetupPage } from '@/features/inventory/InventorySetupPage';
+import { ModuleRoutePage } from '@/features/modules/ModuleRoutePage';
+import { NotificationsPage } from '@/features/notifications/NotificationsPage';
+import { AdvancesLoansPage } from '@/features/payroll/AdvancesLoansPage';
+import { MonthlyPayrollPage } from '@/features/payroll/MonthlyPayrollPage';
+import { PayslipsPage } from '@/features/payroll/PayslipsPage';
+import { SalaryStructuresPage } from '@/features/payroll/SalaryStructuresPage';
+import { GoodsReceiptsPage } from '@/features/purchases/GoodsReceiptsPage';
+import { PurchaseOrdersPage } from '@/features/purchases/PurchaseOrdersPage';
+import { PurchaseRequestsPage } from '@/features/purchases/PurchaseRequestsPage';
+import { SupplierInvoicesReturnsPage } from '@/features/purchases/SupplierInvoicesReturnsPage';
+import { SuppliersPage } from '@/features/purchases/SuppliersPage';
+import { OperationalReportPage } from '@/features/reports/OperationalReportPage';
+import { TasksPage } from '@/features/tasks/TasksPage';
+
+export const IMPLEMENTED_PATHS = new Set([
+  '/',
+  '/analytics',
+  '/admin/users',
+  '/admin/roles',
+  '/hr/employees',
+  '/hr/departments',
+  '/hr/designations',
+  '/hr/documents',
+  '/hr/performance',
+  '/hr/attendance',
+  '/hr/leave',
+  '/hr/holidays',
+  '/hr/shifts',
+  '/tasks',
+  '/tasks/new',
+  '/tasks/assignments',
+  '/tasks/in-progress',
+  '/tasks/completed',
+  '/tasks/overdue',
+  '/tasks/reports',
+  '/crm/leads',
+  '/crm/sources',
+  '/crm/follow-ups',
+  '/crm/pipeline',
+  '/crm/lost',
+  '/crm/reports',
+  '/customers',
+  '/customers/contacts',
+  '/customers/sites',
+  '/customers/elevators',
+  '/customers/service-history',
+  '/documents/estimates',
+  '/documents/contracts',
+  '/documents/invoices',
+  '/documents/receipts',
+  '/documents/work-orders',
+  '/documents/service-reports',
+  '/documents/library',
+  '/amc/contracts',
+  '/amc/active',
+  '/amc/expiring',
+  '/amc/expired',
+  '/amc/visits',
+  '/amc/reports',
+  '/inventory/items',
+  '/inventory/categories',
+  '/inventory/units',
+  '/inventory/warehouses',
+  '/inventory/stock-in',
+  '/inventory/stock-out',
+  '/inventory/transfers',
+  '/inventory/allocations',
+  '/inventory/ledger',
+  '/inventory/low-stock',
+  '/purchases/suppliers',
+  '/purchases/requests',
+  '/purchases/orders',
+  '/purchases/receipts',
+  '/purchases/invoices',
+  '/purchases/returns',
+  '/payroll/salary-structures',
+  '/payroll/monthly',
+  '/payroll/advances',
+  '/payroll/loans',
+  '/payroll/payslips',
+  '/payroll/reports',
+  '/finance/expenses',
+  '/finance/expense-categories',
+  '/finance/customer-payments',
+  '/finance/supplier-payments',
+  '/finance/outstanding',
+  '/finance/reports',
+  '/notifications',
+  '/notifications/history',
+  '/notifications/settings',
+  '/reports/hr',
+  '/reports/attendance',
+  '/reports/payroll',
+  '/reports/tasks',
+  '/reports/crm',
+  '/reports/sales',
+  '/reports/amc',
+  '/reports/inventory',
+  '/reports/purchases',
+  '/reports/finance',
+  '/admin/workflows',
+  '/admin/audit-logs',
+  '/admin/company-settings',
+  '/admin/system-settings',
+]);
+
+export function App() {
+  const placeholderRoutes = NAV_MODULES.flatMap((mod) =>
+    mod.items
+      .filter((item) => !IMPLEMENTED_PATHS.has(item.path))
+      .map((item) => ({
+        path: item.path,
+        permission: item.permission,
+        element: (
+          <RequirePermission permission={item.permission}>
+            <ModuleRoutePage
+              moduleName={mod.label}
+              pageTitle={item.label}
+              phaseLabel={item.phaseLabel}
+            />
+          </RequirePermission>
+        ),
+      })),
+  );
+
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+
+      <Route element={<ProtectedRoute />}>
+        <Route element={<AdminLayout />}>
+          <Route
+            path="/"
+            element={
+              <RequirePermission permission="dashboard.read">
+                <DashboardOverviewPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/analytics"
+            element={
+              <RequirePermission permission="dashboard.read">
+                <BusinessAnalyticsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/employees"
+            element={
+              <RequirePermission permission="employees.read">
+                <EmployeesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/departments"
+            element={
+              <RequirePermission permission="departments.read">
+                <DepartmentsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/designations"
+            element={
+              <RequirePermission permission="designations.read">
+                <DesignationsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/documents"
+            element={
+              <RequirePermission permission="employee_documents.read">
+                <EmployeeDocumentsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/performance"
+            element={
+              <RequirePermission permission="performance.read">
+                <PerformanceManagementPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/attendance"
+            element={
+              <RequirePermission permission="attendance.read">
+                <AttendancePage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/leave"
+            element={
+              <RequirePermission permission="leave.read">
+                <LeaveManagementPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/holidays"
+            element={
+              <RequirePermission permission="holidays.read">
+                <HolidaysPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/shifts"
+            element={
+              <RequirePermission permission="shifts.read">
+                <ShiftsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="all" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/new"
+            element={
+              <RequirePermission permission="tasks.create">
+                <TasksPage mode="create" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/assignments"
+            element={
+              <RequirePermission permission="tasks.assign">
+                <TasksPage mode="assignments" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/in-progress"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="in_progress" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/completed"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="completed" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/overdue"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="overdue" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/reports"
+            element={
+              <RequirePermission permission="tasks.export">
+                <TasksPage mode="reports" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/leads"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="leads" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/sources"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmSourcesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/follow-ups"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmFollowUpsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/pipeline"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="pipeline" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/lost"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="lost" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/reports"
+            element={
+              <RequirePermission permission="crm.export">
+                <CrmLeadsPage mode="reports" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomersPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/contacts"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomerContactsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/sites"
+            element={
+              <RequirePermission permission="sites.read">
+                <SitesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/elevators"
+            element={
+              <RequirePermission permission="elevators.read">
+                <ElevatorsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/service-history"
+            element={
+              <RequirePermission permission="elevators.read">
+                <ServiceHistoryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/estimates"
+            element={
+              <RequirePermission permission="estimates.read">
+                <CommercialDocumentsPage documentType="estimate" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/contracts"
+            element={
+              <RequirePermission permission="contracts.read">
+                <CommercialDocumentsPage documentType="contract" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/invoices"
+            element={
+              <RequirePermission permission="invoices.read">
+                <CommercialDocumentsPage documentType="invoice" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/receipts"
+            element={
+              <RequirePermission permission="receipts.read">
+                <CommercialDocumentsPage documentType="receipt" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/work-orders"
+            element={
+              <RequirePermission permission="work_orders.read">
+                <CommercialDocumentsPage documentType="work_order" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/service-reports"
+            element={
+              <RequirePermission permission="service_reports.read">
+                <CommercialDocumentsPage documentType="service_report" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/library"
+            element={
+              <RequirePermission permission="documents.read">
+                <DocumentLibraryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/contracts"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcContractsPage mode="all" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/active"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcContractsPage mode="active" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/expiring"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcContractsPage mode="expiring" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/expired"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcContractsPage mode="expired" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/visits"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcVisitsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/reports"
+            element={
+              <RequirePermission permission="amc.export">
+                <AmcContractsPage mode="reports" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/items"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryItemsPage lowStockOnly={false} />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/categories"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventorySetupPage mode="categories" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/units"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventorySetupPage mode="units" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/warehouses"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventorySetupPage mode="warehouses" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/stock-in"
+            element={
+              <RequirePermission permission="inventory.write">
+                <InventoryMovementsPage mode="stock_in" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/stock-out"
+            element={
+              <RequirePermission permission="inventory.write">
+                <InventoryMovementsPage mode="stock_out" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/transfers"
+            element={
+              <RequirePermission permission="inventory.write">
+                <InventoryMovementsPage mode="transfer" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/allocations"
+            element={
+              <RequirePermission permission="inventory.write">
+                <InventoryMovementsPage mode="allocation" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/ledger"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryMovementsPage mode="ledger" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/low-stock"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryItemsPage lowStockOnly={true} />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/suppliers"
+            element={
+              <RequirePermission permission="suppliers.read">
+                <SuppliersPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/requests"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseRequestsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/orders"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseOrdersPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/receipts"
+            element={
+              <RequirePermission permission="purchases.read">
+                <GoodsReceiptsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/invoices"
+            element={
+              <RequirePermission permission="purchases.read">
+                <SupplierInvoicesReturnsPage mode="invoices" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/returns"
+            element={
+              <RequirePermission permission="purchases.read">
+                <SupplierInvoicesReturnsPage mode="returns" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/payroll/salary-structures"
+            element={
+              <RequirePermission permission="payroll.read">
+                <SalaryStructuresPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/payroll/monthly"
+            element={
+              <RequirePermission permission="payroll.read">
+                <MonthlyPayrollPage mode="monthly" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/payroll/advances"
+            element={
+              <RequirePermission permission="payroll.read">
+                <AdvancesLoansPage mode="advances" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/payroll/loans"
+            element={
+              <RequirePermission permission="payroll.read">
+                <AdvancesLoansPage mode="loans" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/payroll/payslips"
+            element={
+              <RequirePermission permission="payslips.read">
+                <PayslipsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/payroll/reports"
+            element={
+              <RequirePermission permission="payroll.export">
+                <MonthlyPayrollPage mode="reports" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/expenses"
+            element={
+              <RequirePermission permission="expenses.read">
+                <ExpensesPage mode="expenses" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/expense-categories"
+            element={
+              <RequirePermission permission="expenses.read">
+                <ExpensesPage mode="categories" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/customer-payments"
+            element={
+              <RequirePermission permission="payments.read">
+                <PaymentsPage mode="customer" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/supplier-payments"
+            element={
+              <RequirePermission permission="payments.read">
+                <PaymentsPage mode="supplier" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/outstanding"
+            element={
+              <RequirePermission permission="payments.read">
+                <OutstandingReportsPage mode="outstanding" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/reports"
+            element={
+              <RequirePermission permission="finance.export">
+                <OutstandingReportsPage mode="reports" />
+              </RequirePermission>
+            }
+          />
+          <Route path="/notifications" element={<NotificationsPage mode="all" />} />
+          <Route path="/notifications/history" element={<NotificationsPage mode="history" />} />
+          <Route path="/notifications/settings" element={<NotificationsPage mode="settings" />} />
+          <Route path="/reports/hr" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="hr" /></RequirePermission>} />
+          <Route path="/reports/attendance" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="attendance" /></RequirePermission>} />
+          <Route path="/reports/payroll" element={<RequirePermission permission="payroll.export"><OperationalReportPage domain="payroll" /></RequirePermission>} />
+          <Route path="/reports/tasks" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="tasks" /></RequirePermission>} />
+          <Route path="/reports/crm" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="crm" /></RequirePermission>} />
+          <Route path="/reports/sales" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="sales" /></RequirePermission>} />
+          <Route path="/reports/amc" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="amc" /></RequirePermission>} />
+          <Route path="/reports/inventory" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="inventory" /></RequirePermission>} />
+          <Route path="/reports/purchases" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="purchases" /></RequirePermission>} />
+          <Route path="/reports/finance" element={<RequirePermission permission="finance.export"><OperationalReportPage domain="finance" /></RequirePermission>} />
+          <Route
+            path="/admin/users"
+            element={
+              <RequirePermission permission="users.read">
+                <UsersManagementPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/roles"
+            element={
+              <RequirePermission permission="roles.read">
+                <RolesPermissionsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/workflows"
+            element={
+              <RequirePermission permission="workflows.read">
+                <WorkflowsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/audit-logs"
+            element={
+              <RequirePermission permission="audit_logs.read">
+                <AuditLogsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/company-settings"
+            element={
+              <RequirePermission permission="settings.read">
+                <CompanySettingsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/system-settings"
+            element={
+              <RequirePermission permission="settings.read">
+                <SystemSettingsPage />
+              </RequirePermission>
+            }
+          />
+          {placeholderRoutes.map((route) => (
+            <Route key={route.path} path={route.path} element={route.element} />
+          ))}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Route>
+    </Routes>
+  );
+}
