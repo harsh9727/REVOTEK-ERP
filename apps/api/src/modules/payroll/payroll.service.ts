@@ -1,7 +1,9 @@
 import type {
   CreateEmployeeLoanInput,
   CreateSalaryAdvanceInput,
+  PayrollPolicy,
   RunMonthlyPayrollInput,
+  UpsertAttendanceReviewInput,
   UpsertSalaryStructureInput,
 } from '@revotek/shared';
 import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -24,6 +26,21 @@ function canViewAllPayroll(auth: AuthContext): boolean {
 }
 
 export const payrollService = {
+  getPolicy: () => payrollRepository.getPayrollPolicy(),
+  async updatePolicy(input: PayrollPolicy, meta: ActorMeta) {
+    const saved = await payrollRepository.updatePayrollPolicy(input, meta.actorUserId);
+    await recordAuditEvent({
+      actorUserId: meta.actorUserId,
+      action: 'payroll.policy_update',
+      entityType: 'system_setting',
+      entityId: 'payroll_policy',
+      afterData: saved,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return saved;
+  },
+
   listStructures: () => payrollRepository.listSalaryStructures(),
   async upsertStructure(input: UpsertSalaryStructureInput, meta: ActorMeta) {
     const saved = await payrollRepository.upsertSalaryStructure(input, meta.actorUserId);
@@ -67,6 +84,36 @@ export const payrollService = {
       requestId: meta.requestId,
     });
     return created;
+  },
+
+  getAttendancePreview: (payrollMonth: string) => payrollRepository.buildMonthPreview(payrollMonth),
+
+  async upsertAttendanceReview(input: UpsertAttendanceReviewInput, meta: ActorMeta) {
+    const saved = await payrollRepository.upsertAttendanceReview(input, meta.actorUserId);
+    await recordAuditEvent({
+      actorUserId: meta.actorUserId,
+      action: 'payroll.attendance_review_approve',
+      entityType: 'payroll_attendance_review',
+      entityId: saved?.id ?? null,
+      afterData: saved,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return saved;
+  },
+
+  async approveAllMonthAttendance(payrollMonth: string, meta: ActorMeta) {
+    const result = await payrollRepository.approveAllMonthAttendance(payrollMonth, meta.actorUserId);
+    await recordAuditEvent({
+      actorUserId: meta.actorUserId,
+      action: 'payroll.attendance_approve_all',
+      entityType: 'payroll_attendance_review',
+      entityId: payrollMonth,
+      afterData: result,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return result;
   },
 
   listRuns: () => payrollRepository.listPayrollRuns(),

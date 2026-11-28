@@ -72,3 +72,21 @@ export function requirePermission(permissionCode: string) {
     next(new ForbiddenError(`Missing required permission: ${permissionCode}`));
   };
 }
+
+export function requireAnyPermission(permissionCodes: string[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const auth = getAuthContext(req);
+    if (!auth) {
+      next(new UnauthorizedError());
+      return;
+    }
+
+    const isSuperAdmin = auth.roles.some((r) => r.code === 'ceo_super_admin');
+    if (isSuperAdmin || permissionCodes.some((code) => auth.permissions.includes(code))) {
+      next();
+      return;
+    }
+
+    next(new ForbiddenError(`Missing required permission: ${permissionCodes.join(' or ')}`));
+  };
+}

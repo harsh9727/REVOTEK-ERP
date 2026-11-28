@@ -619,7 +619,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     });
   });
 
-  it('renders Monthly Payroll runs and status badges', async () => {
+  it('renders Monthly Payroll runs, attendance preview summary, and status badges', async () => {
     vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
       if (url === '/payroll/runs') {
         return {
@@ -640,6 +640,65 @@ describe('Admin App Phase 2 & Phase 3', () => {
           meta: { requestId: 'req-pay-1' },
         };
       }
+      if (url === '/payroll/policy') {
+        return {
+          success: true,
+          data: {
+            weeklyOffDays: [0],
+            halfDayWeight: 0.5,
+            absentDeductionFactor: 1,
+            lateGraceCountForHalfDay: 3,
+            treatMissingDaysAsAbsent: true,
+            prorationBasis: 'calendar_days',
+            requireApprovedAttendance: true,
+          },
+          meta: { requestId: 'req-pol-1' },
+        };
+      }
+      if (url.startsWith('/payroll/attendance-preview')) {
+        return {
+          success: true,
+          data: {
+            payrollMonth: '2026-11',
+            calendarDays: 30,
+            alreadyProcessed: false,
+            policy: {
+              weeklyOffDays: [0],
+              halfDayWeight: 0.5,
+              absentDeductionFactor: 1,
+              lateGraceCountForHalfDay: 3,
+              treatMissingDaysAsAbsent: true,
+              prorationBasis: 'calendar_days',
+              requireApprovedAttendance: true,
+            },
+            items: [
+              {
+                employeeId: 'emp-1',
+                employeeCode: 'EMP-0001',
+                employeeName: 'Arjun Nair',
+                payrollMonth: '2026-11',
+                calendarDays: 30,
+                presentDays: 23,
+                absentDays: 1,
+                halfDays: 1,
+                paidLeaves: 1,
+                unpaidLeaves: 0,
+                weeklyOffs: 4,
+                publicHolidays: 0,
+                payableDays: 28.5,
+                baseGrossPay: 30000,
+                attendanceDeduction: 1500,
+                earnedGrossPay: 28500,
+                estimatedNetPay: 26500,
+                approvalStatus: 'approved',
+                adjustmentReason: null,
+                alreadyProcessed: false,
+              },
+            ],
+          },
+          meta: { requestId: 'req-att-prev-1' },
+        };
+      }
       return { success: true, data: [], meta: { requestId: 'req-lookup' } };
     });
 
@@ -647,8 +706,9 @@ describe('Admin App Phase 2 & Phase 3', () => {
 
     await waitFor(() => {
       expect(screen.getByText('PAY-202611')).toBeTruthy();
-      expect(screen.getByText('2026-11')).toBeTruthy();
       expect(screen.getByText('PAID')).toBeTruthy();
+      expect(screen.getByText('Arjun Nair')).toBeTruthy();
+      expect(screen.getByText('28.5 / 30')).toBeTruthy();
     });
   });
 

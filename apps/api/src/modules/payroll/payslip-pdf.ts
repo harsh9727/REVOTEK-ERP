@@ -16,11 +16,7 @@ export function renderPayslipPdf(payslip: PayslipItem): Promise<Buffer> {
       .font('Helvetica-Bold')
       .text('REVOTEK ELEVATORS PVT. LTD.', 48, 48);
 
-    doc
-      .fillColor('#64748B')
-      .fontSize(9)
-      .font('Helvetica')
-      .text('Salary Payslip', 48, 70);
+    doc.fillColor('#64748B').fontSize(9).font('Helvetica').text('Salary Payslip', 48, 70);
 
     doc
       .fillColor('#111827')
@@ -38,28 +34,43 @@ export function renderPayslipPdf(payslip: PayslipItem): Promise<Buffer> {
       .fillColor('#111827')
       .fontSize(11)
       .font('Helvetica-Bold')
-      .text('Employee Details', 48, 128);
+      .text('Employee & Attendance Summary', 48, 126);
 
     doc
-      .fontSize(10)
+      .fontSize(9.5)
       .font('Helvetica')
-      .text(`Employee Name: ${payslip.employeeName}`, 48, 148)
-      .text(`Employee Code: ${payslip.employeeCode}`, 48, 164)
-      .text(`Payable Days: ${payslip.payableDays}`, 48, 180);
+      .text(`Employee Name: ${payslip.employeeName}`, 48, 146)
+      .text(`Employee Code: ${payslip.employeeCode}`, 48, 162)
+      .text(`Calendar Days: ${payslip.calendarDays}  |  Payable Days: ${payslip.payableDays}`, 48, 178)
+      .text(
+        `Present: ${payslip.presentDays}   Absent: ${payslip.absentDays}   Half-days: ${payslip.halfDays}   Paid Leave: ${payslip.paidLeaves}`,
+        48,
+        196,
+      )
+      .text(
+        `Unpaid Leave: ${payslip.unpaidLeaves}   Weekly Offs: ${payslip.weeklyOffs}   Public Holidays: ${payslip.publicHolidays}`,
+        48,
+        212,
+      );
+
+    doc.moveTo(48, 234).lineTo(547, 234).strokeColor('#E2E8F0').stroke();
 
     doc
+      .fillColor('#111827')
       .fontSize(11)
       .font('Helvetica-Bold')
-      .text('Earnings & Deductions (INR)', 48, 214);
+      .text('Earnings & Deductions (INR)', 48, 248);
 
     const rows: Array<[string, string]> = [
-      ['Gross Earnings (Basic + HRA + Allowances)', `INR ${Number(payslip.grossPay).toFixed(2)}`],
+      ['Monthly Structure Gross (Basic + HRA + Allowances)', `INR ${Number(payslip.baseGrossPay).toFixed(2)}`],
+      ['Attendance / Loss-of-Pay Deduction', `(-) INR ${Number(payslip.attendanceDeduction).toFixed(2)}`],
+      ['Earned Gross Salary', `INR ${Number(payslip.grossPay).toFixed(2)}`],
       ['Statutory Deductions (PF + ESI + PT)', `(-) INR ${Number(payslip.statutoryDeductions).toFixed(2)}`],
       ['Salary Advance Recovery', `(-) INR ${Number(payslip.advanceDeduction).toFixed(2)}`],
       ['Employee Loan EMI Recovery', `(-) INR ${Number(payslip.loanEmiDeduction).toFixed(2)}`],
     ];
 
-    let y = 238;
+    let y = 272;
     doc.fontSize(10).font('Helvetica');
     for (const [label, amount] of rows) {
       doc.fillColor('#111827').text(label, 48, y);

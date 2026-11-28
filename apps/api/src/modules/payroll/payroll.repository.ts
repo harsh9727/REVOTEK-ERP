@@ -1,31 +1,57 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type {
+  AttendancePayrollPreviewItem,
   CreateEmployeeLoanInput,
   CreateSalaryAdvanceInput,
   EmployeeLoanItem,
+  PayrollAttendancePreviewResponse,
+  PayrollPolicy,
   PayrollRunItem,
   PayslipItem,
   RunMonthlyPayrollInput,
   SalaryAdvanceItem,
   SalaryStructureItem,
+  UpsertAttendanceReviewInput,
   UpsertSalaryStructureInput,
 } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import {
+  attendanceRecords,
   employeeLoans,
   employees,
+  holidays,
+  leaveRequests,
+  leaveTypes,
+  payrollAttendanceReviews,
   payrollItems,
   payrollRuns,
   salaryAdvances,
   salaryStructures,
 } from '../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
+import { adminRepository } from '../admin/admin.repository.js';
+import {
+  aggregateEmployeeMonthAttendance,
+  computeProratedSalaryFromAttendance,
+  DEFAULT_PAYROLL_POLICY,
+  getMonthDateRange,
+  roundCurrency,
+} from './payroll-attendance.js';
 
 export const payrollRepository = {
+  getPayrollPolicy(): Promise<PayrollPolicy> {
+    return adminRepository.getSetting('payroll_policy', DEFAULT_PAYROLL_POLICY);
+  },
+
+  updatePayrollPolicy(input: PayrollPolicy, actorUserId: string): Promise<PayrollPolicy> {
+    return adminRepository.upsertSetting(
+      'payroll_policy',
+      input,
+      'Revotek attendance deduction & monthly payroll policy',
+      actorUserId,
+    );
+  },
+
   async listSalaryStructures(): Promise<SalaryStructureItem[]> {
     const db = getDb();
     const rows = await db
@@ -61,7 +87,7 @@ export const payrollRepository = {
         pfDeduction: r.pfDeduction,
         esiDeduction: r.esiDeduction,
         professionalTax: r.professionalTax,
-        netMonthlyEstimate: Math.max(0, round2(gross - ded)),
+        netMonthlyEstimate: Math.max(0, roundCurrency(gross - ded)),
         effectiveFrom: r.effectiveFrom,
         isActive: r.isActive,
       };
@@ -124,7 +150,7 @@ export const payrollRepository = {
 
   async listSalaryAdvances(): Promise<SalaryAdvanceItem[]> {
     const db = getDb();
-    const rows = await db
+    return db
       .select({
         id: salaryAdvances.id,
         advanceNumber: salaryAdvances.advanceNumber,
@@ -140,19 +166,6 @@ export const payrollRepository = {
       .from(salaryAdvances)
       .innerJoin(employees, eq(salaryAdvances.employeeId, employees.id))
       .orderBy(desc(salaryAdvances.createdAt));
-
-    return rows.map((r) => ({
-      id: r.id,
-      advanceNumber: r.advanceNumber,
-      employeeId: r.employeeId,
-      employeeCode: r.employeeCode,
-      employeeName: r.employeeName,
-      advanceDate: r.advanceDate,
-      amount: r.amount,
-      recoveredAmount: r.recoveredAmount,
-      reason: r.reason,
-      status: r.status,
-    }));
   },
 
   async createSalaryAdvance(input: CreateSalaryAdvanceInput, actorUserId: string) {
@@ -180,7 +193,7 @@ export const payrollRepository = {
 
   async listEmployeeLoans(): Promise<EmployeeLoanItem[]> {
     const db = getDb();
-    const rows = await db
+    return db
       .select({
         id: employeeLoans.id,
         loanNumber: employeeLoans.loanNumber,
@@ -197,20 +210,6 @@ export const payrollRepository = {
       .from(employeeLoans)
       .innerJoin(employees, eq(employeeLoans.employeeId, employees.id))
       .orderBy(desc(employeeLoans.createdAt));
-
-    return rows.map((r) => ({
-      id: r.id,
-      loanNumber: r.loanNumber,
-      employeeId: r.employeeId,
-      employeeCode: r.employeeCode,
-      employeeName: r.employeeName,
-      disbursedDate: r.disbursedDate,
-      principalAmount: r.principalAmount,
-      monthlyEmi: r.monthlyEmi,
-      remainingBalance: r.remainingBalance,
-      reason: r.reason,
-      status: r.status,
-    }));
   },
 
   async createEmployeeLoan(input: CreateEmployeeLoanInput, actorUserId: string) {
@@ -240,6 +239,281 @@ export const payrollRepository = {
     });
   },
 
+  async buildMonthPreview(payrollMonth: string): Promise<PayrollAttendancePreviewResponse> {
+    const db = getDb();
+    const policy = await this.getPayrollPolicy();
+    const { startDate, endDate, calendarDays } = getMonthDateRange(payrollMonth);
+
+    const activeStructs = await db
+      .select({
+        structure: salaryStructures,
+        employeeCode: employees.employeeCode,
+        employeeName: employees.fullName,
+      })
+      .from(salaryStructures)
+      .innerJoin(employees, eq(salaryStructures.employeeId, employees.id))
+      .where(and(eq(salaryStructures.isActive, true), isNull(employees.deletedAt)))
+      .orderBy(employees.employeeCode);
+
+    const [existingRun] = await db
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(eq(payrollRuns.payrollMonth, payrollMonth))
+      .limit(1);
+
+    const empIds = activeStructs.map((s) => s.structure.employeeId);
+    if (empIds.length === 0) {
+      return {
+        payrollMonth,
+        calendarDays,
+        policy,
+        alreadyProcessed: Boolean(existingRun),
+        items: [],
+      };
+    }
+
+    const [attRows, holidayRows, leaveRows, reviewRows, existingItems, advRows, loanRows] =
+      await Promise.all([
+        db
+          .select({
+            employeeId: attendanceRecords.employeeId,
+            attendanceDate: attendanceRecords.attendanceDate,
+            status: attendanceRecords.status,
+          })
+          .from(attendanceRecords)
+          .where(
+            and(
+              inArray(attendanceRecords.employeeId, empIds),
+              gte(attendanceRecords.attendanceDate, startDate),
+              lte(attendanceRecords.attendanceDate, endDate),
+            ),
+          ),
+        db
+          .select({ holidayDate: holidays.holidayDate, isOptional: holidays.isOptional })
+          .from(holidays)
+          .where(and(gte(holidays.holidayDate, startDate), lte(holidays.holidayDate, endDate))),
+        db
+          .select({
+            employeeId: leaveRequests.employeeId,
+            startDate: leaveRequests.startDate,
+            endDate: leaveRequests.endDate,
+            isPaid: leaveTypes.isPaid,
+          })
+          .from(leaveRequests)
+          .innerJoin(leaveTypes, eq(leaveRequests.leaveTypeId, leaveTypes.id))
+          .where(
+            and(
+              inArray(leaveRequests.employeeId, empIds),
+              eq(leaveRequests.status, 'approved'),
+              lte(leaveRequests.startDate, endDate),
+              gte(leaveRequests.endDate, startDate),
+            ),
+          ),
+        db
+          .select()
+          .from(payrollAttendanceReviews)
+          .where(eq(payrollAttendanceReviews.payrollMonth, payrollMonth)),
+        db
+          .select({ employeeId: payrollItems.employeeId })
+          .from(payrollItems)
+          .where(eq(payrollItems.payrollMonth, payrollMonth)),
+        db.select().from(salaryAdvances).where(eq(salaryAdvances.status, 'approved')),
+        db.select().from(employeeLoans).where(eq(employeeLoans.status, 'active')),
+      ]);
+
+    const reviewByEmp = new Map(reviewRows.map((r) => [r.employeeId, r]));
+    const processedEmpSet = new Set(existingItems.map((i) => i.employeeId));
+
+    const items: AttendancePayrollPreviewItem[] = activeStructs.map(
+      ({ structure, employeeCode, employeeName }) => {
+        const empRecords = attRows.filter((a) => a.employeeId === structure.employeeId);
+        const empLeaves = leaveRows.filter((l) => l.employeeId === structure.employeeId);
+
+        const computed = aggregateEmployeeMonthAttendance({
+          payrollMonth,
+          policy,
+          records: empRecords,
+          approvedLeaves: empLeaves,
+          holidays: holidayRows,
+        });
+
+        const review = reviewByEmp.get(structure.employeeId);
+        const breakdown = review
+          ? {
+              calendarDays,
+              presentDays: Number(review.presentDays),
+              absentDays: Number(review.absentDays),
+              halfDays: Number(review.halfDays),
+              paidLeaves: Number(review.paidLeaves),
+              unpaidLeaves: Number(review.unpaidLeaves),
+              weeklyOffs: Number(review.weeklyOffs),
+              publicHolidays: Number(review.publicHolidays),
+              lateDays: computed.lateDays,
+            }
+          : computed;
+
+        const baseGrossPay = roundCurrency(
+          Number(structure.basicPay) + Number(structure.hra) + Number(structure.allowances),
+        );
+        const statutory = roundCurrency(
+          Number(structure.pfDeduction) +
+            Number(structure.esiDeduction) +
+            Number(structure.professionalTax),
+        );
+
+        const { payableDays, attendanceDeduction, earnedGrossPay } =
+          computeProratedSalaryFromAttendance({
+            breakdown,
+            baseGrossPay,
+            policy,
+          });
+
+        const advPending = advRows
+          .filter((a) => a.employeeId === structure.employeeId)
+          .reduce((acc, a) => acc + Math.max(0, Number(a.amount) - Number(a.recoveredAmount)), 0);
+        const emiDue = loanRows
+          .filter((l) => l.employeeId === structure.employeeId)
+          .reduce(
+            (acc, l) => acc + Math.min(Number(l.monthlyEmi), Number(l.remainingBalance)),
+            0,
+          );
+
+        const afterStatutory = Math.max(0, earnedGrossPay - statutory);
+        const advanceDed = roundCurrency(Math.min(advPending, afterStatutory));
+        const loanDed = roundCurrency(Math.min(emiDue, Math.max(0, afterStatutory - advanceDed)));
+        const estimatedNetPay = roundCurrency(
+          Math.max(0, earnedGrossPay - statutory - advanceDed - loanDed),
+        );
+
+        return {
+          employeeId: structure.employeeId,
+          employeeCode,
+          employeeName,
+          payrollMonth,
+          calendarDays,
+          presentDays: breakdown.presentDays,
+          absentDays: breakdown.absentDays,
+          halfDays: breakdown.halfDays,
+          paidLeaves: breakdown.paidLeaves,
+          unpaidLeaves: breakdown.unpaidLeaves,
+          weeklyOffs: breakdown.weeklyOffs,
+          publicHolidays: breakdown.publicHolidays,
+          payableDays,
+          baseGrossPay,
+          attendanceDeduction,
+          earnedGrossPay,
+          estimatedNetPay,
+          approvalStatus: review?.status === 'approved' ? 'approved' : 'pending',
+          adjustmentReason: review?.adjustmentReason ?? null,
+          alreadyProcessed: Boolean(existingRun) || processedEmpSet.has(structure.employeeId),
+        };
+      },
+    );
+
+    return {
+      payrollMonth,
+      calendarDays,
+      policy,
+      alreadyProcessed: Boolean(existingRun),
+      items,
+    };
+  },
+
+  async upsertAttendanceReview(input: UpsertAttendanceReviewInput, actorUserId: string) {
+    const db = getDb();
+    const [existingRun] = await db
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(eq(payrollRuns.payrollMonth, input.payrollMonth))
+      .limit(1);
+    if (existingRun) {
+      throw new ConflictError(`Payroll for ${input.payrollMonth} is already processed and locked`);
+    }
+
+    const [existing] = await db
+      .select({ id: payrollAttendanceReviews.id })
+      .from(payrollAttendanceReviews)
+      .where(
+        and(
+          eq(payrollAttendanceReviews.payrollMonth, input.payrollMonth),
+          eq(payrollAttendanceReviews.employeeId, input.employeeId),
+        ),
+      )
+      .limit(1);
+
+    if (existing) {
+      const [updated] = await db
+        .update(payrollAttendanceReviews)
+        .set({
+          presentDays: input.presentDays.toFixed(1),
+          absentDays: input.absentDays.toFixed(1),
+          halfDays: input.halfDays.toFixed(1),
+          paidLeaves: input.paidLeaves.toFixed(1),
+          unpaidLeaves: input.unpaidLeaves.toFixed(1),
+          weeklyOffs: input.weeklyOffs.toFixed(1),
+          publicHolidays: input.publicHolidays.toFixed(1),
+          adjustmentReason: input.adjustmentReason,
+          status: 'approved',
+          approvedBy: actorUserId,
+          approvedAt: new Date(),
+          updatedBy: actorUserId,
+          updatedAt: new Date(),
+        })
+        .where(eq(payrollAttendanceReviews.id, existing.id))
+        .returning();
+      return updated;
+    }
+
+    const [created] = await db
+      .insert(payrollAttendanceReviews)
+      .values({
+        payrollMonth: input.payrollMonth,
+        employeeId: input.employeeId,
+        presentDays: input.presentDays.toFixed(1),
+        absentDays: input.absentDays.toFixed(1),
+        halfDays: input.halfDays.toFixed(1),
+        paidLeaves: input.paidLeaves.toFixed(1),
+        unpaidLeaves: input.unpaidLeaves.toFixed(1),
+        weeklyOffs: input.weeklyOffs.toFixed(1),
+        publicHolidays: input.publicHolidays.toFixed(1),
+        adjustmentReason: input.adjustmentReason,
+        status: 'approved',
+        approvedBy: actorUserId,
+        approvedAt: new Date(),
+        createdBy: actorUserId,
+        updatedBy: actorUserId,
+      })
+      .returning();
+    return created;
+  },
+
+  async approveAllMonthAttendance(payrollMonth: string, actorUserId: string) {
+    const preview = await this.buildMonthPreview(payrollMonth);
+    if (preview.alreadyProcessed) {
+      throw new ConflictError(`Payroll for ${payrollMonth} is already processed`);
+    }
+
+    const pendingItems = preview.items.filter((item) => item.approvalStatus !== 'approved');
+    for (const item of pendingItems) {
+      await this.upsertAttendanceReview(
+        {
+          payrollMonth,
+          employeeId: item.employeeId,
+          presentDays: item.presentDays,
+          absentDays: item.absentDays,
+          halfDays: item.halfDays,
+          paidLeaves: item.paidLeaves,
+          unpaidLeaves: item.unpaidLeaves,
+          weeklyOffs: item.weeklyOffs,
+          publicHolidays: item.publicHolidays,
+          adjustmentReason: 'Approved monthly attendance register for payroll processing',
+        },
+        actorUserId,
+      );
+    }
+    return { approvedCount: pendingItems.length };
+  },
+
   async listPayrollRuns(): Promise<PayrollRunItem[]> {
     const db = getDb();
     const rows = await db.select().from(payrollRuns).orderBy(desc(payrollRuns.payrollMonth));
@@ -247,6 +521,22 @@ export const payrollRepository = {
   },
 
   async runMonthlyPayroll(input: RunMonthlyPayrollInput, actorUserId: string) {
+    const preview = await this.buildMonthPreview(input.payrollMonth);
+    if (preview.alreadyProcessed) {
+      throw new ConflictError(`Payroll run for month ${input.payrollMonth} already exists`);
+    }
+    if (preview.items.length === 0) {
+      throw new BadRequestError('Configure active employee salary structures before running payroll');
+    }
+    if (
+      preview.policy.requireApprovedAttendance &&
+      preview.items.some((item) => item.approvalStatus !== 'approved')
+    ) {
+      throw new BadRequestError(
+        'Review and approve monthly attendance adjustments before processing payroll',
+      );
+    }
+
     const db = getDb();
     return db.transaction(async (tx) => {
       const [dup] = await tx
@@ -267,9 +557,12 @@ export const payrollRepository = {
         .innerJoin(employees, eq(salaryStructures.employeeId, employees.id))
         .where(and(eq(salaryStructures.isActive, true), isNull(employees.deletedAt)));
 
-      if (activeStructs.length === 0) {
-        throw new BadRequestError('Configure active employee salary structures before running payroll');
-      }
+      const structByEmp = new Map(activeStructs.map((s) => [s.structure.employeeId, s]));
+      const existingEmpItems = await tx
+        .select({ employeeId: payrollItems.employeeId })
+        .from(payrollItems)
+        .where(eq(payrollItems.payrollMonth, input.payrollMonth));
+      const existingSet = new Set(existingEmpItems.map((e) => e.employeeId));
 
       const pendingAdvances = await tx
         .select()
@@ -285,11 +578,22 @@ export const payrollRepository = {
       let totalDeductions = 0;
       let totalNet = 0;
 
-      const computedItems = activeStructs.map(({ structure, employeeCode }) => {
-        const gross = round2(
-          Number(structure.basicPay) + Number(structure.hra) + Number(structure.allowances),
-        );
-        const statutory = round2(
+      const computedItems = preview.items.map((attItem) => {
+        if (existingSet.has(attItem.employeeId)) {
+          throw new ConflictError(
+            `Payroll for employee ${attItem.employeeCode} in ${input.payrollMonth} already exists`,
+          );
+        }
+        const structWrap = structByEmp.get(attItem.employeeId);
+        if (!structWrap) {
+          throw new BadRequestError(`Salary structure missing for ${attItem.employeeCode}`);
+        }
+        const { structure, employeeCode } = structWrap;
+
+        const baseGrossPay = attItem.baseGrossPay;
+        const attendanceDeduction = attItem.attendanceDeduction;
+        const earnedGross = attItem.earnedGrossPay;
+        const statutory = roundCurrency(
           Number(structure.pfDeduction) +
             Number(structure.esiDeduction) +
             Number(structure.professionalTax),
@@ -306,19 +610,31 @@ export const payrollRepository = {
             0,
           );
 
-        const advanceDed = round2(Math.min(advPending, Math.max(0, gross - statutory)));
-        const loanDed = round2(Math.min(emiDue, Math.max(0, gross - statutory - advanceDed)));
-        const net = round2(Math.max(0, gross - statutory - advanceDed - loanDed));
+        const afterStatutory = Math.max(0, earnedGross - statutory);
+        const advanceDed = roundCurrency(Math.min(advPending, afterStatutory));
+        const loanDed = roundCurrency(Math.min(emiDue, Math.max(0, afterStatutory - advanceDed)));
+        const net = roundCurrency(Math.max(0, earnedGross - statutory - advanceDed - loanDed));
 
-        totalGross += gross;
-        totalDeductions += round2(statutory + advanceDed + loanDed);
+        totalGross += earnedGross;
+        totalDeductions += roundCurrency(statutory + advanceDed + loanDed);
         totalNet += net;
 
         return {
+          payrollMonth: input.payrollMonth,
           employeeId: structure.employeeId,
           salaryStructureId: structure.id,
-          payableDays: 30,
-          grossPay: gross.toFixed(2),
+          calendarDays: attItem.calendarDays,
+          presentDays: attItem.presentDays.toFixed(1),
+          absentDays: attItem.absentDays.toFixed(1),
+          halfDays: attItem.halfDays.toFixed(1),
+          paidLeaves: attItem.paidLeaves.toFixed(1),
+          unpaidLeaves: attItem.unpaidLeaves.toFixed(1),
+          weeklyOffs: attItem.weeklyOffs.toFixed(1),
+          publicHolidays: attItem.publicHolidays.toFixed(1),
+          payableDays: attItem.payableDays.toFixed(1),
+          baseGrossPay: baseGrossPay.toFixed(2),
+          attendanceDeduction: attendanceDeduction.toFixed(2),
+          grossPay: earnedGross.toFixed(2),
           statutoryDeductions: statutory.toFixed(2),
           advanceDeduction: advanceDed.toFixed(2),
           loanEmiDeduction: loanDed.toFixed(2),
@@ -333,9 +649,9 @@ export const payrollRepository = {
           runNumber,
           payrollMonth: input.payrollMonth,
           totalEmployees: computedItems.length,
-          totalGross: round2(totalGross).toFixed(2),
-          totalDeductions: round2(totalDeductions).toFixed(2),
-          totalNetPay: round2(totalNet).toFixed(2),
+          totalGross: roundCurrency(totalGross).toFixed(2),
+          totalDeductions: roundCurrency(totalDeductions).toFixed(2),
+          totalNetPay: roundCurrency(totalNet).toFixed(2),
           status: 'draft',
           createdBy: actorUserId,
           updatedBy: actorUserId,
@@ -382,7 +698,7 @@ export const payrollRepository = {
               if (advRem <= 0) break;
               const open = Number(adv.amount) - Number(adv.recoveredAmount);
               const take = Math.min(open, advRem);
-              const nextRec = round2(Number(adv.recoveredAmount) + take);
+              const nextRec = roundCurrency(Number(adv.recoveredAmount) + take);
               await tx
                 .update(salaryAdvances)
                 .set({
@@ -407,7 +723,7 @@ export const payrollRepository = {
             for (const loan of loans) {
               if (loanRem <= 0) break;
               const take = Math.min(Number(loan.remainingBalance), loanRem);
-              const nextBal = Math.max(0, round2(Number(loan.remainingBalance) - take));
+              const nextBal = Math.max(0, roundCurrency(Number(loan.remainingBalance) - take));
               await tx
                 .update(employeeLoans)
                 .set({
@@ -451,7 +767,17 @@ export const payrollRepository = {
         employeeId: payrollItems.employeeId,
         employeeCode: employees.employeeCode,
         employeeName: employees.fullName,
+        calendarDays: payrollItems.calendarDays,
+        presentDays: payrollItems.presentDays,
+        absentDays: payrollItems.absentDays,
+        halfDays: payrollItems.halfDays,
+        paidLeaves: payrollItems.paidLeaves,
+        unpaidLeaves: payrollItems.unpaidLeaves,
+        weeklyOffs: payrollItems.weeklyOffs,
+        publicHolidays: payrollItems.publicHolidays,
         payableDays: payrollItems.payableDays,
+        baseGrossPay: payrollItems.baseGrossPay,
+        attendanceDeduction: payrollItems.attendanceDeduction,
         grossPay: payrollItems.grossPay,
         statutoryDeductions: payrollItems.statutoryDeductions,
         advanceDeduction: payrollItems.advanceDeduction,
@@ -477,7 +803,17 @@ export const payrollRepository = {
         employeeId: payrollItems.employeeId,
         employeeCode: employees.employeeCode,
         employeeName: employees.fullName,
+        calendarDays: payrollItems.calendarDays,
+        presentDays: payrollItems.presentDays,
+        absentDays: payrollItems.absentDays,
+        halfDays: payrollItems.halfDays,
+        paidLeaves: payrollItems.paidLeaves,
+        unpaidLeaves: payrollItems.unpaidLeaves,
+        weeklyOffs: payrollItems.weeklyOffs,
+        publicHolidays: payrollItems.publicHolidays,
         payableDays: payrollItems.payableDays,
+        baseGrossPay: payrollItems.baseGrossPay,
+        attendanceDeduction: payrollItems.attendanceDeduction,
         grossPay: payrollItems.grossPay,
         statutoryDeductions: payrollItems.statutoryDeductions,
         advanceDeduction: payrollItems.advanceDeduction,

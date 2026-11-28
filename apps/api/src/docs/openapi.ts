@@ -151,7 +151,14 @@ export const openApiSpec = {
     },
     '/payroll/runs': {
       get: { tags: ['Payroll Management'], summary: 'List monthly payroll runs', responses: { '200': { description: 'Payroll runs' } } },
-      post: { tags: ['Payroll Management'], summary: 'Compute monthly payroll with statutory, advance, and loan EMI deductions', responses: { '201': { description: 'Payroll run computed' } } },
+      post: { tags: ['Payroll Management'], summary: 'Compute attendance-prorated monthly payroll with statutory, advance, and loan EMI deductions', responses: { '201': { description: 'Payroll run computed' } } },
+    },
+    '/payroll/attendance-preview': {
+      get: { tags: ['Payroll Management'], summary: 'Preview monthly employee attendance breakdown and proration before processing payroll', responses: { '200': { description: 'Monthly attendance summary' } } },
+    },
+    '/payroll/policy': {
+      get: { tags: ['Payroll Management'], summary: 'Read configurable payroll attendance deduction policy', responses: { '200': { description: 'Payroll policy' } } },
+      patch: { tags: ['Payroll Management'], summary: 'Update payroll attendance deduction policy', responses: { '200': { description: 'Policy updated' } } },
     },
     '/payroll/payslips/{id}/pdf': {
       get: { tags: ['Payroll Management'], summary: 'Download official employee payslip PDF', responses: { '200': { description: 'PDF binary stream' } } },

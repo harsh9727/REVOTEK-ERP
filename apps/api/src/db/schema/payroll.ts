@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -79,23 +80,69 @@ export const payrollRuns = pgTable('payroll_runs', {
   ...auditTimestamps,
 });
 
-export const payrollItems = pgTable('payroll_items', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  payrollRunId: uuid('payroll_run_id')
-    .notNull()
-    .references(() => payrollRuns.id, { onDelete: 'cascade' }),
-  employeeId: uuid('employee_id')
-    .notNull()
-    .references(() => employees.id, { onDelete: 'restrict' }),
-  salaryStructureId: uuid('salary_structure_id')
-    .notNull()
-    .references(() => salaryStructures.id, { onDelete: 'restrict' }),
-  payableDays: integer('payable_days').default(30).notNull(),
-  grossPay: numeric('gross_pay', { precision: 12, scale: 2 }).notNull(),
-  statutoryDeductions: numeric('statutory_deductions', { precision: 12, scale: 2 }).notNull(),
-  advanceDeduction: numeric('advance_deduction', { precision: 12, scale: 2 }).default('0').notNull(),
-  loanEmiDeduction: numeric('loan_emi_deduction', { precision: 12, scale: 2 }).default('0').notNull(),
-  netPay: numeric('net_pay', { precision: 12, scale: 2 }).notNull(),
-  payslipNumber: varchar('payslip_number', { length: 40 }).notNull().unique(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const payrollAttendanceReviews = pgTable(
+  'payroll_attendance_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    payrollMonth: varchar('payroll_month', { length: 7 }).notNull(),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'cascade' }),
+    presentDays: numeric('present_days', { precision: 5, scale: 1 }).default('0').notNull(),
+    absentDays: numeric('absent_days', { precision: 5, scale: 1 }).default('0').notNull(),
+    halfDays: numeric('half_days', { precision: 5, scale: 1 }).default('0').notNull(),
+    paidLeaves: numeric('paid_leaves', { precision: 5, scale: 1 }).default('0').notNull(),
+    unpaidLeaves: numeric('unpaid_leaves', { precision: 5, scale: 1 }).default('0').notNull(),
+    weeklyOffs: numeric('weekly_offs', { precision: 5, scale: 1 }).default('0').notNull(),
+    publicHolidays: numeric('public_holidays', { precision: 5, scale: 1 }).default('0').notNull(),
+    adjustmentReason: text('adjustment_reason').notNull(),
+    status: varchar('status', { length: 24 }).default('approved').notNull(),
+    approvedBy: uuid('approved_by'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    ...actorColumns,
+    ...auditTimestamps,
+  },
+  (table) => [
+    uniqueIndex('uq_payroll_att_review_month_emp').on(table.payrollMonth, table.employeeId),
+  ],
+);
+
+export const payrollItems = pgTable(
+  'payroll_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    payrollRunId: uuid('payroll_run_id')
+      .notNull()
+      .references(() => payrollRuns.id, { onDelete: 'cascade' }),
+    payrollMonth: varchar('payroll_month', { length: 7 }).notNull(),
+    employeeId: uuid('employee_id')
+      .notNull()
+      .references(() => employees.id, { onDelete: 'restrict' }),
+    salaryStructureId: uuid('salary_structure_id')
+      .notNull()
+      .references(() => salaryStructures.id, { onDelete: 'restrict' }),
+    calendarDays: integer('calendar_days').default(30).notNull(),
+    presentDays: numeric('present_days', { precision: 5, scale: 1 }).default('0').notNull(),
+    absentDays: numeric('absent_days', { precision: 5, scale: 1 }).default('0').notNull(),
+    halfDays: numeric('half_days', { precision: 5, scale: 1 }).default('0').notNull(),
+    paidLeaves: numeric('paid_leaves', { precision: 5, scale: 1 }).default('0').notNull(),
+    unpaidLeaves: numeric('unpaid_leaves', { precision: 5, scale: 1 }).default('0').notNull(),
+    weeklyOffs: numeric('weekly_offs', { precision: 5, scale: 1 }).default('0').notNull(),
+    publicHolidays: numeric('public_holidays', { precision: 5, scale: 1 }).default('0').notNull(),
+    payableDays: numeric('payable_days', { precision: 5, scale: 1 }).default('0').notNull(),
+    baseGrossPay: numeric('base_gross_pay', { precision: 12, scale: 2 }).default('0').notNull(),
+    attendanceDeduction: numeric('attendance_deduction', { precision: 12, scale: 2 })
+      .default('0')
+      .notNull(),
+    grossPay: numeric('gross_pay', { precision: 12, scale: 2 }).notNull(),
+    statutoryDeductions: numeric('statutory_deductions', { precision: 12, scale: 2 }).notNull(),
+    advanceDeduction: numeric('advance_deduction', { precision: 12, scale: 2 }).default('0').notNull(),
+    loanEmiDeduction: numeric('loan_emi_deduction', { precision: 12, scale: 2 }).default('0').notNull(),
+    netPay: numeric('net_pay', { precision: 12, scale: 2 }).notNull(),
+    payslipNumber: varchar('payslip_number', { length: 40 }).notNull().unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_payroll_item_emp_month').on(table.employeeId, table.payrollMonth),
+  ],
+);

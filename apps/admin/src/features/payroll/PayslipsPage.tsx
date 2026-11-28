@@ -15,7 +15,9 @@ export function PayslipsPage() {
     { key: 'payslipNumber', header: 'Payslip #', exportValue: (r) => r.payslipNumber, render: (r) => <span className="font-mono text-xs font-semibold">{r.payslipNumber}</span> },
     { key: 'payrollMonth', header: 'Month', exportValue: (r) => r.payrollMonth, render: (r) => <span className="font-mono text-xs">{r.payrollMonth}</span> },
     { key: 'employeeName', header: 'Employee', exportValue: (r) => `${r.employeeCode} ${r.employeeName}`, render: (r) => `${r.employeeCode} — ${r.employeeName}` },
-    { key: 'grossPay', header: 'Gross', exportValue: (r) => r.grossPay, render: (r) => <span className="font-mono text-xs">₹{Number(r.grossPay).toLocaleString('en-IN')}</span> },
+    { key: 'payableDays', header: 'Payable Days', exportValue: (r) => `${r.payableDays}/${r.calendarDays}`, render: (r) => <span className="font-mono text-xs">{r.payableDays} / {r.calendarDays}</span> },
+    { key: 'attendanceDeduction', header: 'LOP Ded.', exportValue: (r) => r.attendanceDeduction, render: (r) => <span className="font-mono text-xs text-destructive">-₹{Number(r.attendanceDeduction).toLocaleString('en-IN')}</span> },
+    { key: 'grossPay', header: 'Earned Gross', exportValue: (r) => r.grossPay, render: (r) => <span className="font-mono text-xs">₹{Number(r.grossPay).toLocaleString('en-IN')}</span> },
     { key: 'netPay', header: 'Net Pay', exportValue: (r) => r.netPay, render: (r) => <span className="font-mono text-xs font-semibold">₹{Number(r.netPay).toLocaleString('en-IN')}</span> },
     { key: 'runStatus', header: 'Run Status', exportValue: (r) => r.runStatus, render: (r) => <Badge variant={r.runStatus === 'paid' ? 'success' : 'outline'}>{r.runStatus.toUpperCase()}</Badge> },
   ];
@@ -33,7 +35,7 @@ export function PayslipsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Payslips"
-        description="View monthly salary payslips and download official PDF salary statements."
+        description="View monthly salary payslips with attendance breakdown and download official PDF salary statements."
       />
 
       <DataTable

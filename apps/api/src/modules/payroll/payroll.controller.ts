@@ -1,9 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import {
+  approveMonthAttendanceSchema,
   createEmployeeLoanSchema,
   createSalaryAdvanceSchema,
+  payrollPolicySchema,
   runMonthlyPayrollSchema,
+  upsertAttendanceReviewSchema,
   upsertSalaryStructureSchema,
 } from '@revotek/shared';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
@@ -20,6 +23,23 @@ function getActorMeta(req: Request) {
     ipAddress: req.ip ?? null,
     requestId: getRequestId(req),
   };
+}
+
+export async function getPayrollPolicyController(req: Request, res: Response, next: NextFunction) {
+  try {
+    sendSuccess(req, res, await payrollService.getPolicy());
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updatePayrollPolicyController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const input = payrollPolicySchema.parse(req.body);
+    sendSuccess(req, res, await payrollService.updatePolicy(input, getActorMeta(req)));
+  } catch (err) {
+    next(err);
+  }
 }
 
 export async function listStructuresController(req: Request, res: Response, next: NextFunction) {
@@ -68,6 +88,49 @@ export async function createLoanController(req: Request, res: Response, next: Ne
   try {
     const input = createEmployeeLoanSchema.parse(req.body);
     sendSuccess(req, res, await payrollService.createLoan(input, getActorMeta(req)), 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAttendancePreviewController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { payrollMonth } = runMonthlyPayrollSchema.parse(req.query);
+    sendSuccess(req, res, await payrollService.getAttendancePreview(payrollMonth));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function upsertAttendanceReviewController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const input = upsertAttendanceReviewSchema.parse(req.body);
+    sendSuccess(req, res, await payrollService.upsertAttendanceReview(input, getActorMeta(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function approveAllMonthAttendanceController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { payrollMonth } = approveMonthAttendanceSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await payrollService.approveAllMonthAttendance(payrollMonth, getActorMeta(req)),
+    );
   } catch (err) {
     next(err);
   }
