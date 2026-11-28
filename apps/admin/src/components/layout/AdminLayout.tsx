@@ -18,7 +18,7 @@ export function AdminLayout() {
   );
 
   return (
-    <div className="flex min-h-screen w-full bg-background text-foreground">
+    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
       <Sidebar
         modules={visibleModules}
         collapsed={collapsed}
@@ -26,7 +26,7 @@ export function AdminLayout() {
         onCloseMobile={() => setMobileOpen(false)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Header
           collapsed={collapsed}
           onToggleCollapse={() => setCollapsed((prev) => !prev)}
@@ -34,7 +34,7 @@ export function AdminLayout() {
           onOpenGlobalSearch={() => setSearchOpen(true)}
         />
 
-        <main className="flex-1 overflow-x-hidden p-4 sm:p-6">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
           <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>

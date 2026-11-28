@@ -772,4 +772,27 @@ describe('Admin App Phase 2 & Phase 3', () => {
     expect(allNavPaths.length).toBeGreaterThanOrEqual(75);
     expect(missing).toEqual([]);
   });
+
+  it('filters sidebar menu modules and sub-items using the sidebar search input', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockResolvedValue({
+      success: true,
+      data: {
+        range: { preset: 'month', fromDate: '2026-11-01', toDate: '2026-11-28' },
+        platformSummary: { activeUsers: 1, configuredRoles: 12, databaseConnected: true },
+        kpis: [],
+        charts: [],
+      },
+      meta: { requestId: 'req-sb-search' },
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/'] });
+
+    const searchInput = screen.getByLabelText('Search sidebar menu');
+    fireEvent.change(searchInput, { target: { value: 'Low Stock' } });
+
+    await waitFor(() => {
+      expect(screen.getByText('Low Stock Alerts')).toBeTruthy();
+      expect(screen.queryByText('AMC Contracts')).toBeNull();
+    });
+  });
 });
