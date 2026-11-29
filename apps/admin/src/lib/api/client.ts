@@ -109,3 +109,15 @@ export async function apiPatch<TResponse, TBody = unknown>(
     throw extractApiError(error);
   }
 }
+
+export async function apiPut<TResponse, TBody = unknown>(
+  url: string,
+  body: TBody,
+): Promise<ApiSuccessResponse<TResponse>> {
+  try {
+    const response = await apiClient.put<ApiSuccessResponse<TResponse>>(url, body);
+    return response.data;
+  } catch (error) {
+    throw extractApiError(error);
+  }
+}

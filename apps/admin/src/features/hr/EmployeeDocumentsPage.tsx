@@ -10,13 +10,14 @@ import {
   type EmployeeDocumentItem,
   type EmployeeItem,
 } from '@revotek/shared';
-import { Plus } from 'lucide-react';
+import { Plus, ShieldCheck } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import {
   DatePickerField,
   FileUploadField,
   SelectField,
+  TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
@@ -33,7 +34,10 @@ import {
 } from '@/components/ui/dialog';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
-import { uploadFileViaSignedCloudinary } from '@/lib/media/cloudinary-upload';
+import {
+  fetchDocumentDownloadUrl,
+  uploadFileViaSignedCloudinary,
+} from '@/lib/media/cloudinary-upload';
 
 const VERIFICATION_BADGE: Record<DocumentVerificationStatus, 'warning' | 'success' | 'destructive'> = {
   pending: 'warning',
@@ -46,6 +50,8 @@ export function EmployeeDocumentsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [rejectingDoc, setRejectingDoc] = React.useState<EmployeeDocumentItem | null>(null);
+  const [rejectionReason, setRejectionReason] = React.useState('');
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [isUploading, setIsUploading] = React.useState(false);
 
@@ -56,7 +62,7 @@ export function EmployeeDocumentsPage() {
 
   const employeesQuery = useQuery({
     queryKey: ['hr', 'employees', 'lookup'],
-    queryFn: () => apiGet<EmployeeItem[]>('/hr/employees', { page: 1, pageSize: 100 }),
+    queryFn: () => apiGet<EmployeeItem[]>('/hr/employees?pageSize=100'),
   });
 
   const form = useForm<CreateEmployeeDocumentInput>({
@@ -77,7 +83,7 @@ export function EmployeeDocumentsPage() {
     mutationFn: (payload: CreateEmployeeDocumentInput) =>
       apiPost<EmployeeDocumentItem, CreateEmployeeDocumentInput>('/hr/documents', payload),
     onSuccess: () => {
-      toast.success('Document saved');
+      toast.success('Document saved securely');
       setDialogOpen(false);
       setSelectedFile(null);
       form.reset();
@@ -87,10 +93,23 @@ export function EmployeeDocumentsPage() {
   });
 
   const verifyMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: DocumentVerificationStatus }) =>
-      apiPatch(`/hr/documents/${id}`, { verificationStatus: status }),
+    mutationFn: ({
+      id,
+      status,
+      reason,
+    }: {
+      id: string;
+      status: DocumentVerificationStatus;
+      reason?: string;
+    }) =>
+      apiPatch(`/hr/documents/${id}`, {
+        verificationStatus: status,
+        ...(reason ? { rejectionReason: reason } : {}),
+      }),
     onSuccess: () => {
       toast.success('Verification updated');
+      setRejectingDoc(null);
+      setRejectionReason('');
       void queryClient.invalidateQueries({ queryKey: ['hr', 'documents'] });
     },
     onError: (err) => toast.error('Update failed', err.message),
@@ -98,9 +117,9 @@ export function EmployeeDocumentsPage() {
 
   const handleSubmit = async (values: CreateEmployeeDocumentInput) => {
     try {
+      setIsUploading(true);
       let mediaAssetId: string | null = null;
       if (selectedFile) {
-        setIsUploading(true);
         const asset = await uploadFileViaSignedCloudinary({
           file: selectedFile,
           category: 'employee_document',
@@ -117,73 +136,101 @@ export function EmployeeDocumentsPage() {
     }
   };
 
+  const handleDownloadSigned = async (doc: EmployeeDocumentItem) => {
+    try {
+      const signed = await fetchDocumentDownloadUrl(doc.id);
+      window.open(signed.signedUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      toast.error('Access denied', err instanceof Error ? err.message : 'Unable to generate download URL.');
+    }
+  };
+
   const columns: DataTableColumn<EmployeeDocumentItem>[] = [
     {
       key: 'employeeName',
       header: 'Employee',
       sortable: true,
-      exportValue: (r) => `${r.employeeCode} - ${r.employeeName}`,
+      exportValue: (r) => `${r.employeeCode} ${r.employeeName}`,
       render: (r) => (
         <div>
           <p className="font-medium">{r.employeeName}</p>
-          <p className="text-xs text-muted-foreground">{r.employeeCode}</p>
+          <p className="font-mono text-xs text-muted-foreground">{r.employeeCode}</p>
         </div>
       ),
+    },
+    {
+      key: 'documentType',
+      header: 'Type',
+      exportValue: (r) => r.documentType,
+      render: (r) => <Badge variant="outline">{r.documentType.replace(/_/g, ' ').toUpperCase()}</Badge>,
     },
     {
       key: 'title',
-      header: 'Document',
-      sortable: true,
+      header: 'Title',
       exportValue: (r) => r.title,
-      render: (r) => (
-        <div>
-          <p className="font-medium">{r.title}</p>
-          <p className="text-xs text-muted-foreground">{r.documentType.replace(/_/g, ' ')}</p>
-        </div>
-      ),
+      render: (r) => <span className="font-medium">{r.title}</span>,
     },
     {
       key: 'documentNumber',
-      header: 'Ref Number',
+      header: 'Doc Number (Masked)',
       exportValue: (r) => r.documentNumber ?? '',
-      render: (r) => r.documentNumber || '—',
+      render: (r) => <span className="font-mono text-xs">{r.documentNumber || '—'}</span>,
+    },
+    {
+      key: 'expiryDate',
+      header: 'Expiry',
+      exportValue: (r) => r.expiryDate ?? '',
+      render: (r) => <span className="font-mono text-xs">{r.expiryDate || 'No expiry'}</span>,
     },
     {
       key: 'verificationStatus',
       header: 'Verification',
       exportValue: (r) => r.verificationStatus,
       render: (r) => (
-        <Badge variant={VERIFICATION_BADGE[r.verificationStatus]}>
-          {r.verificationStatus.toUpperCase()}
-        </Badge>
+        <div>
+          <Badge variant={VERIFICATION_BADGE[r.verificationStatus]}>
+            {r.verificationStatus.toUpperCase()}
+          </Badge>
+          {r.verifiedByName ? (
+            <p className="mt-0.5 text-[11px] text-muted-foreground">By {r.verifiedByName}</p>
+          ) : null}
+        </div>
       ),
     },
   ];
 
-  const rowActions: DataTableRowAction<EmployeeDocumentItem>[] = hasPermission('employee_documents.update')
-    ? [
-        {
-          label: 'Mark Verified',
-          onClick: (row) => verifyMutation.mutate({ id: row.id, status: 'verified' }),
-        },
-        {
-          label: 'Mark Rejected',
-          destructive: true,
-          onClick: (row) => verifyMutation.mutate({ id: row.id, status: 'rejected' }),
-        },
-      ]
-    : [];
+  const rowActions: DataTableRowAction<EmployeeDocumentItem>[] = [
+    {
+      label: 'Download Securely (Signed URL)',
+      disabled: (r) => !r.mediaAssetId,
+      onClick: (r) => void handleDownloadSigned(r),
+    },
+    {
+      label: 'Mark Verified',
+      disabled: (r) => r.verificationStatus === 'verified' || !hasPermission('employee_documents.verify'),
+      onClick: (r) => verifyMutation.mutate({ id: r.id, status: 'verified' }),
+    },
+    {
+      label: 'Reject Document',
+      destructive: true,
+      disabled: (r) => r.verificationStatus === 'rejected' || !hasPermission('employee_documents.verify'),
+      onClick: (r) => {
+        setRejectionReason('');
+        setRejectingDoc(r);
+      },
+    },
+  ];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Employee Documents"
-        description="Track employee identity, compliance, and onboarding documents with authenticated Cloudinary storage."
+        title="Employee Documents Vault"
+        description="Authenticated Cloudinary vault with time-limited signed URLs, expiry tracking, and audit logging."
         actions={
           hasPermission('employee_documents.create') ? (
             <Button type="button" onClick={() => setDialogOpen(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Add Document
+              Upload Document
             </Button>
           ) : null
         }
@@ -197,19 +244,23 @@ export function EmployeeDocumentsPage() {
         errorMessage={docsQuery.error?.message}
         onRetry={() => void docsQuery.refetch()}
         onRefresh={() => void docsQuery.refetch()}
-        searchPlaceholder="Search employee or document..."
-        exportFilename="revotek-employee-documents"
+        statusOptions={DOCUMENT_VERIFICATION_STATUSES.map((s) => ({
+          value: s,
+          label: s.toUpperCase(),
+        }))}
         rowActions={rowActions}
-        emptyTitle="No employee documents recorded"
-        emptyDescription="Add employee ID proofs, offer letters, or safety certificates."
+        exportFilename="revotek-employee-documents"
+        emptyTitle="No employee documents uploaded"
       />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Add Employee Document</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" /> Upload Confidential Document
+            </DialogTitle>
             <DialogDescription>
-              Files upload securely to Cloudinary using short-lived backend signatures.
+              Files are uploaded directly to authenticated Cloudinary storage and accessed via expiring signed links.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
@@ -219,8 +270,8 @@ export function EmployeeDocumentsPage() {
               label="Employee"
               required
               options={(employeesQuery.data?.data ?? []).map((e) => ({
-                label: `${e.employeeCode} — ${e.fullName}`,
                 value: e.id,
+                label: `${e.employeeCode} - ${e.fullName}`,
               }))}
             />
             <div className="grid gap-4 sm:grid-cols-2">
@@ -229,38 +280,71 @@ export function EmployeeDocumentsPage() {
                 name="documentType"
                 label="Document Type"
                 required
-                options={DOCUMENT_TYPES.map((t) => ({ label: t.replace(/_/g, ' '), value: t }))}
+                options={DOCUMENT_TYPES.map((t) => ({
+                  value: t,
+                  label: t.replace(/_/g, ' ').toUpperCase(),
+                }))}
               />
-              <SelectField
-                control={form.control}
-                name="verificationStatus"
-                label="Initial Status"
-                required
-                options={DOCUMENT_VERIFICATION_STATUSES.map((s) => ({ label: s, value: s }))}
-              />
+              <TextInputField control={form.control} name="documentNumber" label="Document Number" placeholder="Stored masked in UI" />
             </div>
-            <TextInputField control={form.control} name="title" label="Document Title" required />
-            <TextInputField control={form.control} name="documentNumber" label="Document Number" />
+            <TextInputField control={form.control} name="title" label="Document Title" required placeholder="e.g. Aadhaar Card Front & Back" />
             <div className="grid gap-4 sm:grid-cols-2">
               <DatePickerField control={form.control} name="issuedDate" label="Issued Date" />
               <DatePickerField control={form.control} name="expiryDate" label="Expiry Date" />
             </div>
+            <TextareaField control={form.control} name="notes" label="Notes" />
             <FileUploadField
-              id="employee-doc-file"
-              label="Attachment (PDF, JPG, PNG, WebP)"
-              accept=".pdf,.jpg,.jpeg,.png,.webp"
+              id="employee-document-upload"
+              label="Attachment (PDF, JPEG, PNG, DOCX - max 10 MB)"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
               selectedFilename={selectedFile?.name}
               onFileSelect={setSelectedFile}
             />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
+              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={isUploading || createMutation.isPending}>
-                {isUploading || createMutation.isPending ? 'Saving...' : 'Save Document'}
+                {isUploading ? 'Uploading...' : 'Save Document'}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(rejectingDoc)} onOpenChange={(o) => !o && setRejectingDoc(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reject Document Verification</DialogTitle>
+            <DialogDescription>
+              Provide a clear reason for rejecting {rejectingDoc?.title}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <textarea
+              className="w-full rounded-md border border-border bg-background p-2 text-sm"
+              rows={3}
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              placeholder="e.g. Blurry scan or expired certificate"
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRejectingDoc(null)}>Cancel</Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={!rejectionReason.trim() || verifyMutation.isPending}
+                onClick={() =>
+                  rejectingDoc &&
+                  verifyMutation.mutate({
+                    id: rejectingDoc.id,
+                    status: 'rejected',
+                    reason: rejectionReason.trim(),
+                  })
+                }
+              >
+                Confirm Rejection
+              </Button>
+            </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

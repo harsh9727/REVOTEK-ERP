@@ -4,8 +4,9 @@ import type {
   MediaCategory,
   MediaSignatureRequest,
   MediaSignatureResponse,
+  MediaSignedUrlResponse,
 } from '@revotek/shared';
-import { apiPost } from '@/lib/api/client';
+import { apiGet, apiPost } from '@/lib/api/client';
 
 export async function uploadFileViaSignedCloudinary(options: {
   file: File;
@@ -68,4 +69,14 @@ export async function uploadFileViaSignedCloudinary(options: {
   });
 
   return confirmRes.data;
+}
+
+export async function fetchMediaSignedUrl(mediaId: string): Promise<MediaSignedUrlResponse> {
+  const res = await apiGet<MediaSignedUrlResponse>(`/media/${mediaId}/signed-url`);
+  return res.data;
+}
+
+export async function fetchDocumentDownloadUrl(documentId: string): Promise<MediaSignedUrlResponse> {
+  const res = await apiGet<MediaSignedUrlResponse>(`/hr/documents/${documentId}/download-url`);
+  return res.data;
 }

@@ -940,4 +940,126 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('Sign in to access the Admin Web Panel')).toBeTruthy();
     });
   });
+
+  it('renders Phase 16 HR Operations Dashboard with live department distribution', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/hr/dashboard') {
+        return {
+          success: true,
+          data: {
+            range: { preset: 'month', fromDate: '2026-11-01', toDate: '2026-11-30' },
+            employeeOverview: {
+              totalEmployees: 32,
+              activeEmployees: 28,
+              inactiveEmployees: 2,
+              probationEmployees: 4,
+              newJoinings: 3,
+              resignedEmployees: 1,
+              departmentCounts: [
+                { departmentId: 'dept-1', departmentName: 'Field Maintenance', count: 18 },
+              ],
+            },
+            attendanceOverview: {
+              presentToday: 24,
+              absentToday: 2,
+              lateArrivals: 1,
+              halfDay: 1,
+              onLeave: 2,
+              attendancePercentage: 85.7,
+            },
+            activities: {
+              pendingLeaveApprovals: 3,
+              pendingAttendanceCorrections: 2,
+              pendingOnboardingTasks: 5,
+              upcomingBirthdays: [],
+              workAnniversaries: [],
+              expiringDocuments: [],
+              expiringCertifications: [],
+              upcomingInterviews: [],
+            },
+          },
+          meta: { requestId: 'req-hr-dash' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/hr/dashboard'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('HR Operations Dashboard')).toBeTruthy();
+      expect(screen.getByText('32')).toBeTruthy();
+      expect(screen.getByText('85.7%')).toBeTruthy();
+      expect(screen.getByText('Field Maintenance')).toBeTruthy();
+    });
+  });
+
+  it('renders Recruitment pipeline candidates and job openings tabs properly', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/hr/recruitment/candidates') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'cand-1',
+              jobId: 'job-1',
+              jobCode: 'JOB-2026-01',
+              jobTitle: 'Senior Lift Technician',
+              candidateName: 'Aarav Shah',
+              email: 'aarav.shah@example.com',
+              phone: '9876543210',
+              experienceSummary: '5 years elevator service',
+              skills: 'Traction, PLC',
+              resumeMediaId: null,
+              resumeUrl: null,
+              appliedDate: '2026-11-20',
+              stage: 'interview_scheduled',
+              linkedEmployeeId: null,
+              notes: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-cands' },
+        };
+      }
+      if (url === '/hr/recruitment/jobs') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'job-1',
+              jobCode: 'JOB-2026-01',
+              title: 'Senior Lift Technician',
+              departmentId: 'dept-1',
+              departmentName: 'Service Operations',
+              designationId: 'desig-1',
+              designationName: 'Technician',
+              openingsCount: 3,
+              status: 'open',
+              candidateCount: 2,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-jobs' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-default' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/hr/recruitment'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('Recruitment & Hiring')).toBeTruthy();
+      expect(screen.getByText('Aarav Shah')).toBeTruthy();
+    });
+
+    const jobsTab = screen.getByRole('tab', { name: 'Job Openings' });
+    fireEvent.mouseDown(jobsTab);
+    fireEvent.click(jobsTab);
+
+    await waitFor(() => {
+      expect(screen.getByText('JOB-2026-01')).toBeTruthy();
+      expect(screen.getByText('Senior Lift Technician')).toBeTruthy();
+    });
+  });
 });

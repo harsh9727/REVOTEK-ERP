@@ -5,30 +5,49 @@ export const DEFAULT_PAYROLL_POLICY: PayrollPolicy = {
   halfDayWeight: 0.5,
   absentDeductionFactor: 1,
   lateGraceCountForHalfDay: 3,
-  treatMissingDaysAsAbsent: true,
+  treatMissingDaysAsAbsent: false,
   prorationBasis: 'calendar_days',
   requireApprovedAttendance: true,
+  enableAutoStatutoryCalculation: false,
+  pfEmployeeRatePercent: 12,
+  pfBasicWageCap: 15000,
+  esiEmployeeRatePercent: 0.75,
+  esiGrossWageCeiling: 21000,
+  defaultProfessionalTax: 200,
+  overtimeRequiresApproval: true,
+  defaultOvertimeRateMultiplier: 1.5,
+  allowInstallmentAdvanceRecovery: true,
 };
 
-export interface AttendanceRecordSource {
+export interface AttendanceRecordLike {
   employeeId: string;
   attendanceDate: string;
-  status: 'present' | 'absent' | 'half_day' | 'late' | 'on_leave' | 'holiday' | 'weekend';
+  status:
+    | 'present'
+    | 'absent'
+    | 'half_day'
+    | 'late'
+    | 'on_leave'
+    | 'holiday'
+    | 'weekend'
+    | 'wfh';
+  overtimeMinutes?: number;
+  overtimeApproved?: boolean;
 }
 
-export interface ApprovedLeaveSource {
+export interface ApprovedLeaveLike {
   employeeId: string;
   startDate: string;
   endDate: string;
   isPaid: boolean;
 }
 
-export interface HolidaySource {
+export interface HolidayLike {
   holidayDate: string;
   isOptional: boolean;
 }
 
-export interface AttendanceDayBreakdown {
+export interface MonthlyAttendanceBreakdown {
   calendarDays: number;
   presentDays: number;
   absentDays: number;
@@ -38,56 +57,49 @@ export interface AttendanceDayBreakdown {
   weeklyOffs: number;
   publicHolidays: number;
   lateDays: number;
+  approvedOvertimeMinutes?: number;
 }
 
 export function roundCurrency(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-export function roundDays(n: number): number {
-  return Math.round(n * 10) / 10;
+function roundHalf(n: number): number {
+  return Math.round(n * 2) / 2;
 }
 
 export function getMonthDateRange(payrollMonth: string): {
   startDate: string;
   endDate: string;
   calendarDays: number;
-  year: number;
-  month: number;
 } {
-  const year = Number(payrollMonth.slice(0, 4));
-  const month = Number(payrollMonth.slice(5, 7));
-  const calendarDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const [yearStr, monthStr] = payrollMonth.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return {
-    year,
-    month,
-    calendarDays,
     startDate: `${payrollMonth}-01`,
-    endDate: `${payrollMonth}-${String(calendarDays).padStart(2, '0')}`,
+    endDate: `${payrollMonth}-${String(lastDay).padStart(2, '0')}`,
+    calendarDays: lastDay,
   };
 }
 
-/**
- * Aggregates one employee's daily attendance, approved leaves, holidays, and weekly offs
- * across every calendar date in the target payroll month.
- */
 export function aggregateEmployeeMonthAttendance(params: {
   payrollMonth: string;
   policy: PayrollPolicy;
-  records: AttendanceRecordSource[];
-  approvedLeaves: ApprovedLeaveSource[];
-  holidays: HolidaySource[];
-}): AttendanceDayBreakdown {
-  const { year, month, calendarDays } = getMonthDateRange(params.payrollMonth);
-  const recordByDate = new Map(params.records.map((r) => [r.attendanceDate, r.status]));
-  const holidaySet = new Set(params.holidays.filter((h) => !h.isOptional).map((h) => h.holidayDate));
+  records: AttendanceRecordLike[];
+  approvedLeaves: ApprovedLeaveLike[];
+  holidays: HolidayLike[];
+}): MonthlyAttendanceBreakdown {
+  const { payrollMonth, policy, records, approvedLeaves, holidays } = params;
+  const { calendarDays } = getMonthDateRange(payrollMonth);
+  const [yearStr, monthStr] = payrollMonth.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
 
-  const findLeavePaidFlag = (dateStr: string): boolean | null => {
-    const match = params.approvedLeaves.find(
-      (lv) => dateStr >= lv.startDate && dateStr <= lv.endDate,
-    );
-    return match ? match.isPaid : null;
-  };
+  const recByDate = new Map(records.map((r) => [r.attendanceDate, r]));
+  const holidaySet = new Set(holidays.filter((h) => !h.isOptional).map((h) => h.holidayDate));
+  const weeklyOffSet = new Set(policy.weeklyOffDays);
 
   let presentDays = 0;
   let absentDays = 0;
@@ -97,47 +109,80 @@ export function aggregateEmployeeMonthAttendance(params: {
   let weeklyOffs = 0;
   let publicHolidays = 0;
   let lateDays = 0;
+  let approvedOvertimeMinutes = 0;
 
-  for (let day = 1; day <= calendarDays; day += 1) {
-    const dateStr = `${params.payrollMonth}-${String(day).padStart(2, '0')}`;
-    const dayOfWeek = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-    const recStatus = recordByDate.get(dateStr);
+  for (let d = 1; d <= calendarDays; d += 1) {
+    const iso = `${yearStr}-${monthStr}-${String(d).padStart(2, '0')}`;
+    const dayOfWeek = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
+    const rec = recByDate.get(iso);
 
-    if (recStatus === 'present') {
-      presentDays += 1;
-    } else if (recStatus === 'late') {
-      presentDays += 1;
-      lateDays += 1;
-    } else if (recStatus === 'half_day') {
-      halfDays += 1;
-    } else if (recStatus === 'absent') {
+    if (rec?.overtimeMinutes) {
+      if (!policy.overtimeRequiresApproval || rec.overtimeApproved) {
+        approvedOvertimeMinutes += rec.overtimeMinutes;
+      }
+    }
+
+    if (rec) {
+      switch (rec.status) {
+        case 'present':
+        case 'wfh':
+          presentDays += 1;
+          break;
+        case 'late':
+          presentDays += 1;
+          lateDays += 1;
+          break;
+        case 'half_day':
+          halfDays += 1;
+          break;
+        case 'absent':
+          absentDays += 1;
+          break;
+        case 'holiday':
+          publicHolidays += 1;
+          break;
+        case 'weekend':
+          weeklyOffs += 1;
+          break;
+        case 'on_leave': {
+          const matchingLeave = approvedLeaves.find(
+            (l) => iso >= l.startDate && iso <= l.endDate,
+          );
+          if (matchingLeave?.isPaid) {
+            paidLeaves += 1;
+          } else {
+            unpaidLeaves += 1;
+          }
+          break;
+        }
+      }
+      continue;
+    }
+
+    const matchingLeave = approvedLeaves.find((l) => iso >= l.startDate && iso <= l.endDate);
+    if (matchingLeave) {
+      if (matchingLeave.isPaid) {
+        paidLeaves += 1;
+      } else {
+        unpaidLeaves += 1;
+      }
+      continue;
+    }
+
+    if (holidaySet.has(iso)) {
+      publicHolidays += 1;
+      continue;
+    }
+
+    if (weeklyOffSet.has(dayOfWeek)) {
+      weeklyOffs += 1;
+      continue;
+    }
+
+    if (policy.treatMissingDaysAsAbsent) {
       absentDays += 1;
-    } else if (recStatus === 'holiday') {
-      publicHolidays += 1;
-    } else if (recStatus === 'weekend') {
-      weeklyOffs += 1;
-    } else if (recStatus === 'on_leave') {
-      const isPaid = findLeavePaidFlag(dateStr);
-      if (isPaid === true) {
-        paidLeaves += 1;
-      } else {
-        unpaidLeaves += 1;
-      }
-    } else if (holidaySet.has(dateStr)) {
-      publicHolidays += 1;
-    } else if (params.policy.weeklyOffDays.includes(dayOfWeek)) {
-      weeklyOffs += 1;
     } else {
-      const isPaid = findLeavePaidFlag(dateStr);
-      if (isPaid === true) {
-        paidLeaves += 1;
-      } else if (isPaid === false) {
-        unpaidLeaves += 1;
-      } else if (params.policy.treatMissingDaysAsAbsent) {
-        absentDays += 1;
-      } else {
-        presentDays += 1;
-      }
+      presentDays += 1;
     }
   }
 
@@ -151,15 +196,12 @@ export function aggregateEmployeeMonthAttendance(params: {
     weeklyOffs,
     publicHolidays,
     lateDays,
+    approvedOvertimeMinutes,
   };
 }
 
-/**
- * Computes payable days, attendance deduction, and prorated gross pay from day counts
- * and the active company payroll policy.
- */
 export function computeProratedSalaryFromAttendance(params: {
-  breakdown: Omit<AttendanceDayBreakdown, 'lateDays'> & { lateDays?: number };
+  breakdown: MonthlyAttendanceBreakdown;
   baseGrossPay: number;
   policy: PayrollPolicy;
 }): {
@@ -168,41 +210,95 @@ export function computeProratedSalaryFromAttendance(params: {
   earnedGrossPay: number;
 } {
   const { breakdown, baseGrossPay, policy } = params;
-  const activePaidPresence = breakdown.presentDays + breakdown.halfDays + breakdown.paidLeaves;
-
-  if (activePaidPresence <= 0) {
-    return {
-      payableDays: 0,
-      attendanceDeduction: roundCurrency(baseGrossPay),
-      earnedGrossPay: 0,
-    };
-  }
-
-  const lateHalfDayPenalties =
-    policy.lateGraceCountForHalfDay > 0 && (breakdown.lateDays ?? 0) > 0
-      ? Math.floor((breakdown.lateDays ?? 0) / policy.lateGraceCountForHalfDay)
+  const latePenaltyHalfDays =
+    policy.lateGraceCountForHalfDay > 0
+      ? Math.floor(breakdown.lateDays / policy.lateGraceCountForHalfDay)
       : 0;
 
-  const extraAbsentPenaltyDays =
-    policy.absentDeductionFactor > 1
-      ? breakdown.absentDays * (policy.absentDeductionFactor - 1)
-      : 0;
-
-  const rawPayable =
-    breakdown.presentDays +
-    breakdown.halfDays * policy.halfDayWeight +
-    breakdown.paidLeaves +
-    breakdown.weeklyOffs +
-    breakdown.publicHolidays -
-    lateHalfDayPenalties * policy.halfDayWeight -
-    extraAbsentPenaltyDays;
+  const halfDayDeductions = (breakdown.halfDays + latePenaltyHalfDays) * policy.halfDayWeight;
+  const unpaidEquivalent = roundHalf(
+    breakdown.absentDays * policy.absentDeductionFactor +
+      breakdown.unpaidLeaves +
+      halfDayDeductions,
+  );
 
   const basisDays = policy.prorationBasis === 'fixed_30' ? 30 : breakdown.calendarDays;
-  const payableDays = roundDays(Math.max(0, Math.min(basisDays, rawPayable)));
-  const earnedGrossPay = roundCurrency(
-    Math.min(baseGrossPay, (baseGrossPay / Math.max(1, basisDays)) * payableDays),
-  );
-  const attendanceDeduction = roundCurrency(Math.max(0, baseGrossPay - earnedGrossPay));
+  const payableDays = Math.max(0, roundHalf(basisDays - unpaidEquivalent));
+  const payRatio = basisDays > 0 ? Math.min(1, payableDays / basisDays) : 0;
+  const earnedGrossPay = roundCurrency(baseGrossPay * payRatio);
+  const attendanceDeduction = Math.max(0, roundCurrency(baseGrossPay - earnedGrossPay));
 
-  return { payableDays, attendanceDeduction, earnedGrossPay };
+  return {
+    payableDays,
+    attendanceDeduction,
+    earnedGrossPay,
+  };
+}
+
+export function computeStatutoryDeductions(params: {
+  basicPay: number;
+  earnedGrossPay: number;
+  pfDeduction: number;
+  esiDeduction: number;
+  professionalTax: number;
+  pfApplicable: boolean;
+  esiApplicable: boolean;
+  ptApplicable: boolean;
+  policy: PayrollPolicy;
+}): {
+  pf: number;
+  esi: number;
+  pt: number;
+  total: number;
+} {
+  const {
+    basicPay,
+    earnedGrossPay,
+    pfDeduction,
+    esiDeduction,
+    professionalTax,
+    pfApplicable,
+    esiApplicable,
+    ptApplicable,
+    policy,
+  } = params;
+
+  if (!policy.enableAutoStatutoryCalculation) {
+    const pf = pfApplicable ? roundCurrency(pfDeduction) : 0;
+    const esi = esiApplicable ? roundCurrency(esiDeduction) : 0;
+    const pt = ptApplicable ? roundCurrency(professionalTax) : 0;
+    return { pf, esi, pt, total: roundCurrency(pf + esi + pt) };
+  }
+
+  const pfWage = Math.min(basicPay, policy.pfBasicWageCap);
+  const pf = pfApplicable ? roundCurrency(pfWage * (policy.pfEmployeeRatePercent / 100)) : 0;
+
+  const esi =
+    esiApplicable && earnedGrossPay <= policy.esiGrossWageCeiling
+      ? Math.ceil(earnedGrossPay * (policy.esiEmployeeRatePercent / 100))
+      : 0;
+
+  const pt =
+    ptApplicable && earnedGrossPay >= 12000
+      ? roundCurrency(professionalTax > 0 ? professionalTax : policy.defaultProfessionalTax)
+      : 0;
+
+  return {
+    pf,
+    esi,
+    pt,
+    total: roundCurrency(pf + esi + pt),
+  };
+}
+
+export function computeOvertimePay(params: {
+  baseGrossPay: number;
+  basisDays: number;
+  overtimeMinutes: number;
+  multiplier: number;
+}): number {
+  const { baseGrossPay, basisDays, overtimeMinutes, multiplier } = params;
+  if (overtimeMinutes <= 0 || baseGrossPay <= 0 || basisDays <= 0) return 0;
+  const hourlyRate = baseGrossPay / (basisDays * 8);
+  return roundCurrency((overtimeMinutes / 60) * hourlyRate * multiplier);
 }

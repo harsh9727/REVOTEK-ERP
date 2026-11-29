@@ -1,36 +1,57 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
 import { updateNotificationPreferencesSchema } from '@revotek/shared';
 import { requireAuth } from '../../middleware/auth.js';
-import { UnauthorizedError } from '../../shared/errors/app-error.js';
+import { ForbiddenError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import { sendSuccess } from '../../shared/http/response.js';
 import { getAuthContext } from '../auth/auth.context.js';
 import { notificationsRepository } from './notifications.repository.js';
+
+function getAllowedNotificationCategories(permissions: string[], roleCodes: string[]): Set<string> {
+  if (roleCodes.includes('super_admin') || roleCodes.includes('admin')) {
+    return new Set(['amc', 'task', 'inventory', 'finance', 'hr', 'system']);
+  }
+  const allowed = new Set<string>(['system']);
+  const p = new Set(permissions);
+  if (p.has('amc.read')) allowed.add('amc');
+  if (p.has('tasks.read')) allowed.add('task');
+  if (p.has('inventory.read')) allowed.add('inventory');
+  if (p.has('finance.read') || p.has('expenses.read')) allowed.add('finance');
+  if (
+    p.has('employees.read') ||
+    p.has('leave.read') ||
+    p.has('attendance.read') ||
+    p.has('payroll.read')
+  ) {
+    allowed.add('hr');
+  }
+  return allowed;
+}
 
 export function createNotificationsRouter(): Router {
   const router = Router();
   router.use(requireAuth);
 
-  router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/', async (req, res, next) => {
     try {
       const auth = getAuthContext(req);
       if (!auth) throw new UnauthorizedError();
-      const unreadOnly = req.query.unreadOnly === 'true';
-      sendSuccess(req, res, await notificationsRepository.listFeed(auth.user.id, unreadOnly));
+      const unreadOnly = String(req.query.unreadOnly) === 'true';
+      const allowedCategories = getAllowedNotificationCategories(
+        auth.permissions,
+        auth.roles.map((r) => r.code),
+      );
+      sendSuccess(
+        req,
+        res,
+        await notificationsRepository.listFeed(auth.user.id, unreadOnly, allowedCategories),
+      );
     } catch (err) {
       next(err);
     }
   });
 
-  router.post('/sync-reminders', async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      sendSuccess(req, res, await notificationsRepository.syncSystemReminders());
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.patch('/:id/read', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/:id/read', async (req, res, next) => {
     try {
       const auth = getAuthContext(req);
       if (!auth) throw new UnauthorizedError();
@@ -41,7 +62,7 @@ export function createNotificationsRouter(): Router {
     }
   });
 
-  router.post('/read-all', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/read-all', async (req, res, next) => {
     try {
       const auth = getAuthContext(req);
       if (!auth) throw new UnauthorizedError();
@@ -52,7 +73,7 @@ export function createNotificationsRouter(): Router {
     }
   });
 
-  router.get('/preferences', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/preferences', async (req, res, next) => {
     try {
       const auth = getAuthContext(req);
       if (!auth) throw new UnauthorizedError();
@@ -62,12 +83,27 @@ export function createNotificationsRouter(): Router {
     }
   });
 
-  router.patch('/preferences', async (req: Request, res: Response, next: NextFunction) => {
+  router.put('/preferences', async (req, res, next) => {
     try {
       const auth = getAuthContext(req);
       if (!auth) throw new UnauthorizedError();
       const input = updateNotificationPreferencesSchema.parse(req.body);
       sendSuccess(req, res, await notificationsRepository.upsertPreferences(auth.user.id, input));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/sync-reminders', async (req, res, next) => {
+    try {
+      const auth = getAuthContext(req);
+      if (!auth) throw new UnauthorizedError();
+      const isReadOnlyOnly =
+        auth.roles.length > 0 && auth.roles.every((r) => r.code === 'readonly_user');
+      if (isReadOnlyOnly) {
+        throw new ForbiddenError('Read-only users cannot trigger system reminder sync.');
+      }
+      sendSuccess(req, res, await notificationsRepository.syncSystemReminders());
     } catch (err) {
       next(err);
     }

@@ -5,6 +5,7 @@ import {
   createEmployeeLoanSchema,
   createSalaryAdvanceSchema,
   payrollPolicySchema,
+  recalculatePayrollRunSchema,
   runMonthlyPayrollSchema,
   upsertAttendanceReviewSchema,
   upsertSalaryStructureSchema,
@@ -33,7 +34,11 @@ export async function getPayrollPolicyController(req: Request, res: Response, ne
   }
 }
 
-export async function updatePayrollPolicyController(req: Request, res: Response, next: NextFunction) {
+export async function updatePayrollPolicyController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
   try {
     const input = payrollPolicySchema.parse(req.body);
     sendSuccess(req, res, await payrollService.updatePolicy(input, getActorMeta(req)));
@@ -144,10 +149,33 @@ export async function listRunsController(req: Request, res: Response, next: Next
   }
 }
 
+export async function getRunDetailsController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    sendSuccess(req, res, await payrollService.getRunDetails(id));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function runMonthlyController(req: Request, res: Response, next: NextFunction) {
   try {
     const input = runMonthlyPayrollSchema.parse(req.body);
     sendSuccess(req, res, await payrollService.runMonthly(input, getActorMeta(req)), 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recalculateRunController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const input = recalculatePayrollRunSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await payrollService.recalculateDraftRun(id, input, getActorMeta(req)),
+    );
   } catch (err) {
     next(err);
   }
@@ -163,6 +191,21 @@ export async function updateRunStatusController(req: Request, res: Response, nex
   }
 }
 
+export async function getStatutorySummaryController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { payrollMonth } = z
+      .object({ payrollMonth: z.string().regex(/^\d{4}-\d{2}$/).optional() })
+      .parse(req.query);
+    sendSuccess(req, res, await payrollService.getStatutorySummary(payrollMonth));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function listPayslipsController(req: Request, res: Response, next: NextFunction) {
   try {
     const auth = getAuthContext(req);
@@ -173,7 +216,11 @@ export async function listPayslipsController(req: Request, res: Response, next: 
   }
 }
 
-export async function downloadPayslipPdfController(req: Request, res: Response, next: NextFunction) {
+export async function downloadPayslipPdfController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
   try {
     const auth = getAuthContext(req);
     if (!auth) throw new UnauthorizedError();

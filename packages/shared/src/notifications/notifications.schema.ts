@@ -32,6 +32,9 @@ export const updateNotificationPreferencesSchema = z.object({
   overdueTaskAlerts: z.boolean(),
   lowStockAlerts: z.boolean(),
   paymentDueAlerts: z.boolean(),
+  hrLeaveAlerts: z.boolean().default(true),
+  hrExpiryAlerts: z.boolean().default(true),
+  payrollAlerts: z.boolean().default(true),
   emailDigestEnabled: z.boolean(),
 });
 export type UpdateNotificationPreferencesInput = z.infer<
@@ -60,6 +63,9 @@ export interface NotificationPreferenceItem {
   overdueTaskAlerts: boolean;
   lowStockAlerts: boolean;
   paymentDueAlerts: boolean;
+  hrLeaveAlerts: boolean;
+  hrExpiryAlerts: boolean;
+  payrollAlerts: boolean;
   emailDigestEnabled: boolean;
 }
 

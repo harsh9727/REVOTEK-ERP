@@ -81,6 +81,16 @@ export const openApiSpec = {
         responses: { '200': { description: 'Dashboard overview metrics' } },
       },
     },
+    '/hr/dashboard': {
+      get: { tags: ['HR Management'], summary: 'Role-scoped real-time HR dashboard analytics', responses: { '200': { description: 'HR dashboard metrics' } } },
+    },
+    '/hr/me': {
+      get: { tags: ['HR Management'], summary: 'Authenticated employee self-service profile bundle', responses: { '200': { description: 'Employee profile bundle' } } },
+    },
+    '/hr/settings': {
+      get: { tags: ['HR Management'], summary: 'Read HR module policy defaults and alert thresholds', responses: { '200': { description: 'HR settings' } } },
+      patch: { tags: ['HR Management'], summary: 'Update HR module policy defaults', responses: { '200': { description: 'HR settings updated' } } },
+    },
     '/hr/departments': {
       get: { tags: ['HR Management'], summary: 'List departments', responses: { '200': { description: 'Departments list' } } },
       post: { tags: ['HR Management'], summary: 'Create department', responses: { '201': { description: 'Created' } } },
@@ -93,22 +103,64 @@ export const openApiSpec = {
       get: { tags: ['HR Management'], summary: 'List employees', responses: { '200': { description: 'Paginated employees' } } },
       post: { tags: ['HR Management'], summary: 'Create employee', responses: { '201': { description: 'Created' } } },
     },
+    '/hr/employees/{employeeId}/profile': {
+      get: { tags: ['HR Management'], summary: 'Get 12-tab complete employee profile bundle', responses: { '200': { description: 'Employee 360 profile' } } },
+    },
     '/hr/documents': {
       get: { tags: ['HR Management'], summary: 'List employee documents', responses: { '200': { description: 'Documents list' } } },
       post: { tags: ['HR Management'], summary: 'Create employee document record', responses: { '201': { description: 'Created' } } },
     },
-    '/hr/performance': {
-      get: { tags: ['HR Management'], summary: 'List performance reviews', responses: { '200': { description: 'Reviews list' } } },
+    '/hr/documents/{documentId}/download-url': {
+      get: { tags: ['HR Management'], summary: 'Generate time-limited signed download URL for employee document', responses: { '200': { description: 'Signed URL response' } } },
+    },
+    '/hr/performance-reviews': {
+      get: { tags: ['HR Management'], summary: 'List performance reviews with verified metrics', responses: { '200': { description: 'Reviews list' } } },
       post: { tags: ['HR Management'], summary: 'Create performance review', responses: { '201': { description: 'Created' } } },
+    },
+    '/hr/goals': {
+      get: { tags: ['HR Management'], summary: 'List employee performance goals', responses: { '200': { description: 'Goals list' } } },
+      post: { tags: ['HR Management'], summary: 'Create employee performance goal', responses: { '201': { description: 'Created' } } },
+    },
+    '/hr/recruitment/jobs': {
+      get: { tags: ['HR Lifecycle'], summary: 'List recruitment job vacancies', responses: { '200': { description: 'Job openings' } } },
+      post: { tags: ['HR Lifecycle'], summary: 'Create recruitment job vacancy', responses: { '201': { description: 'Created' } } },
+    },
+    '/hr/recruitment/candidates': {
+      get: { tags: ['HR Lifecycle'], summary: 'List recruitment candidates', responses: { '200': { description: 'Candidates' } } },
+      post: { tags: ['HR Lifecycle'], summary: 'Create recruitment candidate', responses: { '201': { description: 'Created' } } },
+    },
+    '/hr/onboarding': {
+      get: { tags: ['HR Lifecycle'], summary: 'List employee onboarding checklists', responses: { '200': { description: 'Onboarding checklists' } } },
+    },
+    '/hr/exits': {
+      get: { tags: ['HR Lifecycle'], summary: 'List employee exits and F&F clearance workflows', responses: { '200': { description: 'Exits list' } } },
+      post: { tags: ['HR Lifecycle'], summary: 'Submit employee exit request', responses: { '201': { description: 'Created' } } },
+    },
+    '/hr/training/programs': {
+      get: { tags: ['HR Lifecycle'], summary: 'List training programs', responses: { '200': { description: 'Training programs' } } },
+      post: { tags: ['HR Lifecycle'], summary: 'Create training program', responses: { '201': { description: 'Created' } } },
+    },
+    '/hr/assets': {
+      get: { tags: ['HR Lifecycle'], summary: 'List employee asset & tool allocations', responses: { '200': { description: 'Asset allocations' } } },
+      post: { tags: ['HR Lifecycle'], summary: 'Allocate warehouse inventory item as employee asset', responses: { '201': { description: 'Allocated' } } },
     },
     '/media/signature': {
       post: { tags: ['Media'], summary: 'Generate short-lived Cloudinary signed upload parameters', responses: { '200': { description: 'Signed parameters' } } },
+    },
+    '/media/{mediaId}/signed-url': {
+      get: { tags: ['Media'], summary: 'Issue time-limited signed URL for confidential Cloudinary asset', responses: { '200': { description: 'Signed URL' } } },
     },
     '/media': {
       post: { tags: ['Media'], summary: 'Register uploaded Cloudinary media asset in PostgreSQL', responses: { '201': { description: 'Registered' } } },
     },
     '/attendance/shifts': {
       get: { tags: ['Attendance & Leave'], summary: 'List shifts', responses: { '200': { description: 'Shifts' } } },
+    },
+    '/attendance/correction-requests': {
+      get: { tags: ['Attendance & Leave'], summary: 'List attendance correction requests', responses: { '200': { description: 'Correction requests' } } },
+    },
+    '/attendance/leave-balances': {
+      get: { tags: ['Attendance & Leave'], summary: 'List employee leave balances', responses: { '200': { description: 'Leave balances' } } },
     },
     '/attendance/holidays': {
       get: { tags: ['Attendance & Leave'], summary: 'List holidays', responses: { '200': { description: 'Holidays' } } },
@@ -180,6 +232,12 @@ export const openApiSpec = {
     '/payroll/runs': {
       get: { tags: ['Payroll Management'], summary: 'List monthly payroll runs', responses: { '200': { description: 'Payroll runs' } } },
       post: { tags: ['Payroll Management'], summary: 'Compute attendance-prorated monthly payroll with statutory, advance, and loan EMI deductions', responses: { '201': { description: 'Payroll run computed' } } },
+    },
+    '/payroll/runs/{id}/recalculate': {
+      post: { tags: ['Payroll Management'], summary: 'Recalculate draft payroll run items and totals', responses: { '200': { description: 'Recalculated' } } },
+    },
+    '/payroll/reports/statutory': {
+      get: { tags: ['Payroll Management'], summary: 'Monthly statutory deductions and overtime summary', responses: { '200': { description: 'Statutory summary' } } },
     },
     '/payroll/attendance-preview': {
       get: { tags: ['Payroll Management'], summary: 'Preview monthly employee attendance breakdown and proration before processing payroll', responses: { '200': { description: 'Monthly attendance summary' } } },

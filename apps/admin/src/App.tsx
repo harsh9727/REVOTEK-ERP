@@ -33,9 +33,16 @@ import { OutstandingReportsPage } from '@/features/finance/OutstandingReportsPag
 import { PaymentsPage } from '@/features/finance/PaymentsPage';
 import { DepartmentsPage } from '@/features/hr/DepartmentsPage';
 import { DesignationsPage } from '@/features/hr/DesignationsPage';
+import { EmployeeAssetsPage } from '@/features/hr/EmployeeAssetsPage';
 import { EmployeeDocumentsPage } from '@/features/hr/EmployeeDocumentsPage';
+import { EmployeeExitPage } from '@/features/hr/EmployeeExitPage';
 import { EmployeesPage } from '@/features/hr/EmployeesPage';
+import { HrDashboardPage } from '@/features/hr/HrDashboardPage';
+import { HrSettingsPage } from '@/features/hr/HrSettingsPage';
+import { OnboardingPage } from '@/features/hr/OnboardingPage';
 import { PerformanceManagementPage } from '@/features/hr/PerformanceManagementPage';
+import { RecruitmentPage } from '@/features/hr/RecruitmentPage';
+import { TrainingSkillsPage } from '@/features/hr/TrainingSkillsPage';
 import { InventoryItemsPage } from '@/features/inventory/InventoryItemsPage';
 import { InventoryMovementsPage } from '@/features/inventory/InventoryMovementsPage';
 import { InventorySetupPage } from '@/features/inventory/InventorySetupPage';
@@ -58,11 +65,18 @@ export const IMPLEMENTED_PATHS = new Set([
   '/analytics',
   '/admin/users',
   '/admin/roles',
+  '/hr/dashboard',
   '/hr/employees',
   '/hr/departments',
   '/hr/designations',
   '/hr/documents',
   '/hr/performance',
+  '/hr/recruitment',
+  '/hr/onboarding',
+  '/hr/training',
+  '/hr/assets',
+  '/hr/exit',
+  '/hr/settings',
   '/hr/attendance',
   '/hr/leave',
   '/hr/holidays',
@@ -189,6 +203,14 @@ export function App() {
             }
           />
           <Route
+            path="/hr/dashboard"
+            element={
+              <RequirePermission permission="employees.read">
+                <HrDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/hr/employees"
             element={
               <RequirePermission permission="employees.read">
@@ -225,6 +247,54 @@ export function App() {
             element={
               <RequirePermission permission="performance.read">
                 <PerformanceManagementPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/recruitment"
+            element={
+              <RequirePermission permission="recruitment.read">
+                <RecruitmentPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/onboarding"
+            element={
+              <RequirePermission permission="onboarding.read">
+                <OnboardingPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/training"
+            element={
+              <RequirePermission permission="training.read">
+                <TrainingSkillsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/assets"
+            element={
+              <RequirePermission permission="hr_assets.read">
+                <EmployeeAssetsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/exit"
+            element={
+              <RequirePermission permission="exit.read">
+                <EmployeeExitPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/hr/settings"
+            element={
+              <RequirePermission permission="hr.settings.read">
+                <HrSettingsPage />
               </RequirePermission>
             }
           />

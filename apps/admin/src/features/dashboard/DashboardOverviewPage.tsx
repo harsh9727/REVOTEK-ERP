@@ -25,6 +25,7 @@ import { ErrorState, PageHeader, PageLoadingState } from '@/components/shared/St
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ApiClientError, apiGet } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/permissions';
 import { DashboardChartCard } from './DashboardCharts';
 import { DashboardFilterBar, type DashboardFilterState } from './DashboardFilterBar';
 
@@ -67,6 +68,8 @@ const OVERVIEW_CHART_KEYS = new Set([
 ]);
 
 export function DashboardOverviewPage() {
+  const { hasPermission } = useAuth();
+  const canViewPlatformHealth = hasPermission('users.read') || hasPermission('settings.read');
   const todayStr = new Date().toISOString().slice(0, 10);
   const [filter, setFilter] = React.useState<DashboardFilterState>({
     preset: 'month',
@@ -139,61 +142,63 @@ export function DashboardOverviewPage() {
         onRefresh={() => void overviewQuery.refetch()}
       />
 
-      {/* Live PostgreSQL Identity & Platform Summary */}
-      <section className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Active System Users
-            </CardTitle>
-            <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-          </CardHeader>
-          <CardContent className="flex items-baseline justify-between">
-            <p className="text-2xl font-bold text-foreground">{data.platformSummary.activeUsers}</p>
-            <Badge variant="success">Live</Badge>
-          </CardContent>
-        </Card>
+      {/* Live PostgreSQL Identity & Platform Summary (Admin / Settings users only) */}
+      {canViewPlatformHealth ? (
+        <section className="grid gap-4 md:grid-cols-3">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Active System Users
+              </CardTitle>
+              <Users className="h-4 w-4 text-primary" aria-hidden="true" />
+            </CardHeader>
+            <CardContent className="flex items-baseline justify-between">
+              <p className="text-2xl font-bold text-foreground">{data.platformSummary.activeUsers}</p>
+              <Badge variant="success">Live</Badge>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Active RBAC Roles
-            </CardTitle>
-            <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-          </CardHeader>
-          <CardContent className="flex items-baseline justify-between">
-            <p className="text-2xl font-bold text-foreground">
-              {data.platformSummary.configuredRoles}
-            </p>
-            <Badge variant="success">Live</Badge>
-          </CardContent>
-        </Card>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Active RBAC Roles
+              </CardTitle>
+              <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+            </CardHeader>
+            <CardContent className="flex items-baseline justify-between">
+              <p className="text-2xl font-bold text-foreground">
+                {data.platformSummary.configuredRoles}
+              </p>
+              <Badge variant="success">Live</Badge>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              PostgreSQL Connection
-            </CardTitle>
-            <Database className="h-4 w-4 text-primary" aria-hidden="true" />
-          </CardHeader>
-          <CardContent className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <CheckCircle2
-                className={
-                  data.platformSummary.databaseConnected
-                    ? 'h-4 w-4 text-emerald-600'
-                    : 'h-4 w-4 text-destructive'
-                }
-                aria-hidden="true"
-              />
-              <span>{data.platformSummary.databaseConnected ? 'Connected' : 'Disconnected'}</span>
-            </div>
-            <Badge variant={data.platformSummary.databaseConnected ? 'success' : 'destructive'}>
-              {data.platformSummary.databaseConnected ? 'Online' : 'Offline'}
-            </Badge>
-          </CardContent>
-        </Card>
-      </section>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                PostgreSQL Connection
+              </CardTitle>
+              <Database className="h-4 w-4 text-primary" aria-hidden="true" />
+            </CardHeader>
+            <CardContent className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <CheckCircle2
+                  className={
+                    data.platformSummary.databaseConnected
+                      ? 'h-4 w-4 text-emerald-600'
+                      : 'h-4 w-4 text-destructive'
+                  }
+                  aria-hidden="true"
+                />
+                <span>{data.platformSummary.databaseConnected ? 'Connected' : 'Disconnected'}</span>
+              </div>
+              <Badge variant={data.platformSummary.databaseConnected ? 'success' : 'destructive'}>
+                {data.platformSummary.databaseConnected ? 'Online' : 'Offline'}
+              </Badge>
+            </CardContent>
+          </Card>
+        </section>
+      ) : null}
 
       {/* 15 CEO KPI Cards */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

@@ -6,14 +6,40 @@ import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { PageHeader } from '@/components/shared/StateViews';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { clientEnv } from '@/config/env';
 import { apiGet } from '@/lib/api/client';
 
 type ReportRow = Record<string, string | number> & { id: string };
 
+const HR_SUBTYPES = [
+  { value: 'employees', label: 'Employee Directory' },
+  { value: 'leave_balances', label: 'Leave Balances' },
+  { value: 'document_expiry', label: 'Document Expiry & Compliance' },
+  { value: 'recruitment', label: 'Recruitment Pipeline' },
+  { value: 'onboarding', label: 'Onboarding Progress' },
+  { value: 'exits', label: 'Exits & F&F Settlement' },
+  { value: 'training', label: 'Training & Certifications' },
+  { value: 'assets', label: 'Asset & Tool Allocations' },
+] as const;
+
 export function OperationalReportPage({ domain }: { domain: ReportDomain }) {
+  const [hrSubType, setHrSubType] = React.useState<string>('employees');
+  const activeSubType = domain === 'hr' && hrSubType !== 'employees' ? hrSubType : undefined;
+
   const reportQuery = useQuery({
-    queryKey: ['reports', domain],
-    queryFn: () => apiGet<ReportDataset>(`/reports/${domain}`),
+    queryKey: ['reports', domain, activeSubType ?? 'default'],
+    queryFn: () =>
+      apiGet<ReportDataset>(
+        `/reports/${domain}`,
+        activeSubType ? { subType: activeSubType } : undefined,
+      ),
   });
 
   const dataset = reportQuery.data?.data;
@@ -34,6 +60,10 @@ export function OperationalReportPage({ domain }: { domain: ReportDomain }) {
     [dataset],
   );
 
+  const pdfUrl = `${clientEnv.VITE_API_BASE_URL}/reports/${domain}/pdf${
+    activeSubType ? `?subType=${encodeURIComponent(activeSubType)}` : ''
+  }`;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -43,14 +73,30 @@ export function OperationalReportPage({ domain }: { domain: ReportDomain }) {
           'Filterable operational register with Excel, CSV, Print, and PDF executive export.'
         }
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => window.open(`/api/v1/reports/${domain}/pdf`, '_blank', 'noopener,noreferrer')}
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Export PDF
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {domain === 'hr' ? (
+              <Select value={hrSubType} onValueChange={setHrSubType}>
+                <SelectTrigger className="w-56" aria-label="Select HR report dataset">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {HR_SUBTYPES.map((st) => (
+                    <SelectItem key={st.value} value={st.value}>
+                      {st.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => window.open(pdfUrl, '_blank', 'noopener,noreferrer')}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Export PDF
+            </Button>
+          </div>
         }
       />
 
@@ -75,7 +121,7 @@ export function OperationalReportPage({ domain }: { domain: ReportDomain }) {
         errorMessage={reportQuery.error?.message}
         onRetry={() => void reportQuery.refetch()}
         onRefresh={() => void reportQuery.refetch()}
-        exportFilename={`revotek-${domain}-report`}
+        exportFilename={`revotek-${activeSubType || domain}-report`}
         emptyTitle="No report records available"
         emptyDescription="Records created in this module will automatically appear in this report."
       />

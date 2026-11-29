@@ -2,6 +2,7 @@ import type {
   CreateEmployeeLoanInput,
   CreateSalaryAdvanceInput,
   PayrollPolicy,
+  RecalculatePayrollRunInput,
   RunMonthlyPayrollInput,
   UpsertAttendanceReviewInput,
   UpsertSalaryStructureInput,
@@ -18,50 +19,70 @@ interface ActorMeta {
   requestId: string;
 }
 
-function canViewAllPayroll(auth: AuthContext): boolean {
+function canReadAllPayslips(auth: AuthContext): boolean {
+  const roleCodes = new Set(auth.roles.map((r) => r.code));
   return (
-    auth.roles.some((r) => r.code === 'ceo_super_admin') ||
-    auth.permissions.includes('payroll.read')
+    roleCodes.has('super_admin') ||
+    roleCodes.has('admin') ||
+    roleCodes.has('accountant') ||
+    roleCodes.has('accounts_manager') ||
+    roleCodes.has('hr_manager') ||
+    auth.permissions.includes('payroll.read') ||
+    auth.permissions.includes('payroll.approve')
   );
 }
 
 export const payrollService = {
   getPolicy: () => payrollRepository.getPayrollPolicy(),
+
   async updatePolicy(input: PayrollPolicy, meta: ActorMeta) {
-    const saved = await payrollRepository.updatePayrollPolicy(input, meta.actorUserId);
+    const before = await payrollRepository.getPayrollPolicy();
+    const updated = await payrollRepository.updatePayrollPolicy(input, meta.actorUserId);
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
       action: 'payroll.policy_update',
       entityType: 'system_setting',
-      entityId: 'payroll_policy',
-      afterData: saved,
+      beforeData: before,
+      afterData: updated,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
-    return saved;
+    return updated;
   },
 
   listStructures: () => payrollRepository.listSalaryStructures(),
+
   async upsertStructure(input: UpsertSalaryStructureInput, meta: ActorMeta) {
-    const saved = await payrollRepository.upsertSalaryStructure(input, meta.actorUserId);
+    const updated = await payrollRepository.upsertSalaryStructure(input, meta.actorUserId);
+    if (!updated) throw new NotFoundError('Salary structure not found');
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
-      action: 'payroll.structure_upsert',
+      action: 'payroll.salary_structure_upsert',
       entityType: 'salary_structure',
-      entityId: saved?.id ?? null,
-      afterData: saved,
+      entityId: updated.id,
+      afterData: {
+        employeeId: updated.employeeId,
+        basicPay: updated.basicPay,
+        hra: updated.hra,
+        allowances: updated.allowances,
+        pfApplicable: updated.pfApplicable,
+        esiApplicable: updated.esiApplicable,
+        ptApplicable: updated.ptApplicable,
+        isActive: updated.isActive,
+      },
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
-    return saved;
+    return updated;
   },
 
   listAdvances: () => payrollRepository.listSalaryAdvances(),
+
   async createAdvance(input: CreateSalaryAdvanceInput, meta: ActorMeta) {
     const created = await payrollRepository.createSalaryAdvance(input, meta.actorUserId);
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
-      action: 'payroll.advance_create',
+      action: 'payroll.salary_advance_create',
       entityType: 'salary_advance',
       entityId: created?.id ?? null,
       afterData: created,
@@ -72,11 +93,12 @@ export const payrollService = {
   },
 
   listLoans: () => payrollRepository.listEmployeeLoans(),
+
   async createLoan(input: CreateEmployeeLoanInput, meta: ActorMeta) {
     const created = await payrollRepository.createEmployeeLoan(input, meta.actorUserId);
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
-      action: 'payroll.loan_create',
+      action: 'payroll.employee_loan_create',
       entityType: 'employee_loan',
       entityId: created?.id ?? null,
       afterData: created,
@@ -86,37 +108,40 @@ export const payrollService = {
     return created;
   },
 
-  getAttendancePreview: (payrollMonth: string) => payrollRepository.buildMonthPreview(payrollMonth),
+  getAttendancePreview: (payrollMonth: string) =>
+    payrollRepository.buildMonthPreview(payrollMonth),
 
   async upsertAttendanceReview(input: UpsertAttendanceReviewInput, meta: ActorMeta) {
-    const saved = await payrollRepository.upsertAttendanceReview(input, meta.actorUserId);
+    const review = await payrollRepository.upsertAttendanceReview(input, meta.actorUserId);
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
       action: 'payroll.attendance_review_approve',
       entityType: 'payroll_attendance_review',
-      entityId: saved?.id ?? null,
-      afterData: saved,
+      entityId: review?.id ?? null,
+      afterData: review,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
-    return saved;
+    return review;
   },
 
   async approveAllMonthAttendance(payrollMonth: string, meta: ActorMeta) {
-    const result = await payrollRepository.approveAllMonthAttendance(payrollMonth, meta.actorUserId);
+    const res = await payrollRepository.approveAllMonthAttendance(payrollMonth, meta.actorUserId);
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
       action: 'payroll.attendance_approve_all',
       entityType: 'payroll_attendance_review',
-      entityId: payrollMonth,
-      afterData: result,
+      afterData: { payrollMonth, approvedCount: res.approvedCount },
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
-    return result;
+    return res;
   },
 
   listRuns: () => payrollRepository.listPayrollRuns(),
+
+  getRunDetails: (runId: string) => payrollRepository.getRunDetails(runId),
+
   async runMonthly(input: RunMonthlyPayrollInput, meta: ActorMeta) {
     const run = await payrollRepository.runMonthlyPayroll(input, meta.actorUserId);
     await recordAuditEvent({
@@ -129,6 +154,20 @@ export const payrollService = {
       requestId: meta.requestId,
     });
     return run;
+  },
+
+  async recalculateDraftRun(runId: string, input: RecalculatePayrollRunInput, meta: ActorMeta) {
+    const updated = await payrollRepository.recalculateDraftRun(runId, meta.actorUserId);
+    await recordAuditEvent({
+      actorUserId: meta.actorUserId,
+      action: 'payroll.run_recalculate',
+      entityType: 'payroll_run',
+      entityId: runId,
+      afterData: { ...updated, reason: input.reason },
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return updated;
   },
 
   async updateRunStatus(id: string, status: 'approved' | 'paid', meta: ActorMeta) {
@@ -145,17 +184,31 @@ export const payrollService = {
     return updated;
   },
 
+  getStatutorySummary: (payrollMonth?: string) =>
+    payrollRepository.getStatutorySummary(payrollMonth),
+
   listPayslips(auth: AuthContext) {
-    return payrollRepository.listPayslips(canViewAllPayroll(auth) ? undefined : auth.user.id);
+    const allAccess = canReadAllPayslips(auth);
+    return payrollRepository.listPayslips(allAccess ? undefined : auth.user.id);
   },
 
-  async generatePayslipPdf(itemId: string, auth: AuthContext) {
-    const payslip = await payrollRepository.findPayslipById(itemId);
-    if (!payslip) throw new NotFoundError('Payslip not found');
-    if (!canViewAllPayroll(auth) && payslip.userId !== auth.user.id) {
-      throw new ForbiddenError('You may only download your own payslip');
+  async generatePayslipPdf(id: string, auth: AuthContext) {
+    const payslip = await payrollRepository.findPayslipById(id);
+    if (!payslip) {
+      throw new NotFoundError('Payslip not found');
     }
+    const allAccess = canReadAllPayslips(auth);
+    if (!allAccess && payslip.userId !== auth.user.id) {
+      throw new ForbiddenError('You can only download your own payslips');
+    }
+    if (!allAccess && payslip.runStatus === 'draft') {
+      throw new ForbiddenError('Draft payslips are not available for download before approval');
+    }
+
     const buffer = await renderPayslipPdf(payslip);
-    return { filename: `${payslip.payslipNumber}.pdf`, buffer };
+    return {
+      filename: `${payslip.payslipNumber}.pdf`,
+      buffer,
+    };
   },
 };

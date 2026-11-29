@@ -5,13 +5,14 @@ import {
   createDepartmentSchema,
   type CreateDepartmentInput,
   type DepartmentItem,
+  type EmployeeItem,
   type UpdateDepartmentInput,
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
-import { CheckboxField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { CheckboxField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
@@ -40,9 +41,14 @@ export function DepartmentsPage() {
     queryFn: () => apiGet<DepartmentItem[]>('/hr/departments'),
   });
 
+  const employeesQuery = useQuery({
+    queryKey: ['hr', 'employees', 'lookup'],
+    queryFn: () => apiGet<EmployeeItem[]>('/hr/employees?pageSize=100'),
+  });
+
   const form = useForm<CreateDepartmentInput>({
     resolver: zodResolver(createDepartmentSchema),
-    defaultValues: { code: '', name: '', description: '', isActive: true },
+    defaultValues: { code: '', name: '', headEmployeeId: null, description: '', isActive: true },
   });
 
   React.useEffect(() => {
@@ -50,11 +56,12 @@ export function DepartmentsPage() {
       form.reset({
         code: editing.code,
         name: editing.name,
+        headEmployeeId: editing.headEmployeeId,
         description: editing.description ?? '',
         isActive: editing.isActive,
       });
     } else {
-      form.reset({ code: '', name: '', description: '', isActive: true });
+      form.reset({ code: '', name: '', headEmployeeId: null, description: '', isActive: true });
     }
   }, [editing, form]);
 
@@ -98,6 +105,12 @@ export function DepartmentsPage() {
       render: (r) => <span className="font-medium">{r.name}</span>,
     },
     {
+      key: 'headEmployeeName',
+      header: 'Department Head',
+      exportValue: (r) => r.headEmployeeName ?? '',
+      render: (r) => r.headEmployeeName ?? 'Unassigned',
+    },
+    {
       key: 'employeeCount',
       header: 'Employees',
       sortable: true,
@@ -117,33 +130,27 @@ export function DepartmentsPage() {
   ];
 
   const rowActions: DataTableRowAction<DepartmentItem>[] = [
-    ...(hasPermission('departments.update')
-      ? [
-          {
-            label: 'Edit Department',
-            onClick: (row: DepartmentItem) => {
-              setEditing(row);
-              setDialogOpen(true);
-            },
-          },
-        ]
-      : []),
-    ...(hasPermission('departments.delete')
-      ? [
-          {
-            label: 'Archive',
-            destructive: true,
-            onClick: (row: DepartmentItem) => setArchiving(row),
-          },
-        ]
-      : []),
+    {
+      label: 'Edit',
+      disabled: () => !hasPermission('departments.update'),
+      onClick: (r) => {
+        setEditing(r);
+        setDialogOpen(true);
+      },
+    },
+    {
+      label: 'Archive',
+      destructive: true,
+      disabled: () => !hasPermission('departments.delete'),
+      onClick: (r) => setArchiving(r),
+    },
   ];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Departments"
-        description="Manage organizational departments across Revotek Elevators."
+        description="Manage organizational departments, department heads, and headcount assignments."
         actions={
           hasPermission('departments.create') ? (
             <Button
@@ -154,7 +161,7 @@ export function DepartmentsPage() {
               }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Add Department
+              New Department
             </Button>
           ) : null
         }
@@ -168,11 +175,8 @@ export function DepartmentsPage() {
         errorMessage={departmentsQuery.error?.message}
         onRetry={() => void departmentsQuery.refetch()}
         onRefresh={() => void departmentsQuery.refetch()}
-        searchPlaceholder="Search departments..."
-        exportFilename="revotek-departments"
         rowActions={rowActions}
-        emptyTitle="No departments configured"
-        emptyDescription="Create your first department (e.g. Service Operations, Installation, Sales)."
+        exportFilename="revotek-departments"
       />
 
       <Dialog
@@ -182,34 +186,34 @@ export function DepartmentsPage() {
           if (!open) setEditing(null);
         }}
       >
-        <DialogContent>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Department' : 'Create Department'}</DialogTitle>
-            <DialogDescription>Configure department code and details.</DialogDescription>
+            <DialogDescription>Configure department code, name, and reporting head.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={form.handleSubmit((vals) => saveMutation.mutate(vals))} className="space-y-4">
-            <TextInputField
+          <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-4">
+            <TextInputField control={form.control} name="code" label="Code" required placeholder="SVC" />
+            <TextInputField control={form.control} name="name" label="Name" required placeholder="Service Operations" />
+            <SelectField
               control={form.control}
-              name="code"
-              label="Code"
-              placeholder="e.g. SVC"
-              required
-            />
-            <TextInputField
-              control={form.control}
-              name="name"
-              label="Department Name"
-              placeholder="e.g. Service Operations"
-              required
+              name="headEmployeeId"
+              label="Department Head"
+              options={[
+                { value: '', label: 'None / Unassigned' },
+                ...(employeesQuery.data?.data ?? []).map((e) => ({
+                  value: e.id,
+                  label: `${e.employeeCode} - ${e.fullName}`,
+                })),
+              ]}
             />
             <TextareaField control={form.control} name="description" label="Description" />
-            <CheckboxField control={form.control} name="isActive" label="Active department" />
+            <CheckboxField control={form.control} name="isActive" label="Department is active" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? 'Saving...' : 'Save Department'}
+                Save
               </Button>
             </DialogFooter>
           </form>
@@ -218,16 +222,14 @@ export function DepartmentsPage() {
 
       <ConfirmDialog
         open={Boolean(archiving)}
-        onOpenChange={(open) => !open && setArchiving(null)}
-        title="Archive Department"
-        description={`Archive "${archiving?.name}"? Departments with assigned employees cannot be archived.`}
-        confirmLabel="Archive"
+        onOpenChange={(o) => !o && setArchiving(null)}
+        title="Archive Department?"
+        description={`Archive '${archiving?.name}'? Departments with assigned employees or designations cannot be archived.`}
         variant="destructive"
+        confirmLabel="Archive"
         isLoading={archiveMutation.isPending}
         onConfirm={() => {
-          if (archiving) {
-            archiveMutation.mutate(archiving.id);
-          }
+          if (archiving) archiveMutation.mutate(archiving.id);
         }}
       />
     </div>

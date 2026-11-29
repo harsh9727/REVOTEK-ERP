@@ -8,8 +8,8 @@ import {
   type UpsertSalaryStructureInput,
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
-import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
+import { useForm, type Resolver } from 'react-hook-form';
+import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import { CheckboxField, DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
@@ -31,6 +31,7 @@ export function SalaryStructuresPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<SalaryStructureItem | null>(null);
 
   const structuresQuery = useQuery({
     queryKey: ['payroll', 'structures'],
@@ -46,7 +47,7 @@ export function SalaryStructuresPage() {
   const today = new Date().toISOString().slice(0, 10);
 
   const form = useForm<UpsertSalaryStructureInput>({
-    resolver: zodResolver(upsertSalaryStructureSchema),
+    resolver: zodResolver(upsertSalaryStructureSchema) as Resolver<UpsertSalaryStructureInput>,
     defaultValues: {
       employeeId: '',
       basicPay: 25000,
@@ -55,17 +56,70 @@ export function SalaryStructuresPage() {
       pfDeduction: 1800,
       esiDeduction: 0,
       professionalTax: 200,
+      bankName: '',
+      bankAccountNumber: '',
+      ifscCode: '',
+      uanNumber: '',
+      esicNumber: '',
+      pfApplicable: true,
+      esiApplicable: false,
+      ptApplicable: true,
       effectiveFrom: today,
       isActive: true,
     },
   });
+
+  React.useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      form.reset({
+        employeeId: editing.employeeId,
+        basicPay: Number(editing.basicPay),
+        hra: Number(editing.hra),
+        allowances: Number(editing.allowances),
+        pfDeduction: Number(editing.pfDeduction),
+        esiDeduction: Number(editing.esiDeduction),
+        professionalTax: Number(editing.professionalTax),
+        bankName: editing.bankName ?? '',
+        bankAccountNumber: editing.bankAccountNumber ?? '',
+        ifscCode: editing.ifscCode ?? '',
+        uanNumber: editing.uanNumber ?? '',
+        esicNumber: editing.esicNumber ?? '',
+        pfApplicable: editing.pfApplicable,
+        esiApplicable: editing.esiApplicable,
+        ptApplicable: editing.ptApplicable,
+        effectiveFrom: editing.effectiveFrom,
+        isActive: editing.isActive,
+      });
+    } else {
+      form.reset({
+        employeeId: '',
+        basicPay: 25000,
+        hra: 10000,
+        allowances: 5000,
+        pfDeduction: 1800,
+        esiDeduction: 0,
+        professionalTax: 200,
+        bankName: '',
+        bankAccountNumber: '',
+        ifscCode: '',
+        uanNumber: '',
+        esicNumber: '',
+        pfApplicable: true,
+        esiApplicable: false,
+        ptApplicable: true,
+        effectiveFrom: today,
+        isActive: true,
+      });
+    }
+  }, [open, editing, form, today]);
 
   const upsertMutation = useMutation({
     mutationFn: (payload: UpsertSalaryStructureInput) => apiPost('/payroll/structures', payload),
     onSuccess: () => {
       toast.success('Salary structure saved');
       setOpen(false);
-      form.reset();
+      setEditing(null);
       void queryClient.invalidateQueries({ queryKey: ['payroll', 'structures'] });
     },
     onError: (err) => toast.error('Save failed', err.message),
@@ -74,23 +128,32 @@ export function SalaryStructuresPage() {
   const columns: DataTableColumn<SalaryStructureItem>[] = [
     { key: 'employeeCode', header: 'Emp Code', exportValue: (r) => r.employeeCode, render: (r) => <span className="font-mono text-xs font-semibold">{r.employeeCode}</span> },
     { key: 'employeeName', header: 'Employee', exportValue: (r) => r.employeeName, render: (r) => <span className="font-medium">{r.employeeName}</span> },
-    { key: 'basicPay', header: 'Basic', exportValue: (r) => r.basicPay, render: (r) => <span className="font-mono text-xs">₹{Number(r.basicPay).toLocaleString('en-IN')}</span> },
-    { key: 'hra', header: 'HRA', exportValue: (r) => r.hra, render: (r) => <span className="font-mono text-xs">₹{Number(r.hra).toLocaleString('en-IN')}</span> },
-    { key: 'allowances', header: 'Allowances', exportValue: (r) => r.allowances, render: (r) => <span className="font-mono text-xs">₹{Number(r.allowances).toLocaleString('en-IN')}</span> },
+    { key: 'basicPay', header: 'Basic / HRA', exportValue: (r) => `${r.basicPay} + ${r.hra}`, render: (r) => <span className="font-mono text-xs">₹{Number(r.basicPay).toLocaleString('en-IN')} / ₹{Number(r.hra).toLocaleString('en-IN')}</span> },
+    { key: 'bankAccountNumber', header: 'Bank (Masked)', exportValue: (r) => r.bankAccountNumber ?? '', render: (r) => <span className="font-mono text-xs">{r.bankName ? `${r.bankName} ` : ''}{r.bankAccountNumber || '—'}</span> },
     { key: 'netMonthlyEstimate', header: 'Net Estimate', exportValue: (r) => r.netMonthlyEstimate, render: (r) => <span className="font-mono text-xs font-semibold">₹{r.netMonthlyEstimate.toLocaleString('en-IN')}</span> },
     { key: 'isActive', header: 'Status', exportValue: (r) => (r.isActive ? 'Active' : 'Inactive'), render: (r) => <Badge variant={r.isActive ? 'success' : 'secondary'}>{r.isActive ? 'Active' : 'Inactive'}</Badge> },
+  ];
+
+  const rowActions: DataTableRowAction<SalaryStructureItem>[] = [
+    {
+      label: 'Edit Structure & Bank Details',
+      disabled: () => !hasPermission('payroll.create'),
+      onClick: (r) => {
+        setEditing(r);
+        setOpen(true);
+      },
+    },
   ];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Salary Structures"
-        description="Configure employee monthly earnings and statutory deductions (PF, ESI, PT)."
+        title="Salary Structures & Statutory Mapping"
+        description="Configure monthly earnings, PF/ESI/PT eligibility, and masked employee bank disbursement details."
         actions={
           hasPermission('payroll.create') ? (
-            <Button type="button" onClick={() => setOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Configure Salary
+            <Button type="button" onClick={() => { setEditing(null); setOpen(true); }}>
+              <Plus className="h-4 w-4" aria-hidden="true" /> Configure Salary
             </Button>
           ) : null
         }
@@ -102,40 +165,47 @@ export function SalaryStructuresPage() {
         isLoading={structuresQuery.isLoading}
         isError={structuresQuery.isError}
         errorMessage={structuresQuery.error?.message}
-        onRetry={() => void structuresQuery.refetch()}
-        onRefresh={() => void structuresQuery.refetch()}
+        rowActions={rowActions}
         exportFilename="revotek-salary-structures"
-        emptyTitle="No salary structures configured"
       />
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Configure Employee Salary Structure</DialogTitle>
-            <DialogDescription>Set monthly earnings and statutory deductions used in payroll runs.</DialogDescription>
+            <DialogTitle>{editing ? `Update Salary — ${editing.employeeName}` : 'Configure Employee Salary'}</DialogTitle>
+            <DialogDescription>Leave masked bank/UAN fields unchanged unless updating them.</DialogDescription>
           </DialogHeader>
-          <form className="space-y-4" onSubmit={form.handleSubmit((data) => upsertMutation.mutate(data))}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField
-                control={form.control}
-                name="employeeId"
-                label="Employee"
-                required
-                options={employees.map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))}
-              />
-              <DatePickerField control={form.control} name="effectiveFrom" label="Effective From" required />
-            </div>
+          <form onSubmit={form.handleSubmit((v) => upsertMutation.mutate(v))} className="space-y-4">
+            <SelectField
+              control={form.control}
+              name="employeeId"
+              label="Employee"
+              required
+              disabled={Boolean(editing)}
+              options={employees.map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))}
+            />
             <div className="grid gap-4 sm:grid-cols-3">
               <TextInputField control={form.control} name="basicPay" label="Basic Pay" type="number" required />
               <TextInputField control={form.control} name="hra" label="HRA" type="number" required />
               <TextInputField control={form.control} name="allowances" label="Allowances" type="number" required />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-3">
               <TextInputField control={form.control} name="pfDeduction" label="PF Deduction" type="number" required />
               <TextInputField control={form.control} name="esiDeduction" label="ESI Deduction" type="number" required />
               <TextInputField control={form.control} name="professionalTax" label="Prof. Tax" type="number" required />
             </div>
-            <CheckboxField control={form.control} name="isActive" label="Active Structure" />
+            <div className="flex flex-wrap gap-4 rounded-md border border-border p-3">
+              <CheckboxField control={form.control} name="pfApplicable" label="PF Applicable" />
+              <CheckboxField control={form.control} name="esiApplicable" label="ESI Applicable" />
+              <CheckboxField control={form.control} name="ptApplicable" label="PT Applicable" />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <TextInputField control={form.control} name="bankName" label="Bank Name" />
+              <TextInputField control={form.control} name="bankAccountNumber" label="Account #" />
+              <TextInputField control={form.control} name="ifscCode" label="IFSC Code" />
+              <TextInputField control={form.control} name="uanNumber" label="PF UAN #" />
+              <TextInputField control={form.control} name="esicNumber" label="ESIC #" />
+              <DatePickerField control={form.control} name="effectiveFrom" label="Effective From" required />
+            </div>
+            <CheckboxField control={form.control} name="isActive" label="Salary structure active" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={upsertMutation.isPending}>Save Structure</Button>

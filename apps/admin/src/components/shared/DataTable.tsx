@@ -102,6 +102,7 @@ export interface DataTableProps<T extends { id: string }> {
   totalItems?: number;
   queryState?: DataTableQueryState;
   onQueryChange?: (next: DataTableQueryState) => void;
+  onExportAll?: () => Promise<T[]>;
 }
 
 export function DataTable<T extends { id: string }>({
@@ -126,6 +127,7 @@ export function DataTable<T extends { id: string }>({
   totalItems,
   queryState,
   onQueryChange,
+  onExportAll,
 }: DataTableProps<T>) {
   const { toast } = useToast();
   const [internalQuery, setInternalQuery] = React.useState<DataTableQueryState>({
@@ -226,25 +228,31 @@ export function DataTable<T extends { id: string }>({
     }));
   };
 
-  const handleExportCsv = () => {
-    const exportCols = activeColumns.map((col) => ({
-      key: col.key,
-      header: col.header,
-      getValue: (row: T) => col.exportValue?.(row) ?? '',
-    }));
-    exportRowsToCsv(exportFilename, exportCols, processedRows);
-    toast.success('CSV exported', `Exported ${processedRows.length} rows.`);
-  };
-
-  const handleExportExcel = async () => {
+  const handleExportCsv = async () => {
     try {
+      const exportRows = onExportAll ? await onExportAll() : processedRows;
       const exportCols = activeColumns.map((col) => ({
         key: col.key,
         header: col.header,
         getValue: (row: T) => col.exportValue?.(row) ?? '',
       }));
-      await exportRowsToExcel(exportFilename, exportFilename, exportCols, processedRows);
-      toast.success('Excel exported', `Exported ${processedRows.length} rows.`);
+      exportRowsToCsv(exportFilename, exportCols, exportRows);
+      toast.success('CSV exported', `Exported ${exportRows.length} rows.`);
+    } catch (error) {
+      toast.error('Export failed', error instanceof Error ? error.message : 'Unable to export.');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      const exportRows = onExportAll ? await onExportAll() : processedRows;
+      const exportCols = activeColumns.map((col) => ({
+        key: col.key,
+        header: col.header,
+        getValue: (row: T) => col.exportValue?.(row) ?? '',
+      }));
+      await exportRowsToExcel(exportFilename, exportFilename, exportCols, exportRows);
+      toast.success('Excel exported', `Exported ${exportRows.length} rows.`);
     } catch (error) {
       toast.error('Export failed', error instanceof Error ? error.message : 'Unable to export.');
     }

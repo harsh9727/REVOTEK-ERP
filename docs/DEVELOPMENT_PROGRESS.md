@@ -163,3 +163,20 @@ Last updated: 2026-11-28
 - **Root cause identified**: Initial forgot-password failure modes included silent SMTP error swallowing that left misleading active reset state, missing startup SMTP validation/diagnostic command, and unapplied local migrations (`0016`–`0018`) for `password_reset_tokens`.
 - **Implementation summary**: Added `password_reset_tokens` (`purpose`, `token_type`, `token_hash`, `attempts`, `verified_at`, `expires_at`, `used_at`) across migrations `0016`–`0018`; implemented `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/resend-reset-otp`, `POST /api/v1/auth/verify-reset-otp`, and `POST /api/v1/auth/reset-password` with 5-minute OTP expiry, SHA-256 hashing, timing-safe comparison, 5-attempt limit, per-IP and per-email rate limiting, SMTP cleanup-on-failure, single-use reset token grant, session revocation, and audit logging; added `pnpm --filter @revotek/api email:test` diagnostic script; built redesigned `AuthShell` / `LoginPage` and 4-screen OTP flow (`Forgot Password?` -> `Verify Your Email` -> `Set New Password` -> `Password Reset Successful!`).
 - **Tests performed**: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`.
+
+---
+
+## Phase 20 — Complete HR Management System Enhancement (Phases 1–16)
+
+| Task ID | Task Name | Status | Completion Date |
+|---|---|---|---|
+| `20.1` | Existing HR Audit (`HR_MODULE_AUDIT.md`), DB Migration `0019_right_mongu.sql` & RBAC Seed | `COMPLETE` | 2026-11-29 |
+| `20.2` | HR Dashboard, 12-Tab 360 Profile, Department/Designation/Document Security & Self-Service APIs | `COMPLETE` | 2026-11-29 |
+| `20.3` | Field/Overnight Attendance, Half-Day Leave Ledger, Shift Changes, Recruitment, Onboarding, Exit, Training & Inventory Assets | `COMPLETE` | 2026-11-29 |
+| `20.4` | Payroll Feb-`fixed_30` Fix, Statutory Auto-Calc, State Machine, Finance Posting, HR Notifications, 7 HR Reports & Full Verification | `COMPLETE` | 2026-11-29 |
+
+### Phase 20 Verification Summary
+- **Implementation summary**: Completed full HR audit and implemented end-to-end HR operations across `@revotek/shared`, `@revotek/api`, PostgreSQL (`0019_right_mongu.sql`, seeded 12 roles & updated HR/payroll permissions), and `@revotek/admin` (7 new `/hr/*` screens + 11 upgraded HR/Attendance/Payroll/Notification/Report screens). Added centralized `hr.scope.ts` RBAC/IDOR scope engine, anti-self-approval guards across leave/corrections/shift-changes/documents/exit, last-4 masking for government IDs/bank accounts/statutory numbers, Cloudinary authenticated document URLs with extension blocking, February `fixed_30` payroll proration fix, Finance expense synchronization on `paid` runs, and 7 HR operational report sub-types.
+- **Files added/updated**: `docs/HR_*.md`, `packages/shared/src/**`, `apps/api/src/db/{schema,migrations/0019_right_mongu.sql,seed/rbac-catalog.ts}`, `apps/api/src/modules/{hr,attendance,payroll,media,notifications,reports}/**`, `apps/api/src/__tests__/hr-phase16.test.ts`, `apps/admin/src/features/{hr,attendance,payroll,notifications,reports}/**`, `apps/admin/src/config/navigation.ts`, `apps/admin/src/App.tsx`, `apps/admin/src/__tests__/App.test.tsx`.
+- **Tests performed**: `pnpm --filter @revotek/shared build`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test` (`@revotek/shared` 3, `@revotek/admin` 25, `@revotek/api` 54 — 82 total), and `pnpm --filter @revotek/api db:seed`.
+- **Test results**: All checks passed (`exit code 0`, 82/82 passing tests).

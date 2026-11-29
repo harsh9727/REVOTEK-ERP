@@ -4,6 +4,7 @@ export * from './identity.js';
 export * from './audit.js';
 export * from './media.js';
 export * from './hr.js';
+export * from './hr-lifecycle.js';
 export * from './attendance.js';
 export * from './tasks.js';
 export * from './crm.js';

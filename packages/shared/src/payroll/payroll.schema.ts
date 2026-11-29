@@ -14,6 +14,15 @@ export const payrollPolicySchema = z.object({
   treatMissingDaysAsAbsent: z.boolean(),
   prorationBasis: z.enum(PAYROLL_PRORATION_BASIS),
   requireApprovedAttendance: z.boolean(),
+  enableAutoStatutoryCalculation: z.boolean().default(false),
+  pfEmployeeRatePercent: z.number().min(0).max(25).default(12),
+  pfBasicWageCap: z.number().min(0).max(100000).default(15000),
+  esiEmployeeRatePercent: z.number().min(0).max(10).default(0.75),
+  esiGrossWageCeiling: z.number().min(0).max(100000).default(21000),
+  defaultProfessionalTax: z.number().min(0).max(5000).default(200),
+  overtimeRequiresApproval: z.boolean().default(true),
+  defaultOvertimeRateMultiplier: z.number().min(1).max(4).default(1.5),
+  allowInstallmentAdvanceRecovery: z.boolean().default(true),
 });
 export type PayrollPolicy = z.infer<typeof payrollPolicySchema>;
 
@@ -25,6 +34,14 @@ export const upsertSalaryStructureSchema = z.object({
   pfDeduction: z.number().nonnegative(),
   esiDeduction: z.number().nonnegative(),
   professionalTax: z.number().nonnegative(),
+  bankName: z.string().trim().max(120).optional().or(z.literal('')),
+  bankAccountNumber: z.string().trim().max(64).optional().or(z.literal('')),
+  ifscCode: z.string().trim().max(24).optional().or(z.literal('')),
+  uanNumber: z.string().trim().max(32).optional().or(z.literal('')),
+  esicNumber: z.string().trim().max(32).optional().or(z.literal('')),
+  pfApplicable: z.boolean().optional().default(false),
+  esiApplicable: z.boolean().optional().default(false),
+  ptApplicable: z.boolean().optional().default(false),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   isActive: z.boolean(),
 });
@@ -34,9 +51,15 @@ export const createSalaryAdvanceSchema = z.object({
   employeeId: z.string().uuid('Select an employee'),
   advanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amount: z.number().positive('Advance amount must be positive'),
+  recoveryInstallmentAmount: z.number().positive().nullable().optional(),
   reason: z.string().trim().min(3, 'Reason is required').max(400),
 });
 export type CreateSalaryAdvanceInput = z.infer<typeof createSalaryAdvanceSchema>;
+
+export const recalculatePayrollRunSchema = z.object({
+  reason: z.string().trim().min(5, 'Audit reason is required for recalculation').max(500),
+});
+export type RecalculatePayrollRunInput = z.infer<typeof recalculatePayrollRunSchema>;
 
 export const createEmployeeLoanSchema = z.object({
   employeeId: z.string().uuid('Select an employee'),
@@ -82,6 +105,14 @@ export interface SalaryStructureItem {
   pfDeduction: string;
   esiDeduction: string;
   professionalTax: string;
+  bankName: string | null;
+  bankAccountNumber: string | null;
+  ifscCode: string | null;
+  uanNumber: string | null;
+  esicNumber: string | null;
+  pfApplicable: boolean;
+  esiApplicable: boolean;
+  ptApplicable: boolean;
   netMonthlyEstimate: number;
   effectiveFrom: string;
   isActive: boolean;
@@ -96,6 +127,7 @@ export interface SalaryAdvanceItem {
   advanceDate: string;
   amount: string;
   recoveredAmount: string;
+  recoveryInstallmentAmount: string | null;
   reason: string;
   status: string;
 }
@@ -177,9 +209,13 @@ export interface PayslipItem {
   payableDays: string;
   baseGrossPay: string;
   attendanceDeduction: string;
+  overtimeMinutes: number;
+  overtimePay: string;
   grossPay: string;
   statutoryDeductions: string;
+  tdsDeduction: string;
   advanceDeduction: string;
   loanEmiDeduction: string;
   netPay: string;
+  calculationBreakdown?: Record<string, unknown> | null;
 }

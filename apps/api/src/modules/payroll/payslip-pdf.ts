@@ -64,8 +64,13 @@ export function renderPayslipPdf(payslip: PayslipItem): Promise<Buffer> {
     const rows: Array<[string, string]> = [
       ['Monthly Structure Gross (Basic + HRA + Allowances)', `INR ${Number(payslip.baseGrossPay).toFixed(2)}`],
       ['Attendance / Loss-of-Pay Deduction', `(-) INR ${Number(payslip.attendanceDeduction).toFixed(2)}`],
+      [
+        `Overtime Pay (${payslip.overtimeMinutes ?? 0} min)`,
+        `(+) INR ${Number(payslip.overtimePay ?? 0).toFixed(2)}`,
+      ],
       ['Earned Gross Salary', `INR ${Number(payslip.grossPay).toFixed(2)}`],
       ['Statutory Deductions (PF + ESI + PT)', `(-) INR ${Number(payslip.statutoryDeductions).toFixed(2)}`],
+      ['Income Tax (TDS)', `(-) INR ${Number(payslip.tdsDeduction ?? 0).toFixed(2)}`],
       ['Salary Advance Recovery', `(-) INR ${Number(payslip.advanceDeduction).toFixed(2)}`],
       ['Employee Loan EMI Recovery', `(-) INR ${Number(payslip.loanEmiDeduction).toFixed(2)}`],
     ];

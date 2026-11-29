@@ -57,7 +57,13 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
 
   const advForm = useForm<CreateSalaryAdvanceInput>({
     resolver: zodResolver(createSalaryAdvanceSchema),
-    defaultValues: { employeeId: '', advanceDate: today, amount: 5000, reason: '' },
+    defaultValues: {
+      employeeId: '',
+      advanceDate: today,
+      amount: 5000,
+      recoveryInstallmentAmount: 2500,
+      reason: '',
+    },
   });
 
   const loanForm = useForm<CreateEmployeeLoanInput>({
@@ -90,8 +96,9 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
   const advColumns: DataTableColumn<SalaryAdvanceItem>[] = [
     { key: 'advanceNumber', header: 'Advance #', exportValue: (r) => r.advanceNumber, render: (r) => <span className="font-mono text-xs font-semibold">{r.advanceNumber}</span> },
     { key: 'employeeName', header: 'Employee', exportValue: (r) => `${r.employeeCode} ${r.employeeName}`, render: (r) => `${r.employeeCode} — ${r.employeeName}` },
-    { key: 'advanceDate', header: 'Date', exportValue: (r) => r.advanceDate, render: (r) => <span className="font-mono text-xs">{r.advanceDate}</span> },
+    { key: 'advanceDate', header: 'Date', exportValue: (r) => r.advanceDate, render: (r) => r.advanceDate },
     { key: 'amount', header: 'Amount', exportValue: (r) => r.amount, render: (r) => <span className="font-mono text-xs">₹{Number(r.amount).toLocaleString('en-IN')}</span> },
+    { key: 'recoveryInstallmentAmount', header: 'Monthly Installment', exportValue: (r) => r.recoveryInstallmentAmount ?? 'Full', render: (r) => <span className="font-mono text-xs">{r.recoveryInstallmentAmount ? `₹${Number(r.recoveryInstallmentAmount).toLocaleString('en-IN')}` : 'Full Balance'}</span> },
     { key: 'recoveredAmount', header: 'Recovered', exportValue: (r) => r.recoveredAmount, render: (r) => <span className="font-mono text-xs">₹{Number(r.recoveredAmount).toLocaleString('en-IN')}</span> },
     { key: 'status', header: 'Status', exportValue: (r) => r.status, render: (r) => <Badge variant={r.status === 'recovered' ? 'success' : 'warning'}>{r.status.toUpperCase()}</Badge> },
   ];
@@ -101,7 +108,7 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
     { key: 'employeeName', header: 'Employee', exportValue: (r) => `${r.employeeCode} ${r.employeeName}`, render: (r) => `${r.employeeCode} — ${r.employeeName}` },
     { key: 'principalAmount', header: 'Principal', exportValue: (r) => r.principalAmount, render: (r) => <span className="font-mono text-xs">₹{Number(r.principalAmount).toLocaleString('en-IN')}</span> },
     { key: 'monthlyEmi', header: 'Monthly EMI', exportValue: (r) => r.monthlyEmi, render: (r) => <span className="font-mono text-xs">₹{Number(r.monthlyEmi).toLocaleString('en-IN')}</span> },
-    { key: 'remainingBalance', header: 'Remaining', exportValue: (r) => r.remainingBalance, render: (r) => <span className="font-mono text-xs font-semibold">₹{Number(r.remainingBalance).toLocaleString('en-IN')}</span> },
+    { key: 'remainingBalance', header: 'Balance', exportValue: (r) => r.remainingBalance, render: (r) => <span className="font-mono text-xs font-semibold">₹{Number(r.remainingBalance).toLocaleString('en-IN')}</span> },
     { key: 'status', header: 'Status', exportValue: (r) => r.status, render: (r) => <Badge variant={r.status === 'closed' ? 'success' : 'outline'}>{r.status.toUpperCase()}</Badge> },
   ];
 
@@ -111,64 +118,40 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
         title={mode === 'advances' ? 'Salary Advances' : 'Employee Loans'}
         description={
           mode === 'advances'
-            ? 'Track short-term employee salary advances automatically recovered on payroll approval.'
-            : 'Manage employee loans and monthly EMI deductions.'
+            ? 'Track salary advances with optional monthly installment caps during payroll.'
+            : 'Track disbursed employee loans and automatic monthly EMI deductions.'
         }
         actions={
           hasPermission('payroll.create') ? (
             <Button type="button" onClick={() => setOpen(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
-              {mode === 'advances' ? 'Issue Advance' : 'Issue Loan'}
+              {mode === 'advances' ? 'Issue Salary Advance' : 'Issue Employee Loan'}
             </Button>
           ) : null
         }
       />
 
       {mode === 'advances' ? (
-        <DataTable
-          data={advancesQuery.data?.data ?? []}
-          columns={advColumns}
-          isLoading={advancesQuery.isLoading}
-          isError={advancesQuery.isError}
-          errorMessage={advancesQuery.error?.message}
-          onRetry={() => void advancesQuery.refetch()}
-          onRefresh={() => void advancesQuery.refetch()}
-          exportFilename="revotek-salary-advances"
-          emptyTitle="No salary advances"
-        />
+        <DataTable data={advancesQuery.data?.data ?? []} columns={advColumns} isLoading={advancesQuery.isLoading} exportFilename="revotek-salary-advances" />
       ) : (
-        <DataTable
-          data={loansQuery.data?.data ?? []}
-          columns={loanColumns}
-          isLoading={loansQuery.isLoading}
-          isError={loansQuery.isError}
-          errorMessage={loansQuery.error?.message}
-          onRetry={() => void loansQuery.refetch()}
-          onRefresh={() => void loansQuery.refetch()}
-          exportFilename="revotek-employee-loans"
-          emptyTitle="No employee loans"
-        />
+        <DataTable data={loansQuery.data?.data ?? []} columns={loanColumns} isLoading={loansQuery.isLoading} exportFilename="revotek-employee-loans" />
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{mode === 'advances' ? 'Issue Salary Advance' : 'Issue Employee Loan'}</DialogTitle>
-            <DialogDescription>Automatically deducted in upcoming payroll runs.</DialogDescription>
+            <DialogDescription>Automatically recovered during approved monthly payroll runs.</DialogDescription>
           </DialogHeader>
+
           {mode === 'advances' ? (
-            <form className="space-y-4" onSubmit={advForm.handleSubmit((data) => createAdv.mutate(data))}>
-              <SelectField
-                control={advForm.control}
-                name="employeeId"
-                label="Employee"
-                required
-                options={employees.map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))}
-              />
+            <form onSubmit={advForm.handleSubmit((v) => createAdv.mutate(v))} className="space-y-4">
+              <SelectField control={advForm.control} name="employeeId" label="Employee" required options={employees.map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))} />
               <div className="grid gap-4 sm:grid-cols-2">
                 <DatePickerField control={advForm.control} name="advanceDate" label="Date" required />
-                <TextInputField control={advForm.control} name="amount" label="Advance Amount" type="number" required />
+                <TextInputField control={advForm.control} name="amount" label="Total Advance (INR)" type="number" required />
               </div>
+              <TextInputField control={advForm.control} name="recoveryInstallmentAmount" label="Monthly Installment Cap (INR, Optional)" type="number" />
               <TextInputField control={advForm.control} name="reason" label="Reason" required />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
@@ -176,23 +159,17 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
               </DialogFooter>
             </form>
           ) : (
-            <form className="space-y-4" onSubmit={loanForm.handleSubmit((data) => createLoan.mutate(data))}>
-              <SelectField
-                control={loanForm.control}
-                name="employeeId"
-                label="Employee"
-                required
-                options={employees.map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))}
-              />
-              <div className="grid gap-4 sm:grid-cols-3">
-                <DatePickerField control={loanForm.control} name="disbursedDate" label="Date" required />
-                <TextInputField control={loanForm.control} name="principalAmount" label="Principal" type="number" required />
-                <TextInputField control={loanForm.control} name="monthlyEmi" label="Monthly EMI" type="number" required />
+            <form onSubmit={loanForm.handleSubmit((v) => createLoan.mutate(v))} className="space-y-4">
+              <SelectField control={loanForm.control} name="employeeId" label="Employee" required options={employees.map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))} />
+              <DatePickerField control={loanForm.control} name="disbursedDate" label="Disbursement Date" required />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextInputField control={loanForm.control} name="principalAmount" label="Principal (INR)" type="number" required />
+                <TextInputField control={loanForm.control} name="monthlyEmi" label="Monthly EMI (INR)" type="number" required />
               </div>
-              <TextInputField control={loanForm.control} name="reason" label="Loan Purpose" required />
+              <TextInputField control={loanForm.control} name="reason" label="Reason" required />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={createLoan.isPending}>Issue Loan</Button>
+                <Button type="submit" disabled={createLoan.isPending}>Save Loan</Button>
               </DialogFooter>
             </form>
           )}

@@ -92,7 +92,7 @@ export function TextInputField<T extends FieldValues>({
             onChange={(e) => {
               if (type === 'number') {
                 const raw = e.target.value;
-                field.onChange(raw === '' ? '' : Number(raw));
+                field.onChange(raw === '' ? undefined : Number(raw));
               } else {
                 field.onChange(e.target.value);
               }
@@ -176,15 +176,24 @@ export function SelectField<T extends FieldValues>({
           </Label>
           <Select
             disabled={disabled}
-            value={field.value ? String(field.value) : ''}
-            onValueChange={field.onChange}
+            value={
+              field.value === null || field.value === undefined || field.value === ''
+                ? options.some((o) => o.value === '' || o.value === '__none__')
+                  ? '__none__'
+                  : ''
+                : String(field.value)
+            }
+            onValueChange={(value) => field.onChange(value === '__none__' ? null : value)}
           >
             <SelectTrigger id={name} aria-invalid={Boolean(fieldState.error)}>
               <SelectValue placeholder={placeholder} />
             </SelectTrigger>
             <SelectContent>
               {options.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
+                <SelectItem
+                  key={opt.value || '__none__'}
+                  value={opt.value === '' ? '__none__' : opt.value}
+                >
                   {opt.label}
                 </SelectItem>
               ))}

@@ -9,16 +9,16 @@ import {
   type UpdateNotificationPreferencesInput,
 } from '@revotek/shared';
 import { BellRing, CheckCheck, RefreshCw } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import { CheckboxField } from '@/components/shared/FormFields';
-import { PageHeader } from '@/components/shared/StateViews';
+import { ErrorState, PageHeader, PageLoadingState } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
+import { apiGet, apiPost, apiPut } from '@/lib/api/client';
 
 export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'settings' }) {
   const queryClient = useQueryClient();
@@ -38,12 +38,15 @@ export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'setting
   });
 
   const form = useForm<UpdateNotificationPreferencesInput>({
-    resolver: zodResolver(updateNotificationPreferencesSchema),
+    resolver: zodResolver(updateNotificationPreferencesSchema) as Resolver<UpdateNotificationPreferencesInput>,
     defaultValues: {
       amcExpiryAlerts: true,
       overdueTaskAlerts: true,
       lowStockAlerts: true,
       paymentDueAlerts: true,
+      hrLeaveAlerts: true,
+      hrExpiryAlerts: true,
+      payrollAlerts: true,
       emailDigestEnabled: false,
     },
   });
@@ -63,7 +66,7 @@ export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'setting
   });
 
   const markReadMutation = useMutation({
-    mutationFn: (id: string) => apiPatch(`/notifications/${id}/read`, {}),
+    mutationFn: (id: string) => apiPost(`/notifications/${id}/read`, {}),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
 
@@ -77,7 +80,7 @@ export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'setting
 
   const savePrefs = useMutation({
     mutationFn: (payload: UpdateNotificationPreferencesInput) =>
-      apiPatch('/notifications/preferences', payload),
+      apiPut('/notifications/preferences', payload),
     onSuccess: () => {
       toast.success('Notification preferences saved');
       void queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
@@ -99,59 +102,63 @@ export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'setting
       render: (r) => (
         <Badge
           variant={
-            r.severity === 'critical' ? 'destructive' : r.severity === 'warning' ? 'warning' : 'outline'
+            r.severity === 'critical'
+              ? 'destructive'
+              : r.severity === 'warning'
+                ? 'warning'
+                : 'secondary'
           }
         >
           {r.severity.toUpperCase()}
         </Badge>
       ),
     },
-    { key: 'category', header: 'Module', exportValue: (r) => r.category, render: (r) => <Badge variant="secondary">{r.category.toUpperCase()}</Badge> },
-    { key: 'title', header: 'Alert', exportValue: (r) => r.title, render: (r) => <span className={r.isRead ? 'text-muted-foreground' : 'font-semibold'}>{r.title}</span> },
-    { key: 'message', header: 'Details', exportValue: (r) => r.message, render: (r) => r.message },
-    { key: 'isRead', header: 'State', exportValue: (r) => (r.isRead ? 'Read' : 'Unread'), render: (r) => <Badge variant={r.isRead ? 'outline' : 'default'}>{r.isRead ? 'Read' : 'Unread'}</Badge> },
+    { key: 'category', header: 'Module', exportValue: (r) => r.category, render: (r) => r.category.toUpperCase() },
+    { key: 'title', header: 'Alert', exportValue: (r) => r.title, render: (r) => <span className="font-medium">{r.title}</span> },
+    { key: 'message', header: 'Details', exportValue: (r) => r.message, render: (r) => <span className="text-xs text-muted-foreground">{r.message}</span> },
+    { key: 'createdAt', header: 'Date', exportValue: (r) => r.createdAt, render: (r) => <span className="font-mono text-xs">{r.createdAt.slice(0, 10)}</span> },
+    { key: 'isRead', header: 'State', exportValue: (r) => (r.isRead ? 'Read' : 'Unread'), render: (r) => <Badge variant={r.isRead ? 'secondary' : 'outline'}>{r.isRead ? 'Read' : 'Unread'}</Badge> },
   ];
 
   const rowActions: DataTableRowAction<NotificationItem>[] = [
-    {
-      label: 'Mark as Read',
-      disabled: (r) => r.isRead,
-      onClick: (r) => markReadMutation.mutate(r.id),
-    },
-    {
-      label: 'Open Record',
-      disabled: (r) => !r.actionPath,
-      onClick: (r) => {
-        if (r.actionPath) navigate(r.actionPath);
-      },
-    },
+    { label: 'Mark Read', disabled: (r) => r.isRead, onClick: (r) => markReadMutation.mutate(r.id) },
+    { label: 'Open Module', disabled: (r) => !r.actionPath, onClick: (r) => { if (r.actionPath) navigate(r.actionPath); } },
   ];
 
   if (mode === 'settings') {
+    if (prefsQuery.isLoading) return <PageLoadingState rows={4} />;
+    if (prefsQuery.isError) {
+      return (
+        <ErrorState
+          message={prefsQuery.error.message}
+          onRetry={() => void prefsQuery.refetch()}
+        />
+      );
+    }
+
     return (
       <div className="space-y-6">
-        <PageHeader
-          title="Notification Settings"
-          description="Configure automated ERP reminders and alert channels for your account."
-        />
+        <PageHeader title="Notification Settings" description="Control automated operational, HR, and payroll reminder alerts." />
         <Card className="max-w-2xl">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <BellRing className="h-4 w-4 text-primary" aria-hidden="true" />
-              Alert Subscriptions
+              <BellRing className="h-4 w-4 text-primary" /> Alert Categories
             </CardTitle>
-            <CardDescription>Choose which operational alerts appear in your notification center.</CardDescription>
+            <CardDescription>Stored per user account in PostgreSQL.</CardDescription>
           </CardHeader>
           <CardContent>
-            <form className="space-y-4" onSubmit={form.handleSubmit((data) => savePrefs.mutate(data))}>
-              <CheckboxField control={form.control} name="amcExpiryAlerts" label="AMC Contract Expiry Reminders (30 days before expiry)" />
-              <CheckboxField control={form.control} name="overdueTaskAlerts" label="Overdue Elevator Task Alerts" />
-              <CheckboxField control={form.control} name="lowStockAlerts" label="Low Stock & Reorder Threshold Alerts" />
-              <CheckboxField control={form.control} name="paymentDueAlerts" label="Customer & Supplier Payment Due Alerts" />
-              <CheckboxField control={form.control} name="emailDigestEnabled" label="Daily Email Summary Digest" />
-              <Button type="submit" disabled={savePrefs.isPending}>
-                {savePrefs.isPending ? 'Saving...' : 'Save Preferences'}
-              </Button>
+            <form onSubmit={form.handleSubmit((v) => savePrefs.mutate(v))} className="space-y-4">
+              <CheckboxField control={form.control} name="amcExpiryAlerts" label="AMC contract expiry alerts (within 30 days)" />
+              <CheckboxField control={form.control} name="overdueTaskAlerts" label="Overdue service & installation task alerts" />
+              <CheckboxField control={form.control} name="lowStockAlerts" label="Inventory low-stock threshold warnings" />
+              <CheckboxField control={form.control} name="paymentDueAlerts" label="Customer invoice overdue & payment reminders" />
+              <CheckboxField control={form.control} name="hrLeaveAlerts" label="HR leave & attendance correction approval alerts" />
+              <CheckboxField control={form.control} name="hrExpiryAlerts" label="HR document, probation, certification & interview alerts" />
+              <CheckboxField control={form.control} name="payrollAlerts" label="Payroll draft approval & disbursement alerts" />
+              <CheckboxField control={form.control} name="emailDigestEnabled" label="Enable daily summary email digest (SMTP)" />
+              <div className="pt-2">
+                <Button type="submit" disabled={savePrefs.isPending}>Save Preferences</Button>
+              </div>
             </form>
           </CardContent>
         </Card>
@@ -162,25 +169,21 @@ export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'setting
   return (
     <div className="space-y-6">
       <PageHeader
-        title={mode === 'history' ? 'Notification History' : 'All Notifications'}
+        title={mode === 'history' ? 'Alert History' : 'Notifications Center'}
         description={
           mode === 'history'
-            ? 'Archive of acknowledged alerts and system notifications.'
-            : 'Real-time operational reminders across AMC renewals, overdue tasks, stock alerts, and payments.'
+            ? 'Previously read alerts and historical operational/HR reminders.'
+            : `${feedQuery.data?.data?.unreadCount ?? 0} unread alerts across ERP operations, HR, and payroll.`
         }
         actions={
-          mode === 'all' ? (
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending}>
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                Check Operational Reminders
-              </Button>
-              <Button type="button" onClick={() => markAllMutation.mutate()} disabled={markAllMutation.isPending}>
-                <CheckCheck className="h-4 w-4" aria-hidden="true" />
-                Mark All Read
-              </Button>
-            </div>
-          ) : null
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" /> Sync Live Alerts
+            </Button>
+            <Button type="button" onClick={() => markAllMutation.mutate()} disabled={markAllMutation.isPending}>
+              <CheckCheck className="h-4 w-4" aria-hidden="true" /> Mark All Read
+            </Button>
+          </div>
         }
       />
 
@@ -192,10 +195,9 @@ export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'setting
         errorMessage={feedQuery.error?.message}
         onRetry={() => void feedQuery.refetch()}
         onRefresh={() => void feedQuery.refetch()}
-        exportFilename={`revotek-notifications-${mode}`}
         rowActions={rowActions}
-        emptyTitle={mode === 'history' ? 'No read notifications yet' : 'You are all caught up'}
-        emptyDescription="Click Check Operational Reminders to scan for expiring AMCs, overdue tasks, low stock, or overdue invoices."
+        exportFilename="revotek-notifications"
+        emptyTitle="All caught up — no alerts"
       />
     </div>
   );

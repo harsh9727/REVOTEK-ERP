@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import type {
   NotificationFeedResponse,
   NotificationPreferenceItem,
@@ -7,20 +7,34 @@ import type {
 import { getDb } from '../../db/index.js';
 import {
   amcContracts,
+  attendanceCorrectionRequests,
+  candidateInterviews,
   commercialDocuments,
+  employeeDocuments,
+  employees,
   items,
+  leaveRequests,
   notificationPreferences,
   notifications,
+  payrollRuns,
+  roles,
   stockBalances,
   tasks,
+  trainingEnrollments,
+  userRoles,
+  users,
 } from '../../db/schema/index.js';
 
 export const notificationsRepository = {
-  async listFeed(userId: string, unreadOnly = false): Promise<NotificationFeedResponse> {
+  async listFeed(
+    userId: string,
+    unreadOnly = false,
+    allowedCategories?: Set<string>,
+  ): Promise<NotificationFeedResponse> {
     const db = getDb();
     const scope = or(
-      isNull(notifications.recipientUserId),
       eq(notifications.recipientUserId, userId),
+      isNull(notifications.recipientUserId),
     );
     const conds = unreadOnly ? and(scope, eq(notifications.isRead, false)) : scope;
 
@@ -29,15 +43,18 @@ export const notificationsRepository = {
       .from(notifications)
       .where(conds)
       .orderBy(desc(notifications.createdAt))
-      .limit(100);
+      .limit(150);
 
-    const [unreadRow] = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(notifications)
-      .where(and(scope, eq(notifications.isRead, false)));
+    const visibleRows = rows.filter((r) => {
+      if (r.recipientUserId === userId) return true;
+      if (!allowedCategories) return true;
+      return allowedCategories.has(r.category);
+    });
+
+    const unreadCount = visibleRows.filter((r) => !r.isRead).length;
 
     return {
-      items: rows.map((r) => ({
+      items: visibleRows.slice(0, 100).map((r) => ({
         id: r.id,
         category: r.category,
         severity: r.severity,
@@ -48,7 +65,7 @@ export const notificationsRepository = {
         readAt: r.readAt ? r.readAt.toISOString() : null,
         createdAt: r.createdAt.toISOString(),
       })),
-      unreadCount: unreadRow?.count ?? 0,
+      unreadCount,
     };
   },
 
@@ -57,14 +74,17 @@ export const notificationsRepository = {
     const [updated] = await db
       .update(notifications)
       .set({ isRead: true, readAt: new Date() })
-      .where(
-        and(
-          eq(notifications.id, id),
-          or(isNull(notifications.recipientUserId), eq(notifications.recipientUserId, userId)),
-        ),
-      )
+      .where(and(eq(notifications.id, id), eq(notifications.recipientUserId, userId)))
       .returning();
-    return updated ?? null;
+    if (updated) return updated;
+
+    // Fallback for legacy un-targeted row if owned/accessible
+    const [legacy] = await db
+      .update(notifications)
+      .set({ isRead: true, readAt: new Date() })
+      .where(and(eq(notifications.id, id), isNull(notifications.recipientUserId)))
+      .returning();
+    return legacy ?? null;
   },
 
   async markAllRead(userId: string) {
@@ -72,12 +92,7 @@ export const notificationsRepository = {
     await db
       .update(notifications)
       .set({ isRead: true, readAt: new Date() })
-      .where(
-        and(
-          eq(notifications.isRead, false),
-          or(isNull(notifications.recipientUserId), eq(notifications.recipientUserId, userId)),
-        ),
-      );
+      .where(and(eq(notifications.isRead, false), eq(notifications.recipientUserId, userId)));
   },
 
   async getPreferences(userId: string): Promise<NotificationPreferenceItem> {
@@ -94,6 +109,9 @@ export const notificationsRepository = {
           overdueTaskAlerts: pref.overdueTaskAlerts,
           lowStockAlerts: pref.lowStockAlerts,
           paymentDueAlerts: pref.paymentDueAlerts,
+          hrLeaveAlerts: pref.hrLeaveAlerts,
+          hrExpiryAlerts: pref.hrExpiryAlerts,
+          payrollAlerts: pref.payrollAlerts,
           emailDigestEnabled: pref.emailDigestEnabled,
         }
       : {
@@ -101,6 +119,9 @@ export const notificationsRepository = {
           overdueTaskAlerts: true,
           lowStockAlerts: true,
           paymentDueAlerts: true,
+          hrLeaveAlerts: true,
+          hrExpiryAlerts: true,
+          payrollAlerts: true,
           emailDigestEnabled: false,
         };
   },
@@ -130,22 +151,80 @@ export const notificationsRepository = {
   async syncSystemReminders(): Promise<{ createdCount: number }> {
     const db = getDb();
     const todayStr = new Date().toISOString().slice(0, 10);
+    const in14Days = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
     const in30Days = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
 
-    const existingUnread = await db
-      .select({ title: notifications.title })
-      .from(notifications)
-      .where(eq(notifications.isRead, false));
-    const existingTitles = new Set(existingUnread.map((e) => e.title));
+    const [activeUserRoles, prefsRows, existingUnread] = await Promise.all([
+      db
+        .select({
+          userId: users.id,
+          roleCode: roles.code,
+        })
+        .from(users)
+        .innerJoin(userRoles, eq(users.id, userRoles.userId))
+        .innerJoin(roles, eq(userRoles.roleId, roles.id))
+        .where(and(eq(users.status, 'active'), isNull(users.deletedAt))),
+      db.select().from(notificationPreferences),
+      db
+        .select({ recipientUserId: notifications.recipientUserId, title: notifications.title })
+        .from(notifications)
+        .where(eq(notifications.isRead, false)),
+    ]);
+
+    const rolesByUser = new Map<string, Set<string>>();
+    for (const row of activeUserRoles) {
+      const set = rolesByUser.get(row.userId) ?? new Set();
+      set.add(row.roleCode);
+      rolesByUser.set(row.userId, set);
+    }
+
+    const prefByUser = new Map(prefsRows.map((p) => [p.userId, p]));
+    const existingKeys = new Set(
+      existingUnread.map((e) => `${e.recipientUserId ?? 'global'}::${e.title}`),
+    );
+
+    const recipientsForRoles = (
+      targetRoles: string[],
+      prefCheck?: (pref: typeof notificationPreferences.$inferSelect) => boolean,
+    ): string[] => {
+      const targetSet = new Set(targetRoles);
+      const result: string[] = [];
+      for (const [uid, rSet] of rolesByUser.entries()) {
+        if (!Array.from(rSet).some((r) => targetSet.has(r))) continue;
+        const pref = prefByUser.get(uid);
+        if (pref && prefCheck && !prefCheck(pref)) continue;
+        result.push(uid);
+      }
+      return result;
+    };
 
     const toInsert: Array<{
-      category: 'amc' | 'task' | 'inventory' | 'finance';
+      recipientUserId: string;
+      category: 'amc' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
       severity: 'info' | 'warning' | 'critical';
       title: string;
       message: string;
       actionPath: string;
     }> = [];
 
+    const pushForUsers = (
+      userIds: string[],
+      payload: Omit<(typeof toInsert)[number], 'recipientUserId'>,
+    ) => {
+      for (const uid of userIds) {
+        const key = `${uid}::${payload.title}`;
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          toInsert.push({ ...payload, recipientUserId: uid });
+        }
+      }
+    };
+
+    // Operational Alerts
+    const opsUsersAmc = recipientsForRoles(
+      ['super_admin', 'admin', 'service_manager'],
+      (p) => p.amcExpiryAlerts,
+    );
     const expiringAmcs = await db
       .select({ contractNumber: amcContracts.contractNumber, endDate: amcContracts.endDate })
       .from(amcContracts)
@@ -160,18 +239,19 @@ export const notificationsRepository = {
       .limit(10);
 
     for (const amc of expiringAmcs) {
-      const title = `AMC Renewal Due: ${amc.contractNumber}`;
-      if (!existingTitles.has(title)) {
-        toInsert.push({
-          category: 'amc',
-          severity: 'warning',
-          title,
-          message: `Contract ${amc.contractNumber} expires on ${amc.endDate}. Schedule renewal follow-up.`,
-          actionPath: '/amc/expiring',
-        });
-      }
+      pushForUsers(opsUsersAmc, {
+        category: 'amc',
+        severity: 'warning',
+        title: `AMC Renewal Due: ${amc.contractNumber}`,
+        message: `Contract ${amc.contractNumber} expires on ${amc.endDate}. Schedule renewal follow-up.`,
+        actionPath: '/amc/expiring',
+      });
     }
 
+    const taskUsers = recipientsForRoles(
+      ['super_admin', 'admin', 'service_manager'],
+      (p) => p.overdueTaskAlerts,
+    );
     const overdueTasks = await db
       .select({ taskNumber: tasks.taskNumber, title: tasks.title, dueDate: tasks.dueDate })
       .from(tasks)
@@ -185,18 +265,19 @@ export const notificationsRepository = {
       .limit(10);
 
     for (const task of overdueTasks) {
-      const title = `Overdue Task: ${task.taskNumber}`;
-      if (!existingTitles.has(title)) {
-        toInsert.push({
-          category: 'task',
-          severity: 'critical',
-          title,
-          message: `${task.title} was due on ${task.dueDate}.`,
-          actionPath: '/tasks/overdue',
-        });
-      }
+      pushForUsers(taskUsers, {
+        category: 'task',
+        severity: 'critical',
+        title: `Overdue Task: ${task.taskNumber}`,
+        message: `${task.title} was due on ${task.dueDate}.`,
+        actionPath: '/tasks/overdue',
+      });
     }
 
+    const finUsers = recipientsForRoles(
+      ['super_admin', 'admin', 'accounts_manager', 'accountant'],
+      (p) => p.paymentDueAlerts,
+    );
     const openInvoices = await db
       .select({
         documentNumber: commercialDocuments.documentNumber,
@@ -214,18 +295,19 @@ export const notificationsRepository = {
       .limit(10);
 
     for (const inv of openInvoices) {
-      const title = `Overdue Invoice: ${inv.documentNumber}`;
-      if (!existingTitles.has(title)) {
-        toInsert.push({
-          category: 'finance',
-          severity: 'warning',
-          title,
-          message: `Customer invoice ${inv.documentNumber} passed due date ${inv.dueDate}.`,
-          actionPath: '/finance/outstanding',
-        });
-      }
+      pushForUsers(finUsers, {
+        category: 'finance',
+        severity: 'warning',
+        title: `Overdue Invoice: ${inv.documentNumber}`,
+        message: `Customer invoice ${inv.documentNumber} passed due date ${inv.dueDate}.`,
+        actionPath: '/finance/outstanding',
+      });
     }
 
+    const invUsers = recipientsForRoles(
+      ['super_admin', 'admin', 'store_manager', 'service_manager'],
+      (p) => p.lowStockAlerts,
+    );
     const activeItems = await db
       .select({ id: items.id, sku: items.sku, name: items.name, reorderLevel: items.reorderLevel })
       .from(items)
@@ -242,17 +324,179 @@ export const notificationsRepository = {
     for (const item of activeItems.slice(0, 20)) {
       const qty = balMap.get(item.id) ?? 0;
       if (qty <= Number(item.reorderLevel)) {
-        const title = `Low Stock Alert: ${item.sku}`;
-        if (!existingTitles.has(title)) {
-          toInsert.push({
-            category: 'inventory',
-            severity: 'critical',
-            title,
-            message: `${item.name} is at ${qty} units (reorder threshold: ${item.reorderLevel}).`,
-            actionPath: '/inventory/low-stock',
-          });
-        }
+        pushForUsers(invUsers, {
+          category: 'inventory',
+          severity: 'critical',
+          title: `Low Stock Alert: ${item.sku}`,
+          message: `${item.name} is at ${qty} units (reorder threshold: ${item.reorderLevel}).`,
+          actionPath: '/inventory/low-stock',
+        });
       }
+    }
+
+    // HR & Payroll Alerts
+    const hrLeaveUsers = recipientsForRoles(
+      ['super_admin', 'admin', 'hr_manager', 'department_manager'],
+      (p) => p.hrLeaveAlerts,
+    );
+    const hrExpiryUsers = recipientsForRoles(
+      ['super_admin', 'admin', 'hr_manager', 'hr_executive'],
+      (p) => p.hrExpiryAlerts,
+    );
+    const payrollAlertUsers = recipientsForRoles(
+      ['super_admin', 'admin', 'hr_manager', 'accounts_manager'],
+      (p) => p.payrollAlerts,
+    );
+
+    const [
+      pendingLeavesRow,
+      pendingCorrRow,
+      expiringDocs,
+      expiringCerts,
+      probationEmps,
+      draftPayrollRuns,
+      upcomingInterviews,
+    ] = await Promise.all([
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(leaveRequests)
+        .where(eq(leaveRequests.status, 'pending')),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(attendanceCorrectionRequests)
+        .where(eq(attendanceCorrectionRequests.status, 'pending')),
+      db
+        .select({
+          title: employeeDocuments.title,
+          expiryDate: employeeDocuments.expiryDate,
+          employeeName: employees.fullName,
+        })
+        .from(employeeDocuments)
+        .innerJoin(employees, eq(employeeDocuments.employeeId, employees.id))
+        .where(
+          and(
+            gte(employeeDocuments.expiryDate, todayStr),
+            lte(employeeDocuments.expiryDate, in30Days),
+          ),
+        )
+        .limit(10),
+      db
+        .select({
+          employeeName: employees.fullName,
+          expiryDate: trainingEnrollments.certificateExpiryDate,
+        })
+        .from(trainingEnrollments)
+        .innerJoin(employees, eq(trainingEnrollments.employeeId, employees.id))
+        .where(
+          and(
+            gte(trainingEnrollments.certificateExpiryDate, todayStr),
+            lte(trainingEnrollments.certificateExpiryDate, in30Days),
+          ),
+        )
+        .limit(10),
+      db
+        .select({
+          employeeCode: employees.employeeCode,
+          fullName: employees.fullName,
+          probationEndDate: employees.probationEndDate,
+        })
+        .from(employees)
+        .where(
+          and(
+            isNull(employees.deletedAt),
+            eq(employees.status, 'probation'),
+            gte(employees.probationEndDate, todayStr),
+            lte(employees.probationEndDate, in14Days),
+          ),
+        )
+        .limit(10),
+      db
+        .select({ runNumber: payrollRuns.runNumber, payrollMonth: payrollRuns.payrollMonth })
+        .from(payrollRuns)
+        .where(eq(payrollRuns.status, 'draft'))
+        .limit(5),
+      db
+        .select({ id: candidateInterviews.id, scheduledAt: candidateInterviews.scheduledAt })
+        .from(candidateInterviews)
+        .where(
+          and(
+            eq(candidateInterviews.status, 'scheduled'),
+            gte(candidateInterviews.scheduledAt, new Date()),
+          ),
+        )
+        .limit(5),
+    ]);
+
+    if ((pendingLeavesRow[0]?.count ?? 0) > 0) {
+      const leaveCount = pendingLeavesRow[0]?.count ?? 0;
+      pushForUsers(hrLeaveUsers, {
+        category: 'hr',
+        severity: 'warning',
+        title: `Pending Leave Approvals (${leaveCount})`,
+        message: `${leaveCount} employee leave request(s) await review.`,
+        actionPath: '/hr/leave',
+      });
+    }
+
+    if ((pendingCorrRow[0]?.count ?? 0) > 0) {
+      const corrCount = pendingCorrRow[0]?.count ?? 0;
+      pushForUsers(hrLeaveUsers, {
+        category: 'hr',
+        severity: 'warning',
+        title: `Pending Attendance Corrections (${corrCount})`,
+        message: `${corrCount} attendance regularization request(s) need approval.`,
+        actionPath: '/hr/attendance',
+      });
+    }
+
+    for (const doc of expiringDocs) {
+      pushForUsers(hrExpiryUsers, {
+        category: 'hr',
+        severity: 'warning',
+        title: `Expiring Document: ${doc.employeeName}`,
+        message: `${doc.title} for ${doc.employeeName} expires on ${doc.expiryDate}.`,
+        actionPath: '/hr/documents',
+      });
+    }
+
+    for (const cert of expiringCerts) {
+      pushForUsers(hrExpiryUsers, {
+        category: 'hr',
+        severity: 'warning',
+        title: `Certification Expiring: ${cert.employeeName}`,
+        message: `Training certification for ${cert.employeeName} expires on ${cert.expiryDate}.`,
+        actionPath: '/hr/training',
+      });
+    }
+
+    for (const emp of probationEmps) {
+      pushForUsers(hrExpiryUsers, {
+        category: 'hr',
+        severity: 'info',
+        title: `Probation Review Due: ${emp.employeeCode}`,
+        message: `${emp.fullName}'s probation period ends on ${emp.probationEndDate}.`,
+        actionPath: '/hr/employees',
+      });
+    }
+
+    if (upcomingInterviews.length > 0) {
+      pushForUsers(hrExpiryUsers, {
+        category: 'hr',
+        severity: 'info',
+        title: `Scheduled Candidate Interviews (${upcomingInterviews.length})`,
+        message: `${upcomingInterviews.length} recruitment interview(s) are scheduled.`,
+        actionPath: '/hr/recruitment',
+      });
+    }
+
+    for (const run of draftPayrollRuns) {
+      pushForUsers(payrollAlertUsers, {
+        category: 'hr',
+        severity: 'warning',
+        title: `Payroll Draft Pending Approval: ${run.runNumber}`,
+        message: `Payroll run ${run.runNumber} for ${run.payrollMonth} requires approval.`,
+        actionPath: '/payroll/monthly',
+      });
     }
 
     if (toInsert.length > 0) {

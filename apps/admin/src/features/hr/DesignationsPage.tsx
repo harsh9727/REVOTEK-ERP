@@ -10,6 +10,7 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import {
   CheckboxField,
@@ -38,6 +39,7 @@ export function DesignationsPage() {
   const { hasPermission } = useAuth();
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<DesignationItem | null>(null);
+  const [archiving, setArchiving] = React.useState<DesignationItem | null>(null);
 
   const designationsQuery = useQuery({
     queryKey: ['hr', 'designations'],
@@ -51,7 +53,15 @@ export function DesignationsPage() {
 
   const form = useForm<CreateDesignationInput>({
     resolver: zodResolver(createDesignationSchema),
-    defaultValues: { code: '', name: '', departmentId: null, level: 1, description: '', isActive: true },
+    defaultValues: {
+      code: '',
+      name: '',
+      departmentId: null,
+      reportingManagerDesignationId: null,
+      level: 1,
+      description: '',
+      isActive: true,
+    },
   });
 
   React.useEffect(() => {
@@ -60,12 +70,21 @@ export function DesignationsPage() {
         code: editing.code,
         name: editing.name,
         departmentId: editing.departmentId,
+        reportingManagerDesignationId: editing.reportingManagerDesignationId,
         level: editing.level,
         description: editing.description ?? '',
         isActive: editing.isActive,
       });
     } else {
-      form.reset({ code: '', name: '', departmentId: null, level: 1, description: '', isActive: true });
+      form.reset({
+        code: '',
+        name: '',
+        departmentId: null,
+        reportingManagerDesignationId: null,
+        level: 1,
+        description: '',
+        isActive: true,
+      });
     }
   }, [editing, form]);
 
@@ -81,6 +100,16 @@ export function DesignationsPage() {
       void queryClient.invalidateQueries({ queryKey: ['hr', 'designations'] });
     },
     onError: (err) => toast.error('Operation failed', err.message),
+  });
+
+  const archiveMutation = useMutation({
+    mutationFn: (id: string) => apiPost(`/hr/designations/${id}/archive`),
+    onSuccess: () => {
+      toast.success('Designation archived');
+      setArchiving(null);
+      void queryClient.invalidateQueries({ queryKey: ['hr', 'designations'] });
+    },
+    onError: (err) => toast.error('Archive failed', err.message),
   });
 
   const columns: DataTableColumn<DesignationItem>[] = [
@@ -101,8 +130,14 @@ export function DesignationsPage() {
     {
       key: 'departmentName',
       header: 'Department',
-      exportValue: (r) => r.departmentName ?? 'All',
-      render: (r) => r.departmentName ?? 'General',
+      exportValue: (r) => r.departmentName ?? '',
+      render: (r) => r.departmentName ?? 'All Departments',
+    },
+    {
+      key: 'reportingManagerDesignationName',
+      header: 'Reports To',
+      exportValue: (r) => r.reportingManagerDesignationName ?? '',
+      render: (r) => r.reportingManagerDesignationName ?? 'Executive / Top',
     },
     {
       key: 'level',
@@ -110,6 +145,12 @@ export function DesignationsPage() {
       sortable: true,
       exportValue: (r) => r.level,
       render: (r) => <Badge variant="outline">L{r.level}</Badge>,
+    },
+    {
+      key: 'employeeCount',
+      header: 'Staff',
+      exportValue: (r) => r.employeeCount,
+      render: (r) => r.employeeCount,
     },
     {
       key: 'isActive',
@@ -123,23 +164,30 @@ export function DesignationsPage() {
     },
   ];
 
-  const rowActions: DataTableRowAction<DesignationItem>[] = hasPermission('designations.update')
-    ? [
-        {
-          label: 'Edit Designation',
-          onClick: (row) => {
-            setEditing(row);
-            setDialogOpen(true);
-          },
-        },
-      ]
-    : [];
+  const rowActions: DataTableRowAction<DesignationItem>[] = [
+    {
+      label: 'Edit',
+      disabled: () => !hasPermission('designations.update'),
+      onClick: (r) => {
+        setEditing(r);
+        setDialogOpen(true);
+      },
+    },
+    {
+      label: 'Archive',
+      destructive: true,
+      disabled: () => !hasPermission('designations.delete'),
+      onClick: (r) => setArchiving(r),
+    },
+  ];
+
+  const designations = designationsQuery.data?.data ?? [];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Designations"
-        description="Job titles, hierarchy levels, and department mappings."
+        description="Define job roles, organizational levels, department mappings, and reporting hierarchy."
         actions={
           hasPermission('designations.create') ? (
             <Button
@@ -150,56 +198,82 @@ export function DesignationsPage() {
               }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Add Designation
+              New Designation
             </Button>
           ) : null
         }
       />
 
       <DataTable
-        data={designationsQuery.data?.data ?? []}
+        data={designations}
         columns={columns}
         isLoading={designationsQuery.isLoading}
         isError={designationsQuery.isError}
         errorMessage={designationsQuery.error?.message}
         onRetry={() => void designationsQuery.refetch()}
         onRefresh={() => void designationsQuery.refetch()}
-        searchPlaceholder="Search designations..."
-        exportFilename="revotek-designations"
         rowActions={rowActions}
-        emptyTitle="No designations configured"
-        emptyDescription="Create designations such as Senior Lift Technician, Service Supervisor, or Sales Executive."
+        exportFilename="revotek-designations"
       />
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) setEditing(null); }}>
-        <DialogContent>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) setEditing(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Designation' : 'Create Designation'}</DialogTitle>
-            <DialogDescription>Specify designation code, level, and optional department.</DialogDescription>
+            <DialogDescription>Configure role code, reporting designation, and level.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={form.handleSubmit((vals) => saveMutation.mutate(vals))} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInputField control={form.control} name="code" label="Code" placeholder="e.g. TECH_SR" required />
-              <TextInputField control={form.control} name="level" label="Hierarchy Level" type="number" required />
-            </div>
-            <TextInputField control={form.control} name="name" label="Designation Name" placeholder="e.g. Senior Technician" required />
+          <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-4">
+            <TextInputField control={form.control} name="code" label="Code" required placeholder="ELV-TECH" />
+            <TextInputField control={form.control} name="name" label="Title" required placeholder="Senior Elevator Technician" />
             <SelectField
               control={form.control}
               name="departmentId"
-              label="Department (Optional)"
-              options={(departmentsQuery.data?.data ?? []).map((d) => ({ label: d.name, value: d.id }))}
+              label="Department"
+              options={[
+                { value: '', label: 'All Departments' },
+                ...(departmentsQuery.data?.data ?? []).map((d) => ({ value: d.id, label: d.name })),
+              ]}
             />
+            <SelectField
+              control={form.control}
+              name="reportingManagerDesignationId"
+              label="Reporting Manager Designation"
+              options={[
+                { value: '', label: 'None / Top Level' },
+                ...designations
+                  .filter((d) => d.id !== editing?.id)
+                  .map((d) => ({ value: d.id, label: `${d.code} - ${d.name}` })),
+              ]}
+            />
+            <TextInputField control={form.control} name="level" label="Hierarchy Level (1 = highest)" type="number" required />
             <TextareaField control={form.control} name="description" label="Description" />
-            <CheckboxField control={form.control} name="isActive" label="Active designation" />
+            <CheckboxField control={form.control} name="isActive" label="Designation is active" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? 'Saving...' : 'Save Designation'}
-              </Button>
+              <Button type="submit" disabled={saveMutation.isPending}>Save</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(archiving)}
+        onOpenChange={(o) => !o && setArchiving(null)}
+        title="Archive Designation?"
+        description={`Archive '${archiving?.name}'? Designations currently held by employees cannot be archived.`}
+        variant="destructive"
+        confirmLabel="Archive"
+        isLoading={archiveMutation.isPending}
+        onConfirm={() => {
+          if (archiving) archiveMutation.mutate(archiving.id);
+        }}
+      />
     </div>
   );
 }

@@ -47,8 +47,9 @@ export const NAV_MODULES: NavModule[] = [
     id: 'hr',
     label: 'HR Management',
     icon: Users,
-    permission: 'hr.read',
+    permission: 'employees.read',
     items: [
+      { id: 'hr-dashboard', label: 'HR Dashboard', path: '/hr/dashboard', permission: 'employees.read', phaseLabel: 'HR Hub' },
       { id: 'hr-employees', label: 'Employees', path: '/hr/employees', permission: 'employees.read', phaseLabel: 'Phase 5' },
       { id: 'hr-departments', label: 'Departments', path: '/hr/departments', permission: 'departments.read', phaseLabel: 'Phase 5' },
       { id: 'hr-designations', label: 'Designations', path: '/hr/designations', permission: 'designations.read', phaseLabel: 'Phase 5' },
@@ -58,6 +59,12 @@ export const NAV_MODULES: NavModule[] = [
       { id: 'hr-shifts', label: 'Shifts', path: '/hr/shifts', permission: 'shifts.read', phaseLabel: 'Phase 6' },
       { id: 'hr-documents', label: 'Employee Documents', path: '/hr/documents', permission: 'employee_documents.read', phaseLabel: 'Phase 5' },
       { id: 'hr-performance', label: 'Performance Management', path: '/hr/performance', permission: 'performance.read', phaseLabel: 'Phase 5' },
+      { id: 'hr-recruitment', label: 'Recruitment', path: '/hr/recruitment', permission: 'recruitment.read', phaseLabel: 'Lifecycle' },
+      { id: 'hr-onboarding', label: 'Onboarding', path: '/hr/onboarding', permission: 'onboarding.read', phaseLabel: 'Lifecycle' },
+      { id: 'hr-training', label: 'Training & Skills', path: '/hr/training', permission: 'training.read', phaseLabel: 'Lifecycle' },
+      { id: 'hr-assets', label: 'Asset Allocation', path: '/hr/assets', permission: 'hr_assets.read', phaseLabel: 'Lifecycle' },
+      { id: 'hr-exit', label: 'Exit & Offboarding', path: '/hr/exit', permission: 'exit.read', phaseLabel: 'Lifecycle' },
+      { id: 'hr-settings', label: 'HR Settings', path: '/hr/settings', permission: 'hr.settings.read', phaseLabel: 'Policy' },
     ],
   },
   {

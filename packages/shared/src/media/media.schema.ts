@@ -6,6 +6,9 @@ export const MEDIA_CATEGORIES = [
   'company_logo',
   'task_photo',
   'service_photo',
+  'candidate_resume',
+  'training_certificate',
+  'leave_supporting_doc',
 ] as const;
 
 export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
@@ -63,4 +66,10 @@ export interface MediaAssetItem {
   mimeType: string;
   category: string;
   createdAt: string;
+}
+
+export interface MediaSignedUrlResponse {
+  mediaId: string;
+  signedUrl: string;
+  expiresAt: string;
 }

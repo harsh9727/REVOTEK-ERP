@@ -52,6 +52,9 @@ export const notificationPreferences = pgTable('notification_preferences', {
   overdueTaskAlerts: boolean('overdue_task_alerts').default(true).notNull(),
   lowStockAlerts: boolean('low_stock_alerts').default(true).notNull(),
   paymentDueAlerts: boolean('payment_due_alerts').default(true).notNull(),
+  hrLeaveAlerts: boolean('hr_leave_alerts').default(true).notNull(),
+  hrExpiryAlerts: boolean('hr_expiry_alerts').default(true).notNull(),
+  payrollAlerts: boolean('payroll_alerts').default(true).notNull(),
   emailDigestEnabled: boolean('email_digest_enabled').default(false).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

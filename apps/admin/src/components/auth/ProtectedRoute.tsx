@@ -34,6 +34,14 @@ export function RequirePermission({
   const { hasPermission } = useAuth();
 
   if (!hasPermission(permission)) {
+    const safeHome = hasPermission('dashboard.read')
+      ? '/'
+      : hasPermission('employees.read')
+        ? '/hr/employees'
+        : hasPermission('attendance.read')
+          ? '/hr/attendance'
+          : '/notifications';
+
     return (
       <EmptyState
         icon={ShieldAlert}
@@ -41,7 +49,7 @@ export function RequirePermission({
         description={`You do not have permission (${permission}) to view this module. Contact your System Administrator if you need access.`}
         action={
           <Button asChild variant="outline" size="sm">
-            <Link to="/">Return to Overview</Link>
+            <Link to={safeHome}>Go to Authorized Workspace</Link>
           </Button>
         }
       />

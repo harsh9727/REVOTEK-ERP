@@ -7,24 +7,259 @@ import {
   commercialDocuments,
   customers,
   departments,
+  employeeAssetAllocations,
+  employeeDocuments,
+  employeeExits,
+  employeeOnboardings,
   employees,
+  leaveBalances,
   itemCategories,
   items,
   leads,
+  leaveTypes,
   payrollRuns,
   purchaseOrders,
+  recruitmentCandidates,
+  recruitmentJobs,
   stockBalances,
   suppliers,
   tasks,
+  trainingPrograms,
+  warehouses,
 } from '../../db/schema/index.js';
 import { financeRepository } from '../finance/finance.repository.js';
 
 export const reportsRepository = {
-  async generate(domain: ReportDomain): Promise<ReportDataset> {
+  async generate(domain: ReportDomain, subType?: string): Promise<ReportDataset> {
     const db = getDb();
 
     switch (domain) {
       case 'hr': {
+        if (subType === 'leave_balances') {
+          const rows = await db
+            .select({
+              employeeCode: employees.employeeCode,
+              employeeName: employees.fullName,
+              leaveType: leaveTypes.name,
+              year: leaveBalances.year,
+              allocatedDays: leaveBalances.allocatedDays,
+              usedDays: leaveBalances.usedDays,
+            })
+            .from(leaveBalances)
+            .innerJoin(employees, eq(leaveBalances.employeeId, employees.id))
+            .innerJoin(leaveTypes, eq(leaveBalances.leaveTypeId, leaveTypes.id))
+            .where(isNull(employees.deletedAt))
+            .orderBy(employees.employeeCode);
+
+          const mapped = rows.map((r) => ({
+            ...r,
+            remainingDays: Math.max(0, Number(r.allocatedDays) - Number(r.usedDays)).toFixed(1),
+          }));
+
+          return {
+            domain,
+            title: 'HR Leave Balance Ledger Report',
+            description: 'Employee leave quotas, utilized days, and remaining annual balances.',
+            columns: [
+              { key: 'employeeCode', header: 'Emp Code' },
+              { key: 'employeeName', header: 'Employee' },
+              { key: 'leaveType', header: 'Leave Type' },
+              { key: 'year', header: 'Year' },
+              { key: 'allocatedDays', header: 'Allocated' },
+              { key: 'usedDays', header: 'Used' },
+              { key: 'remainingDays', header: 'Remaining' },
+            ],
+            rows: mapped,
+            summary: [{ label: 'Ledger Rows', value: String(mapped.length) }],
+          };
+        }
+
+        if (subType === 'document_expiry') {
+          const rows = await db
+            .select({
+              employeeCode: employees.employeeCode,
+              employeeName: employees.fullName,
+              documentType: employeeDocuments.documentType,
+              title: employeeDocuments.title,
+              expiryDate: employeeDocuments.expiryDate,
+              verificationStatus: employeeDocuments.verificationStatus,
+            })
+            .from(employeeDocuments)
+            .innerJoin(employees, eq(employeeDocuments.employeeId, employees.id))
+            .where(isNull(employees.deletedAt))
+            .orderBy(employeeDocuments.expiryDate);
+
+          return {
+            domain,
+            title: 'Employee Document Compliance & Expiry Report',
+            description: 'Verification status and upcoming expiry schedule for employee documents.',
+            columns: [
+              { key: 'employeeCode', header: 'Emp Code' },
+              { key: 'employeeName', header: 'Employee' },
+              { key: 'documentType', header: 'Type' },
+              { key: 'title', header: 'Title' },
+              { key: 'expiryDate', header: 'Expiry Date' },
+              { key: 'verificationStatus', header: 'Verification' },
+            ],
+            rows: rows.map((r) => ({ ...r, expiryDate: r.expiryDate ?? 'N/A' })),
+            summary: [{ label: 'Documents', value: String(rows.length) }],
+          };
+        }
+
+        if (subType === 'recruitment') {
+          const rows = await db
+            .select({
+              jobCode: recruitmentJobs.jobCode,
+              jobTitle: recruitmentJobs.title,
+              candidateName: recruitmentCandidates.candidateName,
+              appliedDate: recruitmentCandidates.appliedDate,
+              stage: recruitmentCandidates.stage,
+            })
+            .from(recruitmentCandidates)
+            .innerJoin(recruitmentJobs, eq(recruitmentCandidates.jobId, recruitmentJobs.id))
+            .orderBy(desc(recruitmentCandidates.appliedDate));
+
+          return {
+            domain,
+            title: 'Recruitment Hiring Pipeline Report',
+            description: 'Job openings and candidate stage conversion tracking.',
+            columns: [
+              { key: 'jobCode', header: 'Job #' },
+              { key: 'jobTitle', header: 'Role' },
+              { key: 'candidateName', header: 'Candidate' },
+              { key: 'appliedDate', header: 'Applied' },
+              { key: 'stage', header: 'Stage' },
+            ],
+            rows,
+            summary: [{ label: 'Candidates', value: String(rows.length) }],
+          };
+        }
+
+        if (subType === 'exits') {
+          const rows = await db
+            .select({
+              employeeCode: employees.employeeCode,
+              employeeName: employees.fullName,
+              resignationDate: employeeExits.resignationDate,
+              lastWorkingDay: employeeExits.lastWorkingDay,
+              status: employeeExits.status,
+              settlementStatus: employeeExits.settlementStatus,
+              finalSettlementAmount: employeeExits.finalSettlementAmount,
+            })
+            .from(employeeExits)
+            .innerJoin(employees, eq(employeeExits.employeeId, employees.id))
+            .orderBy(desc(employeeExits.resignationDate));
+
+          return {
+            domain,
+            title: 'Employee Attrition & Exit Settlement Report',
+            description: 'Resignations, notice periods, clearance, and F&F settlement totals.',
+            columns: [
+              { key: 'employeeCode', header: 'Emp Code' },
+              { key: 'employeeName', header: 'Employee' },
+              { key: 'resignationDate', header: 'Resigned' },
+              { key: 'lastWorkingDay', header: 'LWD' },
+              { key: 'status', header: 'Status' },
+              { key: 'settlementStatus', header: 'F&F Status' },
+              { key: 'finalSettlementAmount', header: 'F&F Amount' },
+            ],
+            rows,
+            summary: [{ label: 'Exit Cases', value: String(rows.length) }],
+          };
+        }
+
+        if (subType === 'training') {
+          const rows = await db
+            .select({
+              code: trainingPrograms.code,
+              title: trainingPrograms.title,
+              trainerName: trainingPrograms.trainerName,
+              scheduledDate: trainingPrograms.scheduledDate,
+              durationHours: trainingPrograms.durationHours,
+              status: trainingPrograms.status,
+            })
+            .from(trainingPrograms)
+            .orderBy(desc(trainingPrograms.scheduledDate));
+
+          return {
+            domain,
+            title: 'Training Programs & Certifications Report',
+            description: 'Safety, technical, and compliance training calendar and completion status.',
+            columns: [
+              { key: 'code', header: 'Code' },
+              { key: 'title', header: 'Program' },
+              { key: 'trainerName', header: 'Trainer' },
+              { key: 'scheduledDate', header: 'Scheduled' },
+              { key: 'durationHours', header: 'Hours' },
+              { key: 'status', header: 'Status' },
+            ],
+            rows,
+            summary: [{ label: 'Programs', value: String(rows.length) }],
+          };
+        }
+
+        if (subType === 'assets') {
+          const rows = await db
+            .select({
+              allocationNumber: employeeAssetAllocations.allocationNumber,
+              employeeCode: employees.employeeCode,
+              employeeName: employees.fullName,
+              itemName: items.name,
+              warehouseName: warehouses.name,
+              category: employeeAssetAllocations.category,
+              allocatedDate: employeeAssetAllocations.allocatedDate,
+              status: employeeAssetAllocations.status,
+            })
+            .from(employeeAssetAllocations)
+            .innerJoin(employees, eq(employeeAssetAllocations.employeeId, employees.id))
+            .innerJoin(items, eq(employeeAssetAllocations.itemId, items.id))
+            .innerJoin(warehouses, eq(employeeAssetAllocations.warehouseId, warehouses.id))
+            .orderBy(desc(employeeAssetAllocations.allocatedDate));
+
+          return {
+            domain,
+            title: 'Employee Asset & Tool Allocation Report',
+            description: 'Issued company tools, safety kits, and uniforms tracked from warehouse stock.',
+            columns: [
+              { key: 'allocationNumber', header: 'Alloc #' },
+              { key: 'employeeCode', header: 'Emp Code' },
+              { key: 'employeeName', header: 'Employee' },
+              { key: 'itemName', header: 'Asset' },
+              { key: 'category', header: 'Category' },
+              { key: 'allocatedDate', header: 'Issued' },
+              { key: 'status', header: 'Status' },
+            ],
+            rows,
+            summary: [{ label: 'Allocations', value: String(rows.length) }],
+          };
+        }
+
+        if (subType === 'onboarding') {
+          const rows = await db
+            .select({
+              employeeCode: employees.employeeCode,
+              employeeName: employees.fullName,
+              joiningDate: employees.joiningDate,
+              status: employeeOnboardings.status,
+            })
+            .from(employeeOnboardings)
+            .innerJoin(employees, eq(employeeOnboardings.employeeId, employees.id))
+            .orderBy(desc(employeeOnboardings.startedAt));
+
+          return {
+            domain,
+            title: 'Employee Onboarding Progress Report',
+            description: 'New joiner onboarding workflow completion tracking.',
+            columns: [
+              { key: 'employeeCode', header: 'Emp Code' },
+              { key: 'employeeName', header: 'Employee' },
+              { key: 'joiningDate', header: 'Joining Date' },
+              { key: 'status', header: 'Onboarding Status' },
+            ],
+            rows,
+            summary: [{ label: 'Onboardings', value: String(rows.length) }],
+          };
+        }
         const rows = await db
           .select({
             employeeCode: employees.employeeCode,

@@ -1,24 +1,27 @@
 import type { NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
 import {
+  adjustLeaveBalanceSchema,
   attendanceCheckInSchema,
   attendanceCheckOutSchema,
   attendanceCorrectionSchema,
+  createAttendanceCorrectionRequestSchema,
   createHolidaySchema,
   createLeaveRequestSchema,
   createLeaveTypeSchema,
+  createShiftChangeRequestSchema,
   createShiftSchema,
   listAttendanceQuerySchema,
+  reviewAttendanceCorrectionRequestSchema,
   reviewLeaveRequestSchema,
+  reviewShiftChangeRequestSchema,
   updateShiftSchema,
 } from '@revotek/shared';
-import { z } from 'zod';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequestId } from '../../shared/http/request-context.js';
 import { sendSuccess } from '../../shared/http/response.js';
 import { getAuthContext } from '../auth/auth.context.js';
 import { attendanceService } from './attendance.service.js';
-
-const uuidParam = (field: string) => z.object({ [field]: z.string().uuid(`Invalid ${field}`) });
 
 function getActorMeta(req: Request) {
   const auth = getAuthContext(req);
@@ -28,6 +31,12 @@ function getActorMeta(req: Request) {
     ipAddress: req.ip ?? null,
     requestId: getRequestId(req),
   };
+}
+
+function getRequiredAuth(req: Request) {
+  const auth = getAuthContext(req);
+  if (!auth) throw new UnauthorizedError();
+  return auth;
 }
 
 export async function listShiftsController(req: Request, res: Response, next: NextFunction) {
@@ -49,9 +58,66 @@ export async function createShiftController(req: Request, res: Response, next: N
 
 export async function updateShiftController(req: Request, res: Response, next: NextFunction) {
   try {
-    const { shiftId } = uuidParam('shiftId').parse(req.params);
+    const { shiftId } = z.object({ shiftId: z.string().uuid() }).parse(req.params);
     const input = updateShiftSchema.parse(req.body);
-    sendSuccess(req, res, await attendanceService.updateShift(shiftId!, input, getActorMeta(req)));
+    sendSuccess(req, res, await attendanceService.updateShift(shiftId, input, getActorMeta(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listShiftChangeRequestsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    sendSuccess(req, res, await attendanceService.listShiftChangeRequests(getRequiredAuth(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createShiftChangeRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const input = createShiftChangeRequestSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.createShiftChangeRequest(
+        input,
+        getActorMeta(req),
+        getRequiredAuth(req),
+      ),
+      201,
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reviewShiftChangeRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { requestId } = z.object({ requestId: z.string().uuid() }).parse(req.params);
+    const input = reviewShiftChangeRequestSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.reviewShiftChangeRequest(
+        requestId,
+        input,
+        getActorMeta(req),
+        getRequiredAuth(req),
+      ),
+    );
   } catch (err) {
     next(err);
   }
@@ -77,27 +143,40 @@ export async function createHolidayController(req: Request, res: Response, next:
 export async function listAttendanceController(req: Request, res: Response, next: NextFunction) {
   try {
     const query = listAttendanceQuerySchema.parse(req.query);
-    const result = await attendanceService.listAttendance(query);
+    const result = await attendanceService.listAttendance(query, getRequiredAuth(req));
     sendSuccess(req, res, result.items, 200, result.pagination);
   } catch (err) {
     next(err);
   }
 }
 
-export async function checkInController(req: Request, res: Response, next: NextFunction) {
+export async function checkInAttendanceController(req: Request, res: Response, next: NextFunction) {
   try {
     const input = attendanceCheckInSchema.parse(req.body);
-    sendSuccess(req, res, await attendanceService.checkIn(input, getActorMeta(req)), 201);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.checkIn(input, getActorMeta(req), getRequiredAuth(req)),
+      201,
+    );
   } catch (err) {
     next(err);
   }
 }
 
-export async function checkOutController(req: Request, res: Response, next: NextFunction) {
+export async function checkOutAttendanceController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
   try {
-    const { recordId } = uuidParam('recordId').parse(req.params);
-    const input = attendanceCheckOutSchema.parse(req.body);
-    sendSuccess(req, res, await attendanceService.checkOut(recordId!, input, getActorMeta(req)));
+    const { recordId } = z.object({ recordId: z.string().uuid() }).parse(req.params);
+    const input = attendanceCheckOutSchema.parse(req.body ?? {});
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.checkOut(recordId, input, getActorMeta(req), getRequiredAuth(req)),
+    );
   } catch (err) {
     next(err);
   }
@@ -105,9 +184,75 @@ export async function checkOutController(req: Request, res: Response, next: Next
 
 export async function correctAttendanceController(req: Request, res: Response, next: NextFunction) {
   try {
-    const { recordId } = uuidParam('recordId').parse(req.params);
+    const { recordId } = z.object({ recordId: z.string().uuid() }).parse(req.params);
     const input = attendanceCorrectionSchema.parse(req.body);
-    sendSuccess(req, res, await attendanceService.correctAttendance(recordId!, input, getActorMeta(req)));
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.correctAttendance(
+        recordId,
+        input,
+        getActorMeta(req),
+        getRequiredAuth(req),
+      ),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listCorrectionRequestsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    sendSuccess(req, res, await attendanceService.listCorrectionRequests(getRequiredAuth(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createCorrectionRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const input = createAttendanceCorrectionRequestSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.createCorrectionRequest(
+        input,
+        getActorMeta(req),
+        getRequiredAuth(req),
+      ),
+      201,
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reviewCorrectionRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { requestId } = z.object({ requestId: z.string().uuid() }).parse(req.params);
+    const input = reviewAttendanceCorrectionRequestSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.reviewCorrectionRequest(
+        requestId,
+        input,
+        getActorMeta(req),
+        getRequiredAuth(req),
+      ),
+    );
   } catch (err) {
     next(err);
   }
@@ -130,28 +275,133 @@ export async function createLeaveTypeController(req: Request, res: Response, nex
   }
 }
 
-export async function listLeaveRequestsController(req: Request, res: Response, next: NextFunction) {
+export async function listLeaveBalancesController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
   try {
-    sendSuccess(req, res, await attendanceService.listLeaveRequests());
+    const query = z
+      .object({
+        employeeId: z.string().uuid().optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
+      })
+      .parse(req.query);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.listLeaveBalances(query, getRequiredAuth(req)),
+    );
   } catch (err) {
     next(err);
   }
 }
 
-export async function createLeaveRequestController(req: Request, res: Response, next: NextFunction) {
+export async function listLeaveBalanceTransactionsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { employeeId } = z.object({ employeeId: z.string().uuid().optional() }).parse(req.query);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.listLeaveBalanceTransactions(employeeId, getRequiredAuth(req)),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function adjustLeaveBalanceController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const input = adjustLeaveBalanceSchema.parse(req.body);
+    sendSuccess(req, res, await attendanceService.adjustLeaveBalance(input, getActorMeta(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listLeaveRequestsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const query = z
+      .object({
+        status: z.string().optional(),
+        employeeId: z.string().uuid().optional(),
+      })
+      .parse(req.query);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.listLeaveRequests(query, getRequiredAuth(req)),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createLeaveRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
   try {
     const input = createLeaveRequestSchema.parse(req.body);
-    sendSuccess(req, res, await attendanceService.createLeaveRequest(input, getActorMeta(req)), 201);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.createLeaveRequest(input, getActorMeta(req), getRequiredAuth(req)),
+      201,
+    );
   } catch (err) {
     next(err);
   }
 }
 
-export async function reviewLeaveRequestController(req: Request, res: Response, next: NextFunction) {
+export async function reviewLeaveRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
   try {
-    const { requestId } = uuidParam('requestId').parse(req.params);
+    const { requestId } = z.object({ requestId: z.string().uuid() }).parse(req.params);
     const input = reviewLeaveRequestSchema.parse(req.body);
-    sendSuccess(req, res, await attendanceService.reviewLeaveRequest(requestId!, input, getActorMeta(req)));
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.reviewLeaveRequest(
+        requestId,
+        input,
+        getActorMeta(req),
+        getRequiredAuth(req),
+      ),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function cancelLeaveRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { requestId } = z.object({ requestId: z.string().uuid() }).parse(req.params);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.cancelLeaveRequest(requestId, getActorMeta(req), getRequiredAuth(req)),
+    );
   } catch (err) {
     next(err);
   }

@@ -61,7 +61,26 @@ export const PERMISSION_CATALOG: PermissionSeedDefinition[] = [
   { code: 'holidays.read', module: 'holidays', action: 'read', description: 'View holidays' },
   { code: 'holidays.create', module: 'holidays', action: 'create', description: 'Create holidays' },
   { code: 'shifts.read', module: 'shifts', action: 'read', description: 'View work shifts' },
-  { code: 'shifts.create', module: 'shifts', action: 'create', description: 'Create and update shifts' },
+  { code: 'shifts.create', module: 'shifts', action: 'create', description: 'Create work shifts' },
+  { code: 'shifts.update', module: 'shifts', action: 'update', description: 'Update work shifts and approve shift changes' },
+  { code: 'leave.types.manage', module: 'leave', action: 'update', description: 'Create and configure leave types and balances' },
+  { code: 'recruitment.read', module: 'recruitment', action: 'read', description: 'View job vacancies, candidates, and interviews' },
+  { code: 'recruitment.create', module: 'recruitment', action: 'create', description: 'Create job vacancies and candidate applications' },
+  { code: 'recruitment.update', module: 'recruitment', action: 'update', description: 'Advance pipeline stages, interviews, and convert to employee' },
+  { code: 'onboarding.read', module: 'onboarding', action: 'read', description: 'View employee onboarding checklists' },
+  { code: 'onboarding.update', module: 'onboarding', action: 'update', description: 'Update onboarding checklist items' },
+  { code: 'exit.read', module: 'exit', action: 'read', description: 'View employee exit and resignation records' },
+  { code: 'exit.create', module: 'exit', action: 'create', description: 'Submit resignation or initiate exit workflow' },
+  { code: 'exit.update', module: 'exit', action: 'update', description: 'Update exit clearance and settlement details' },
+  { code: 'exit.approve', module: 'exit', action: 'approve', description: 'Approve resignation and finalize F&F exit settlement' },
+  { code: 'training.read', module: 'training', action: 'read', description: 'View skills, training programs, and certifications' },
+  { code: 'training.create', module: 'training', action: 'create', description: 'Create skills and schedule training programs' },
+  { code: 'training.update', module: 'training', action: 'update', description: 'Assign employee skills, training results, and certifications' },
+  { code: 'hr_assets.read', module: 'hr_assets', action: 'read', description: 'View employee asset and tool allocations' },
+  { code: 'hr_assets.allocate', module: 'hr_assets', action: 'update', description: 'Allocate and return employee tools, uniforms, and devices' },
+  { code: 'hr.settings.read', module: 'hr', action: 'read', description: 'View HR module policies and settings' },
+  { code: 'hr.settings.update', module: 'hr', action: 'update', description: 'Modify HR module policies and settings' },
+  { code: 'notifications.sync', module: 'notifications', action: 'update', description: 'Run operational and HR reminder sync' },
   // Payroll
   { code: 'payroll.read', module: 'payroll', action: 'read', description: 'View salary structures and payroll runs' },
   { code: 'payroll.create', module: 'payroll', action: 'create', description: 'Generate monthly payroll runs' },
@@ -120,7 +139,15 @@ export const PERMISSION_CATALOG: PermissionSeedDefinition[] = [
   { code: 'reports.read', module: 'reports', action: 'read', description: 'View operational reports' },
 ];
 
-const READ_ONLY_CODES = PERMISSION_CATALOG.filter((p) => p.action === 'read').map((p) => p.code);
+const SENSITIVE_READ_CODES = new Set([
+  'employee_documents.read',
+  'payroll.read',
+  'payslips.read',
+  'audit_logs.read',
+]);
+const READ_ONLY_CODES = PERMISSION_CATALOG.filter(
+  (p) => p.action === 'read' && !SENSITIVE_READ_CODES.has(p.code),
+).map((p) => p.code);
 
 export const INITIAL_ROLES: RoleSeedDefinition[] = [
   {
@@ -144,7 +171,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
   {
     code: 'hr_manager',
     name: 'HR Manager',
-    description: 'Manages employees, departments, attendance, leave approvals, shifts, and payroll prep.',
+    description: 'Manages employees, departments, attendance, leave approvals, recruitment, onboarding, training, assets, exit, and payroll prep.',
     isSystem: true,
     permissionCodes: [
       'dashboard.read', 'hr.read', 'employees.read', 'employees.create', 'employees.update', 'employees.delete',
@@ -152,9 +179,48 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'designations.read', 'designations.create', 'designations.update',
       'employee_documents.read', 'employee_documents.create', 'employee_documents.update',
       'performance.read', 'performance.create', 'performance.update', 'media.upload',
-      'attendance.read', 'attendance.create', 'attendance.update', 'leave.read', 'leave.create', 'leave.approve',
-      'holidays.read', 'holidays.create', 'shifts.read', 'shifts.create',
+      'attendance.read', 'attendance.create', 'attendance.update', 'leave.read', 'leave.create', 'leave.approve', 'leave.types.manage',
+      'holidays.read', 'holidays.create', 'shifts.read', 'shifts.create', 'shifts.update',
+      'recruitment.read', 'recruitment.create', 'recruitment.update',
+      'onboarding.read', 'onboarding.update',
+      'exit.read', 'exit.create', 'exit.update', 'exit.approve',
+      'training.read', 'training.create', 'training.update',
+      'hr_assets.read', 'hr_assets.allocate',
+      'hr.settings.read', 'hr.settings.update', 'notifications.sync',
       'payroll.read', 'payslips.read', 'reports.read',
+    ],
+  },
+  {
+    code: 'hr_executive',
+    name: 'HR Executive',
+    description: 'Executes day-to-day HR operations, onboarding, recruitment, attendance, and document management.',
+    isSystem: true,
+    permissionCodes: [
+      'dashboard.read', 'hr.read', 'employees.read', 'employees.create', 'employees.update',
+      'departments.read', 'designations.read',
+      'employee_documents.read', 'employee_documents.create', 'employee_documents.update',
+      'performance.read', 'performance.create', 'media.upload',
+      'attendance.read', 'attendance.create', 'attendance.update',
+      'leave.read', 'leave.create', 'holidays.read', 'shifts.read', 'shifts.update',
+      'recruitment.read', 'recruitment.create', 'recruitment.update',
+      'onboarding.read', 'onboarding.update',
+      'exit.read', 'exit.create', 'exit.update',
+      'training.read', 'training.create', 'training.update',
+      'hr_assets.read', 'hr_assets.allocate',
+      'hr.settings.read', 'reports.read',
+    ],
+  },
+  {
+    code: 'department_manager',
+    name: 'Department Manager',
+    description: 'Reviews assigned department/team employees, attendance corrections, leave requests, and team performance.',
+    isSystem: true,
+    permissionCodes: [
+      'dashboard.read', 'hr.read', 'employees.read', 'departments.read', 'designations.read',
+      'attendance.read', 'attendance.update', 'leave.read', 'leave.create', 'leave.approve',
+      'holidays.read', 'shifts.read', 'performance.read', 'performance.create', 'performance.update',
+      'recruitment.read', 'recruitment.update', 'training.read', 'hr_assets.read',
+      'exit.read', 'payslips.read', 'reports.read',
     ],
   },
   {
@@ -224,19 +290,27 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
   {
     code: 'technician',
     name: 'Technician',
-    description: 'Views assigned elevator service tasks, work orders, attendance, leave, and own payslips.',
+    description: 'Views assigned elevator service tasks, work orders, and self-service HR attendance, leave, training, assets, and payslips.',
     isSystem: true,
     permissionCodes: [
-      'tasks.read', 'tasks.update', 'customers.read', 'sites.read', 'elevators.read',
-      'documents.read', 'work_orders.read', 'service_reports.read', 'attendance.read', 'leave.read', 'payslips.read',
+      'hr.read', 'employees.read', 'tasks.read', 'tasks.update', 'customers.read', 'sites.read', 'elevators.read',
+      'documents.read', 'work_orders.read', 'service_reports.read', 'media.upload',
+      'attendance.read', 'attendance.create', 'leave.read', 'leave.create', 'holidays.read', 'shifts.read',
+      'employee_documents.read', 'employee_documents.create', 'performance.read', 'training.read',
+      'hr_assets.read', 'exit.read', 'exit.create', 'payslips.read',
     ],
   },
   {
     code: 'employee',
     name: 'Employee',
-    description: 'General employee self-service access for attendance, leave, tasks, and payslips.',
+    description: 'General employee self-service access for profile, attendance, leave, documents, skills, assets, exit, and payslips.',
     isSystem: true,
-    permissionCodes: ['tasks.read', 'attendance.read', 'leave.read', 'holidays.read', 'payslips.read'],
+    permissionCodes: [
+      'hr.read', 'employees.read', 'tasks.read', 'attendance.read', 'attendance.create',
+      'leave.read', 'leave.create', 'holidays.read', 'shifts.read',
+      'employee_documents.read', 'employee_documents.create', 'performance.read',
+      'training.read', 'hr_assets.read', 'exit.read', 'exit.create', 'payslips.read',
+    ],
   },
   {
     code: 'readonly_user',

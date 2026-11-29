@@ -6,6 +6,7 @@ export * from './rbac/rbac.schema.js';
 export * from './dashboard/dashboard.schema.js';
 export * from './media/media.schema.js';
 export * from './hr/hr.schema.js';
+export * from './hr/hr-lifecycle.schema.js';
 export * from './attendance/attendance.schema.js';
 export * from './tasks/tasks.schema.js';
 export * from './crm/crm.schema.js';
