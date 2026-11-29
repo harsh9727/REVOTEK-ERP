@@ -37,6 +37,21 @@ const envSchema = z.object({
   CLOUDINARY_API_KEY: z.string().trim().optional().default(''),
   CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
   CLOUDINARY_UPLOAD_FOLDER: z.string().trim().default('revotek-erp'),
+  APP_WEB_URL: z.string().trim().optional().default(''),
+  SMTP_HOST: z.string().trim().optional().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((value) => value.toLowerCase() === 'true'),
+  SMTP_USER: z.string().trim().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM_NAME: z.string().trim().default('Revotek Elevators'),
+  SMTP_FROM_EMAIL: z.string().trim().optional().default(''),
+  SMTP_FROM: z.string().trim().optional().default(''),
+  RESET_OTP_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
+  RESET_OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

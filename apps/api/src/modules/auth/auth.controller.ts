@@ -1,5 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
-import { changePasswordInputSchema, loginInputSchema } from '@revotek/shared';
+import {
+  changePasswordInputSchema,
+  forgotPasswordInputSchema,
+  loginInputSchema,
+  resetPasswordInputSchema,
+  verifyResetOtpInputSchema,
+} from '@revotek/shared';
 import { getEnv } from '../../config/env.js';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequestId } from '../../shared/http/request-context.js';
@@ -95,6 +101,79 @@ export async function changePasswordController(
     const env = getEnv();
     res.clearCookie(env.SESSION_COOKIE_NAME, { path: '/' });
     sendSuccess(req, res, { passwordChanged: true }, 200);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function forgotPasswordController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const input = forgotPasswordInputSchema.parse(req.body);
+    const result = await authService.requestPasswordReset(input, {
+      ipAddress: req.ip ?? null,
+      userAgent: req.header('user-agent') ?? null,
+      requestId: getRequestId(req),
+    });
+    sendSuccess(req, res, result, 200);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resendResetOtpController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const input = forgotPasswordInputSchema.parse(req.body);
+    const result = await authService.resendPasswordResetOtp(input, {
+      ipAddress: req.ip ?? null,
+      userAgent: req.header('user-agent') ?? null,
+      requestId: getRequestId(req),
+    });
+    sendSuccess(req, res, result, 200);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyResetOtpController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const input = verifyResetOtpInputSchema.parse(req.body);
+    const result = await authService.verifyResetOtp(input, {
+      ipAddress: req.ip ?? null,
+      requestId: getRequestId(req),
+    });
+    sendSuccess(req, res, result, 200);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resetPasswordController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const input = resetPasswordInputSchema.parse(req.body);
+    const result = await authService.resetPassword(input, {
+      ipAddress: req.ip ?? null,
+      userAgent: req.header('user-agent') ?? null,
+      requestId: getRequestId(req),
+    });
+    const env = getEnv();
+    res.clearCookie(env.SESSION_COOKIE_NAME, { path: '/' });
+    sendSuccess(req, res, result, 200);
   } catch (err) {
     next(err);
   }

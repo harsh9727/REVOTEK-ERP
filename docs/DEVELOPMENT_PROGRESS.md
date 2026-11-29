@@ -148,3 +148,18 @@ Last updated: 2026-11-28
 ### Phase 18 Verification Summary
 - **Implementation summary**: Verified 100% sidebar navigation route implementation (`NAV_MODULES` -> `IMPLEMENTED_PATHS`, zero placeholders remaining), added RBAC boundary & unauthenticated rejection integration tests across all ERP modules (`security-readiness.test.ts`), authored `docs/production-readiness.md`, and updated `README.md`.
 - **Note on PostgreSQL runtime**: Live PostgreSQL was unavailable in the sandbox environment; all 15 Drizzle SQL migrations (`0000`..`0014`, 65 tables) are generated and verified via schema compilation, ready for `pnpm --filter @revotek/api db:migrate` and `pnpm --filter @revotek/api db:seed` against PostgreSQL.
+
+---
+
+## Phase 19 — Login Redesign & SMTP Email OTP Password Reset
+
+| Task ID | Task Name | Status | Completion Date |
+|---|---|---|---|
+| `19.1` | Login UI Redesign (`AuthShell`, `LoginPage`) & 4-Screen OTP Reset Flow | `COMPLETE` | 2026-11-29 |
+| `19.2` | Hardened SMTP Email Service (`nodemailer`), Startup Validation & `email:test` CLI | `COMPLETE` | 2026-11-29 |
+| `19.3` | PostgreSQL `password_reset_tokens` Schema, Migrations (`0016`–`0018`) & OTP APIs | `COMPLETE` | 2026-11-29 |
+
+### Phase 19 Verification Summary
+- **Root cause identified**: Initial forgot-password failure modes included silent SMTP error swallowing that left misleading active reset state, missing startup SMTP validation/diagnostic command, and unapplied local migrations (`0016`–`0018`) for `password_reset_tokens`.
+- **Implementation summary**: Added `password_reset_tokens` (`purpose`, `token_type`, `token_hash`, `attempts`, `verified_at`, `expires_at`, `used_at`) across migrations `0016`–`0018`; implemented `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/resend-reset-otp`, `POST /api/v1/auth/verify-reset-otp`, and `POST /api/v1/auth/reset-password` with 5-minute OTP expiry, SHA-256 hashing, timing-safe comparison, 5-attempt limit, per-IP and per-email rate limiting, SMTP cleanup-on-failure, single-use reset token grant, session revocation, and audit logging; added `pnpm --filter @revotek/api email:test` diagnostic script; built redesigned `AuthShell` / `LoginPage` and 4-screen OTP flow (`Forgot Password?` -> `Verify Your Email` -> `Set New Password` -> `Password Reset Successful!`).
+- **Tests performed**: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test`.

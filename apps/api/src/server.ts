@@ -2,10 +2,12 @@ import { createApp } from './app.js';
 import { getEnv } from './config/env.js';
 import { closeDatabase } from './db/index.js';
 import { getLogger } from './shared/logger/logger.js';
+import { validateSmtpStartup } from './shared/mail/mailer.js';
 
 function startServer(): void {
   const env = getEnv();
   const logger = getLogger();
+  validateSmtpStartup();
   const app = createApp();
 
   const server = app.listen(env.PORT, () => {

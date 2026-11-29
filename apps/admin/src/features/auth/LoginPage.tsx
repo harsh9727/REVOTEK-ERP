@@ -1,14 +1,24 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginInputSchema, type LoginInput } from '@revotek/shared';
-import { Building2, Eye, EyeOff, Loader2, Lock } from 'lucide-react';
-import { useForm } from 'react-hook-form';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { TextInputField } from '@/components/shared/FormFields';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+} from 'lucide-react';
+import { Controller, useForm } from 'react-hook-form';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/shared/ToastProvider';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useAuth } from '@/lib/auth/permissions';
+import { AuthShell } from './AuthShell';
 
 export function LoginPage() {
   const { isAuthenticated, login } = useAuth();
@@ -17,6 +27,11 @@ export function LoginPage() {
   const location = useLocation();
   const [showPassword, setShowPassword] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
+
+  const locationState = location.state as {
+    from?: { pathname?: string };
+    passwordReset?: boolean;
+  } | null;
 
   const form = useForm<LoginInput>({
     resolver: zodResolver(loginInputSchema),
@@ -27,7 +42,7 @@ export function LoginPage() {
   });
 
   if (isAuthenticated) {
-    const target = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/';
+    const target = locationState?.from?.pathname ?? '/';
     return <Navigate to={target} replace />;
   }
 
@@ -36,8 +51,7 @@ export function LoginPage() {
     try {
       const user = await login(values);
       toast.success('Signed in', `Welcome back, ${user.fullName}.`);
-      const target =
-        (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/';
+      const target = locationState?.from?.pathname ?? '/';
       navigate(target, { replace: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to sign in';
@@ -46,76 +60,135 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-      <Card className="w-full max-w-md border-border shadow-md">
-        <CardHeader className="space-y-3 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Building2 className="h-6 w-6" aria-hidden="true" />
-          </div>
-          <div>
-            <CardTitle className="text-xl font-bold">Revotek Elevators ERP</CardTitle>
-            <CardDescription className="mt-1">
-              Sign in to access the Admin Web Panel
-            </CardDescription>
-          </div>
-        </CardHeader>
+    <AuthShell>
+      <div className="mb-6">
+        <h2 className="text-xl font-bold tracking-tight text-foreground">Welcome back</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Sign in to access the Admin Web Panel
+        </p>
+      </div>
 
-        <CardContent>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
-            {serverError ? (
-              <div
-                role="alert"
-                className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-destructive"
-              >
-                {serverError}
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        {locationState?.passwordReset && !serverError ? (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            <span>Your password has been updated. Sign in with your new credentials.</span>
+          </div>
+        ) : null}
+
+        {serverError ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-destructive"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{serverError}</span>
+          </div>
+        ) : null}
+
+        <Controller
+          control={form.control}
+          name="email"
+          render={({ field, fieldState }) => (
+            <div className="space-y-1.5">
+              <Label htmlFor="email" className="text-xs font-semibold text-foreground">
+                Work Email <span className="text-destructive">*</span>
+              </Label>
+              <div className="relative">
+                <Mail
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="name@revotek.in"
+                  disabled={form.formState.isSubmitting}
+                  aria-invalid={Boolean(fieldState.error)}
+                  className="h-11 pl-9"
+                  value={field.value ?? ''}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
               </div>
-            ) : null}
-
-            <TextInputField
-              control={form.control}
-              name="email"
-              label="Work Email"
-              type="email"
-              placeholder="name@revotek.in"
-              required
-              disabled={form.formState.isSubmitting}
-            />
-
-            <div className="relative">
-              <TextInputField
-                control={form.control}
-                name="password"
-                label="Password"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="Enter your password"
-                required
-                disabled={form.formState.isSubmitting}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-[34px] text-muted-foreground hover:text-foreground"
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+              {fieldState.error ? (
+                <p className="text-xs text-destructive">{fieldState.error.message}</p>
+              ) : null}
             </div>
+          )}
+        />
 
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={form.formState.isSubmitting}
-            >
-              {form.formState.isSubmitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Lock className="h-4 w-4" aria-hidden="true" />
-              )}
-              Sign In
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+        <Controller
+          control={form.control}
+          name="password"
+          render={({ field, fieldState }) => (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="password" className="text-xs font-semibold text-foreground">
+                  Password <span className="text-destructive">*</span>
+                </Label>
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-medium text-primary transition-colors hover:text-primary/80 hover:underline"
+                >
+                  Forgot Password?
+                </Link>
+              </div>
+              <div className="relative">
+                <Lock
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  disabled={form.formState.isSubmitting}
+                  aria-invalid={Boolean(fieldState.error)}
+                  className="h-11 pl-9 pr-10"
+                  value={field.value ?? ''}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              {fieldState.error ? (
+                <p className="text-xs text-destructive">{fieldState.error.message}</p>
+              ) : null}
+            </div>
+          )}
+        />
+
+        <Button
+          type="submit"
+          className="mt-2 h-11 w-full text-sm font-semibold shadow-sm"
+          disabled={form.formState.isSubmitting}
+        >
+          {form.formState.isSubmitting ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : null}
+          <span>Sign In</span>
+          {!form.formState.isSubmitting ? (
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          ) : null}
+        </Button>
+      </form>
+    </AuthShell>
   );
 }

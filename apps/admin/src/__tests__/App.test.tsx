@@ -855,4 +855,89 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.queryByText('AMC Contracts')).toBeNull();
     });
   });
+
+  it('supports 4-screen SMTP OTP forgot password flow from login to success screen', async () => {
+    vi.spyOn(apiClient, 'apiPost').mockImplementation(async (url: string) => {
+      if (url === '/auth/forgot-password') {
+        return {
+          success: true,
+          data: {
+            message: 'If an account exists with this email, a verification OTP has been sent.',
+            expiresInMinutes: 5,
+          },
+          meta: { requestId: 'req-forgot-1' },
+        };
+      }
+      if (url === '/auth/verify-reset-otp') {
+        return {
+          success: true,
+          data: {
+            message: 'OTP verified successfully.',
+            resetToken: 'verified-reset-token-1234567890',
+          },
+          meta: { requestId: 'req-otp-1' },
+        };
+      }
+      if (url === '/auth/reset-password') {
+        return {
+          success: true,
+          data: { message: 'Password reset successfully.' },
+          meta: { requestId: 'req-reset-1' },
+        };
+      }
+      return { success: true, data: {}, meta: { requestId: 'req-other' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/login'], initialUser: null });
+
+    fireEvent.click(screen.getByRole('link', { name: /forgot password\?/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Forgot Password?')).toBeTruthy();
+      expect(
+        screen.getByText('Enter your registered email address. We will send you a verification OTP.'),
+      ).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText(/registered email/i), {
+      target: { value: 'admin@revotek.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /send otp/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Verify Your Email')).toBeTruthy();
+      expect(screen.getByText('05:00')).toBeTruthy();
+    });
+
+    for (let i = 0; i < 6; i += 1) {
+      fireEvent.change(screen.getByLabelText(`Verification OTP digit ${i + 1}`), {
+        target: { value: String(i + 1) },
+      });
+    }
+    fireEvent.click(screen.getByRole('button', { name: /verify otp/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Set New Password')).toBeTruthy();
+      expect(screen.getByText('One special character')).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText(/^new password/i), {
+      target: { value: 'Revotek@2026' },
+    });
+    fireEvent.change(screen.getByLabelText(/confirm new password/i), {
+      target: { value: 'Revotek@2026' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /update password/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Password Reset Successful!')).toBeTruthy();
+      expect(screen.getByText('Your password has been updated successfully.')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /back to login/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Sign in to access the Admin Web Panel')).toBeTruthy();
+    });
+  });
 });

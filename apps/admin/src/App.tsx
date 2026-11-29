@@ -14,6 +14,7 @@ import { AttendancePage } from '@/features/attendance/AttendancePage';
 import { HolidaysPage } from '@/features/attendance/HolidaysPage';
 import { LeaveManagementPage } from '@/features/attendance/LeaveManagementPage';
 import { ShiftsPage } from '@/features/attendance/ShiftsPage';
+import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { CrmFollowUpsPage } from '@/features/crm/CrmFollowUpsPage';
 import { CrmLeadsPage } from '@/features/crm/CrmLeadsPage';
@@ -166,6 +167,8 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<Navigate to="/forgot-password" replace />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AdminLayout />}>

@@ -21,6 +21,11 @@ export const loginEventTypeEnum = pgEnum('login_event_type', [
   'session_revoked',
 ]);
 
+export const passwordResetTokenTypeEnum = pgEnum('password_reset_token_type', [
+  'otp',
+  'reset_grant',
+]);
+
 export const users = pgTable(
   'users',
   {
@@ -148,7 +153,32 @@ export const loginEvents = pgTable(
   ],
 );
 
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    purpose: varchar('purpose', { length: 48 }).default('password_reset').notNull(),
+    tokenType: passwordResetTokenTypeEnum('token_type').default('otp').notNull(),
+    tokenHash: varchar('token_hash', { length: 128 }).notNull().unique(),
+    attempts: integer('attempts').default(0).notNull(),
+    requestedIp: varchar('requested_ip', { length: 64 }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_password_reset_tokens_user_id').on(table.userId),
+    index('idx_password_reset_tokens_expires_at').on(table.expiresAt),
+    index('idx_password_reset_tokens_user_purpose').on(table.userId, table.purpose),
+  ],
+);
+
 export type UserRecord = typeof users.$inferSelect;
 export type RoleRecord = typeof roles.$inferSelect;
 export type PermissionRecord = typeof permissions.$inferSelect;
 export type UserSessionRecord = typeof userSessions.$inferSelect;
+export type PasswordResetTokenRecord = typeof passwordResetTokens.$inferSelect;

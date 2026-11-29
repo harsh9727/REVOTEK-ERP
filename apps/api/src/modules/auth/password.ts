@@ -1,6 +1,7 @@
 import {
   createHash,
   randomBytes,
+  randomInt,
   scrypt as scryptCallback,
   timingSafeEqual,
   type ScryptOptions,
@@ -76,4 +77,23 @@ export function generateOpaqueToken(bytes = 32): string {
 
 export function hashSessionToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
+}
+
+export function generateOtpCode(): string {
+  return randomInt(100_000, 1_000_000).toString();
+}
+
+export function hashOtpCode(email: string, otp: string): string {
+  return createHash('sha256')
+    .update(`otp:${email.trim().toLowerCase()}:${otp.trim()}`)
+    .digest('hex');
+}
+
+export function timingSafeHexEquals(leftHex: string, rightHex: string): boolean {
+  const left = Buffer.from(leftHex, 'hex');
+  const right = Buffer.from(rightHex, 'hex');
+  if (left.length === 0 || left.length !== right.length) {
+    return false;
+  }
+  return timingSafeEqual(left, right);
 }

@@ -32,6 +32,34 @@ export const openApiSpec = {
         responses: { '200': { description: 'Authenticated user profile & permissions' } },
       },
     },
+    '/auth/forgot-password': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Send a 6-digit password reset OTP to the registered email via SMTP',
+        responses: { '200': { description: 'Generic OTP dispatch response' } },
+      },
+    },
+    '/auth/resend-reset-otp': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Invalidate prior OTP and resend a fresh 6-digit password reset OTP',
+        responses: { '200': { description: 'Generic OTP resend response' } },
+      },
+    },
+    '/auth/verify-reset-otp': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Verify 6-digit email OTP and issue a short-lived single-use reset token',
+        responses: { '200': { description: 'OTP verified and reset token issued' } },
+      },
+    },
+    '/auth/reset-password': {
+      post: {
+        tags: ['Authentication'],
+        summary: 'Update password using a single-use reset token and revoke active sessions',
+        responses: { '200': { description: 'Password updated and sessions revoked' } },
+      },
+    },
     '/auth/logout': {
       post: {
         tags: ['Authentication'],
