@@ -70,7 +70,7 @@ export function TrainingSkillsPage() {
 
   const skillForm = useForm<CreateSkillInput>({
     resolver: zodResolver(createSkillSchema) as Resolver<CreateSkillInput>,
-    defaultValues: { code: '', name: '', category: 'technical', description: '', isActive: true },
+    defaultValues: { name: '', category: 'technical', description: '', isActive: true },
   });
   const assignForm = useForm<AssignEmployeeSkillInput>({
     resolver: zodResolver(assignEmployeeSkillSchema) as Resolver<AssignEmployeeSkillInput>,
@@ -79,7 +79,6 @@ export function TrainingSkillsPage() {
   const programForm = useForm<CreateTrainingProgramInput>({
     resolver: zodResolver(createTrainingProgramSchema) as Resolver<CreateTrainingProgramInput>,
     defaultValues: {
-      code: '',
       title: '',
       skillId: null,
       trainerName: '',
@@ -236,7 +235,6 @@ export function TrainingSkillsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Create Skill</DialogTitle></DialogHeader>
           <form onSubmit={skillForm.handleSubmit((v) => createSkillMut.mutate(v))} className="space-y-4">
-            <TextInputField control={skillForm.control} name="code" label="Code" required placeholder="ELV-SAFETY" />
             <TextInputField control={skillForm.control} name="name" label="Skill Name" required placeholder="Shaft Safety & Rescue" />
             <TextInputField control={skillForm.control} name="category" label="Category" placeholder="technical / safety" />
             <DialogFooter>
@@ -267,11 +265,8 @@ export function TrainingSkillsPage() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>Schedule Training Program</DialogTitle></DialogHeader>
           <form onSubmit={programForm.handleSubmit((v) => createProgramMut.mutate(v))} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInputField control={programForm.control} name="code" label="Program Code" required placeholder="TRN-2026-01" />
-              <DatePickerField control={programForm.control} name="scheduledDate" label="Scheduled Date" required />
-            </div>
             <TextInputField control={programForm.control} name="title" label="Program Title" required />
+            <DatePickerField control={programForm.control} name="scheduledDate" label="Scheduled Date" required />
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInputField control={programForm.control} name="trainerName" label="Trainer Name" required />
               <TextInputField control={programForm.control} name="durationHours" label="Duration (Hours)" type="number" required />

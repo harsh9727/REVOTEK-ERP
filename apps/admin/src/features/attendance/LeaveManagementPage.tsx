@@ -97,7 +97,6 @@ export function LeaveManagementPage() {
   const typeForm = useForm<CreateLeaveTypeInput>({
     resolver: zodResolver(createLeaveTypeSchema) as Resolver<CreateLeaveTypeInput>,
     defaultValues: {
-      code: '',
       name: '',
       annualQuotaDays: 12,
       isPaid: true,
@@ -336,7 +335,6 @@ export function LeaveManagementPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Configure Leave Type</DialogTitle></DialogHeader>
           <form onSubmit={typeForm.handleSubmit((v) => createTypeMutation.mutate(v))} className="space-y-4">
-            <TextInputField control={typeForm.control} name="code" label="Code" required placeholder="CL" />
             <TextInputField control={typeForm.control} name="name" label="Name" required placeholder="Casual Leave" />
             <TextInputField control={typeForm.control} name="annualQuotaDays" label="Annual Quota (Days)" type="number" required />
             <CheckboxField control={typeForm.control} name="isPaid" label="Paid leave" />

@@ -79,6 +79,7 @@ describe('Attendance & Leave API', () => {
       dateOfBirth: null,
       gender: null,
       address: null,
+      country: null,
       city: null,
       state: null,
       postalCode: null,

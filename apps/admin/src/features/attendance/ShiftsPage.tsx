@@ -66,7 +66,6 @@ export function ShiftsPage() {
   const form = useForm<CreateShiftInput>({
     resolver: zodResolver(createShiftSchema) as Resolver<CreateShiftInput>,
     defaultValues: {
-      code: '',
       name: '',
       startTime: '09:00',
       endTime: '18:00',
@@ -93,7 +92,6 @@ export function ShiftsPage() {
     if (!dialogOpen) return;
     if (editing) {
       form.reset({
-        code: editing.code,
         name: editing.name,
         startTime: editing.startTime,
         endTime: editing.endTime,
@@ -106,7 +104,6 @@ export function ShiftsPage() {
       });
     } else {
       form.reset({
-        code: '',
         name: '',
         startTime: '09:00',
         endTime: '18:00',
@@ -242,7 +239,6 @@ export function ShiftsPage() {
             <DialogDescription>Supports day and overnight shifts across midnight.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-4">
-            <TextInputField control={form.control} name="code" label="Shift Code" required placeholder="DAY-GEN" />
             <TextInputField control={form.control} name="name" label="Shift Name" required placeholder="General Shift" />
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInputField control={form.control} name="startTime" label="Start Time (HH:MM)" required />

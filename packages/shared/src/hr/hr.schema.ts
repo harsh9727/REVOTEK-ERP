@@ -62,13 +62,18 @@ export type DocumentVerificationStatus = (typeof DOCUMENT_VERIFICATION_STATUSES)
 export const PERFORMANCE_REVIEW_STATUSES = ['draft', 'submitted', 'acknowledged'] as const;
 export type PerformanceReviewStatus = (typeof PERFORMANCE_REVIEW_STATUSES)[number];
 
+export const EMPLOYEE_GENDERS = ['male', 'female', 'other'] as const;
+export type EmployeeGender = (typeof EMPLOYEE_GENDERS)[number];
+
 export const createDepartmentSchema = z.object({
   code: z
     .string()
     .trim()
-    .min(2, 'Code is required')
+    .min(2, 'Code must be at least 2 characters')
     .max(32)
-    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores'),
+    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores')
+    .optional()
+    .or(z.literal('')),
   name: z.string().trim().min(2, 'Department name is required').max(120),
   headEmployeeId: z.string().uuid().nullable().optional(),
   description: z.string().trim().max(500).optional().or(z.literal('')),
@@ -83,13 +88,15 @@ export const createDesignationSchema = z.object({
   code: z
     .string()
     .trim()
-    .min(2, 'Code is required')
+    .min(2, 'Code must be at least 2 characters')
     .max(32)
-    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores'),
+    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores')
+    .optional()
+    .or(z.literal('')),
   name: z.string().trim().min(2, 'Designation name is required').max(120),
   departmentId: z.string().uuid().nullable().optional(),
   reportingManagerDesignationId: z.string().uuid().nullable().optional(),
-  level: z.number().int().min(1).max(20),
+  level: z.number().int().min(1).max(20).optional().default(1),
   description: z.string().trim().max(500).optional().or(z.literal('')),
   isActive: z.boolean(),
 });
@@ -121,12 +128,13 @@ export const createEmployeeSchema = z.object({
   workLocation: z.string().trim().max(120).optional().or(z.literal('')),
   assignedShiftId: z.string().uuid().nullable().optional(),
   dateOfBirth: optionalIsoDateSchema,
-  gender: z.string().trim().max(24).optional().or(z.literal('')),
+  gender: z.enum(EMPLOYEE_GENDERS).nullable().optional().or(z.literal('')),
   bloodGroup: z.string().trim().max(10).optional().or(z.literal('')),
   address: z.string().trim().max(500).optional().or(z.literal('')),
   permanentAddress: z.string().trim().max(500).optional().or(z.literal('')),
-  city: z.string().trim().max(80).optional().or(z.literal('')),
-  state: z.string().trim().max(80).optional().or(z.literal('')),
+  country: z.string().trim().max(80).nullable().optional().or(z.literal('')),
+  state: z.string().trim().max(80).nullable().optional().or(z.literal('')),
+  city: z.string().trim().max(80).nullable().optional().or(z.literal('')),
   postalCode: z.string().trim().max(20).optional().or(z.literal('')),
   emergencyContactName: z.string().trim().max(150).optional().or(z.literal('')),
   emergencyContactPhone: z.string().trim().max(30).optional().or(z.literal('')),
@@ -280,6 +288,7 @@ export interface EmployeeItem {
   bloodGroup: string | null;
   address: string | null;
   permanentAddress: string | null;
+  country: string | null;
   city: string | null;
   state: string | null;
   postalCode: string | null;

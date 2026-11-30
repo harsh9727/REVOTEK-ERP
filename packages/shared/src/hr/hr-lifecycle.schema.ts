@@ -135,7 +135,9 @@ export const createSkillSchema = z.object({
     .trim()
     .min(2)
     .max(32)
-    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores'),
+    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores')
+    .optional()
+    .or(z.literal('')),
   name: z.string().trim().min(2).max(120),
   category: z.string().trim().min(2).max(64).default('technical'),
   description: z.string().trim().max(500).optional().or(z.literal('')),
@@ -158,7 +160,9 @@ export const createTrainingProgramSchema = z.object({
     .trim()
     .min(2)
     .max(32)
-    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores'),
+    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores')
+    .optional()
+    .or(z.literal('')),
   title: z.string().trim().min(2).max(160),
   skillId: z.string().uuid().nullable().optional(),
   trainerName: z.string().trim().min(2).max(120),

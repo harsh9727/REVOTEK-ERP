@@ -26,7 +26,9 @@ export const createShiftSchema = z.object({
     .trim()
     .min(2)
     .max(32)
-    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores'),
+    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores')
+    .optional()
+    .or(z.literal('')),
   name: z.string().trim().min(2, 'Shift name is required').max(120),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format'),
   endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format'),
@@ -135,7 +137,9 @@ export const createLeaveTypeSchema = z.object({
     .trim()
     .min(2)
     .max(32)
-    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores'),
+    .regex(/^[A-Z0-9_-]+$/, 'Use uppercase letters, numbers, hyphens, or underscores')
+    .optional()
+    .or(z.literal('')),
   name: z.string().trim().min(2).max(100),
   annualQuotaDays: z.number().int().min(0).max(365),
   isPaid: z.boolean(),

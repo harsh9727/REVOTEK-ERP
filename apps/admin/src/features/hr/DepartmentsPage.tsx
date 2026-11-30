@@ -12,7 +12,7 @@ import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
-import { CheckboxField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
@@ -48,20 +48,18 @@ export function DepartmentsPage() {
 
   const form = useForm<CreateDepartmentInput>({
     resolver: zodResolver(createDepartmentSchema),
-    defaultValues: { code: '', name: '', headEmployeeId: null, description: '', isActive: true },
+    defaultValues: { name: '', headEmployeeId: null, isActive: true },
   });
 
   React.useEffect(() => {
     if (editing) {
       form.reset({
-        code: editing.code,
         name: editing.name,
         headEmployeeId: editing.headEmployeeId,
-        description: editing.description ?? '',
         isActive: editing.isActive,
       });
     } else {
-      form.reset({ code: '', name: '', headEmployeeId: null, description: '', isActive: true });
+      form.reset({ name: '', headEmployeeId: null, isActive: true });
     }
   }, [editing, form]);
 
@@ -189,10 +187,9 @@ export function DepartmentsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Department' : 'Create Department'}</DialogTitle>
-            <DialogDescription>Configure department code, name, and reporting head.</DialogDescription>
+            <DialogDescription>Configure department name and reporting head.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-4">
-            <TextInputField control={form.control} name="code" label="Code" required placeholder="SVC" />
             <TextInputField control={form.control} name="name" label="Name" required placeholder="Service Operations" />
             <SelectField
               control={form.control}
@@ -206,7 +203,6 @@ export function DepartmentsPage() {
                 })),
               ]}
             />
-            <TextareaField control={form.control} name="description" label="Description" />
             <CheckboxField control={form.control} name="isActive" label="Department is active" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>

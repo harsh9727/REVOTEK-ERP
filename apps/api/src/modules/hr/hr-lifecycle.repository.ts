@@ -56,6 +56,7 @@ import {
   warehouses,
 } from '../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { generateUniqueCode } from '../../shared/utils/code-gen.js';
 import { applyStockMovementInTx } from '../inventory/inventory.repository.js';
 import { type HrAccessScope, getScopedEmployeeIds } from './hr.scope.js';
 
@@ -928,13 +929,25 @@ export const hrLifecycleRepository = {
 
   async createSkill(input: CreateSkillInput, actorUserId: string): Promise<SkillItem> {
     const db = getDb();
-    const normalizedCode = input.code.trim().toUpperCase();
-    const [dup] = await db
-      .select({ id: skills.id })
-      .from(skills)
-      .where(eq(skills.code, normalizedCode))
-      .limit(1);
-    if (dup) throw new ConflictError(`Skill code '${normalizedCode}' already exists.`);
+    let normalizedCode: string;
+    if (input.code?.trim()) {
+      normalizedCode = input.code.trim().toUpperCase();
+      const [dup] = await db
+        .select({ id: skills.id })
+        .from(skills)
+        .where(eq(skills.code, normalizedCode))
+        .limit(1);
+      if (dup) throw new ConflictError(`Skill code '${normalizedCode}' already exists.`);
+    } else {
+      normalizedCode = await generateUniqueCode(input.name, 'SKILL', async (candidate) => {
+        const [dup] = await db
+          .select({ id: skills.id })
+          .from(skills)
+          .where(eq(skills.code, candidate))
+          .limit(1);
+        return Boolean(dup);
+      });
+    }
 
     const [created] = await db
       .insert(skills)
@@ -1090,13 +1103,25 @@ export const hrLifecycleRepository = {
     actorUserId: string,
   ): Promise<TrainingProgramItem> {
     const db = getDb();
-    const normalizedCode = input.code.trim().toUpperCase();
-    const [dup] = await db
-      .select({ id: trainingPrograms.id })
-      .from(trainingPrograms)
-      .where(eq(trainingPrograms.code, normalizedCode))
-      .limit(1);
-    if (dup) throw new ConflictError(`Training program code '${normalizedCode}' already exists.`);
+    let normalizedCode: string;
+    if (input.code?.trim()) {
+      normalizedCode = input.code.trim().toUpperCase();
+      const [dup] = await db
+        .select({ id: trainingPrograms.id })
+        .from(trainingPrograms)
+        .where(eq(trainingPrograms.code, normalizedCode))
+        .limit(1);
+      if (dup) throw new ConflictError(`Training program code '${normalizedCode}' already exists.`);
+    } else {
+      normalizedCode = await generateUniqueCode(input.title, 'TRN', async (candidate) => {
+        const [dup] = await db
+          .select({ id: trainingPrograms.id })
+          .from(trainingPrograms)
+          .where(eq(trainingPrograms.code, candidate))
+          .limit(1);
+        return Boolean(dup);
+      });
+    }
 
     const [created] = await db
       .insert(trainingPrograms)

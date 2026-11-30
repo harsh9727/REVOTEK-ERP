@@ -1,0 +1,1 @@
+ALTER TABLE "employees" ADD COLUMN "country" varchar(80);

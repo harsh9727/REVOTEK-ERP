@@ -15,7 +15,6 @@ import {
   CheckboxField,
   DatePickerField,
   SelectField,
-  TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
@@ -57,7 +56,6 @@ export function HolidaysPage() {
       departmentId: null,
       holidayType: 'national',
       isOptional: false,
-      description: '',
     },
   });
 
@@ -132,7 +130,6 @@ export function HolidaysPage() {
               options={HOLIDAY_TYPES.map((t) => ({ value: t, label: t.toUpperCase() }))}
             />
             <CheckboxField control={form.control} name="isOptional" label="Optional / Restricted holiday" />
-            <TextareaField control={form.control} name="description" label="Description" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending}>Save Holiday</Button>

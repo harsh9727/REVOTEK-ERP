@@ -40,6 +40,7 @@ import {
   shifts,
 } from '../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { generateUniqueCode } from '../../shared/utils/code-gen.js';
 import { type HrAccessScope, getScopedEmployeeIds } from '../hr/hr.scope.js';
 
 function eachIsoDate(startDate: string, endDate: string): string[] {
@@ -135,13 +136,25 @@ export const attendanceRepository = {
 
   async createShift(input: CreateShiftInput, actorUserId: string): Promise<ShiftItem> {
     const db = getDb();
-    const normalizedCode = input.code.trim().toUpperCase();
-    const [dup] = await db
-      .select({ id: shifts.id })
-      .from(shifts)
-      .where(eq(shifts.code, normalizedCode))
-      .limit(1);
-    if (dup) throw new ConflictError(`Shift code '${normalizedCode}' already exists.`);
+    let normalizedCode: string;
+    if (input.code?.trim()) {
+      normalizedCode = input.code.trim().toUpperCase();
+      const [dup] = await db
+        .select({ id: shifts.id })
+        .from(shifts)
+        .where(eq(shifts.code, normalizedCode))
+        .limit(1);
+      if (dup) throw new ConflictError(`Shift code '${normalizedCode}' already exists.`);
+    } else {
+      normalizedCode = await generateUniqueCode(input.name, 'SHIFT', async (candidate) => {
+        const [dup] = await db
+          .select({ id: shifts.id })
+          .from(shifts)
+          .where(eq(shifts.code, candidate))
+          .limit(1);
+        return Boolean(dup);
+      });
+    }
 
     const [created] = await db
       .insert(shifts)
@@ -184,7 +197,7 @@ export const attendanceRepository = {
     const existing = await this.findShiftById(id);
     if (!existing) throw new NotFoundError('Shift not found');
 
-    if (input.code) {
+    if (input.code?.trim()) {
       const normalized = input.code.trim().toUpperCase();
       const [dup] = await db
         .select({ id: shifts.id })
@@ -197,7 +210,7 @@ export const attendanceRepository = {
     const [updated] = await db
       .update(shifts)
       .set({
-        ...(input.code !== undefined ? { code: input.code.trim().toUpperCase() } : {}),
+        ...(input.code?.trim() ? { code: input.code.trim().toUpperCase() } : {}),
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
         ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
         ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
@@ -840,13 +853,25 @@ export const attendanceRepository = {
 
   async createLeaveType(input: CreateLeaveTypeInput, actorUserId: string): Promise<LeaveTypeItem> {
     const db = getDb();
-    const normalizedCode = input.code.trim().toUpperCase();
-    const [dup] = await db
-      .select({ id: leaveTypes.id })
-      .from(leaveTypes)
-      .where(eq(leaveTypes.code, normalizedCode))
-      .limit(1);
-    if (dup) throw new ConflictError(`Leave type code '${normalizedCode}' already exists.`);
+    let normalizedCode: string;
+    if (input.code?.trim()) {
+      normalizedCode = input.code.trim().toUpperCase();
+      const [dup] = await db
+        .select({ id: leaveTypes.id })
+        .from(leaveTypes)
+        .where(eq(leaveTypes.code, normalizedCode))
+        .limit(1);
+      if (dup) throw new ConflictError(`Leave type code '${normalizedCode}' already exists.`);
+    } else {
+      normalizedCode = await generateUniqueCode(input.name, 'LEAVE', async (candidate) => {
+        const [dup] = await db
+          .select({ id: leaveTypes.id })
+          .from(leaveTypes)
+          .where(eq(leaveTypes.code, candidate))
+          .limit(1);
+        return Boolean(dup);
+      });
+    }
 
     const [created] = await db
       .insert(leaveTypes)

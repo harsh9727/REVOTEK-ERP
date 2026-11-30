@@ -137,6 +137,7 @@ export const employees = pgTable(
     bloodGroup: varchar('blood_group', { length: 10 }),
     address: text('address'),
     permanentAddress: text('permanent_address'),
+    country: varchar('country', { length: 80 }),
     city: varchar('city', { length: 80 }),
     state: varchar('state', { length: 80 }),
     postalCode: varchar('postal_code', { length: 20 }),

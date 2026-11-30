@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   APP_CONSTANTS,
   createEmployeeSchema,
+  EMPLOYEE_GENDERS,
   EMPLOYEE_STATUSES,
   EMPLOYMENT_TYPES,
   type CreateEmployeeInput,
   type DepartmentItem,
   type DesignationItem,
+  type EmployeeGender,
   type EmployeeItem,
   type EmployeeProfileBundle,
   type EmployeeStatus,
@@ -54,6 +56,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
+import {
+  getCityOptions,
+  getCountryOptions,
+  getStateOptions,
+} from '@/lib/locations/locations';
 import {
   fetchDocumentDownloadUrl,
   uploadFileViaSignedCloudinary,
@@ -162,8 +169,9 @@ export function EmployeesPage() {
       bloodGroup: '',
       address: '',
       permanentAddress: '',
-      city: '',
+      country: 'India',
       state: '',
+      city: '',
       postalCode: '',
       emergencyContactName: '',
       emergencyContactPhone: '',
@@ -172,9 +180,26 @@ export function EmployeesPage() {
     },
   });
 
+  const prevCountryRef = React.useRef<string>('');
+  const prevStateRef = React.useRef<string>('');
+  const selectedCountry = form.watch('country') ?? '';
+  const selectedState = form.watch('state') ?? '';
+  const selectedCity = form.watch('city') ?? '';
+
   React.useEffect(() => {
     if (!formOpen) return;
     if (editing) {
+      const normalizedGender = editing.gender?.toLowerCase();
+      const validGender: EmployeeGender | '' = EMPLOYEE_GENDERS.includes(
+        normalizedGender as EmployeeGender,
+      )
+        ? (normalizedGender as EmployeeGender)
+        : '';
+      const nextCountry = editing.country ?? '';
+      const nextState = editing.state ?? '';
+      prevCountryRef.current = nextCountry;
+      prevStateRef.current = nextState;
+
       form.reset({
         fullName: editing.fullName,
         firstName: editing.firstName ?? '',
@@ -196,12 +221,13 @@ export function EmployeesPage() {
         workLocation: editing.workLocation ?? '',
         assignedShiftId: editing.assignedShiftId,
         dateOfBirth: editing.dateOfBirth ?? '',
-        gender: editing.gender ?? '',
+        gender: validGender,
         bloodGroup: editing.bloodGroup ?? '',
         address: editing.address ?? '',
         permanentAddress: editing.permanentAddress ?? '',
+        country: nextCountry,
         city: editing.city ?? '',
-        state: editing.state ?? '',
+        state: nextState,
         postalCode: editing.postalCode ?? '',
         emergencyContactName: editing.emergencyContactName ?? '',
         emergencyContactPhone: editing.emergencyContactPhone ?? '',
@@ -210,6 +236,8 @@ export function EmployeesPage() {
         notes: editing.notes ?? '',
       });
     } else {
+      prevCountryRef.current = 'India';
+      prevStateRef.current = '';
       form.reset({
         fullName: '',
         firstName: '',
@@ -235,6 +263,7 @@ export function EmployeesPage() {
         bloodGroup: '',
         address: '',
         permanentAddress: '',
+        country: 'India',
         city: '',
         state: '',
         postalCode: '',
@@ -245,6 +274,24 @@ export function EmployeesPage() {
       });
     }
   }, [formOpen, editing, departments, designations, form, today]);
+
+  React.useEffect(() => {
+    if (!formOpen) return;
+    if (selectedCountry !== prevCountryRef.current) {
+      prevCountryRef.current = selectedCountry;
+      prevStateRef.current = '';
+      form.setValue('state', '');
+      form.setValue('city', '');
+    }
+  }, [formOpen, selectedCountry, form]);
+
+  React.useEffect(() => {
+    if (!formOpen) return;
+    if (selectedState !== prevStateRef.current) {
+      prevStateRef.current = selectedState;
+      form.setValue('city', '');
+    }
+  }, [formOpen, selectedState, form]);
 
   const saveMutation = useMutation({
     mutationFn: async (values: CreateEmployeeInput) => {
@@ -563,14 +610,47 @@ export function EmployeesPage() {
               <DatePickerField control={form.control} name="confirmationDate" label="Confirmation Date" />
               <DatePickerField control={form.control} name="dateOfBirth" label="Date of Birth" />
               <div className="grid grid-cols-2 gap-2">
-                <TextInputField control={form.control} name="gender" label="Gender" />
+                <SelectField
+                  control={form.control}
+                  name="gender"
+                  label="Gender"
+                  placeholder="Select Gender"
+                  options={[
+                    { value: '', label: 'Select Gender' },
+                    ...EMPLOYEE_GENDERS.map((g) => ({
+                      value: g,
+                      label: g.charAt(0).toUpperCase() + g.slice(1),
+                    })),
+                  ]}
+                />
                 <TextInputField control={form.control} name="bloodGroup" label="Blood Group" placeholder="O+" />
               </div>
               <TextInputField control={form.control} name="address" label="Current Address" />
               <TextInputField control={form.control} name="permanentAddress" label="Permanent Address" />
-              <div className="grid grid-cols-3 gap-2 sm:col-span-2">
-                <TextInputField control={form.control} name="city" label="City" />
-                <TextInputField control={form.control} name="state" label="State" />
+              <div className="grid grid-cols-2 gap-2 sm:col-span-2 sm:grid-cols-4">
+                <SelectField
+                  control={form.control}
+                  name="country"
+                  label="Country"
+                  placeholder="Select Country"
+                  options={getCountryOptions(selectedCountry)}
+                />
+                <SelectField
+                  control={form.control}
+                  name="state"
+                  label="State"
+                  placeholder="Select State"
+                  disabled={!selectedCountry}
+                  options={getStateOptions(selectedCountry, selectedState)}
+                />
+                <SelectField
+                  control={form.control}
+                  name="city"
+                  label="City"
+                  placeholder="Select City"
+                  disabled={!selectedState}
+                  options={getCityOptions(selectedCountry, selectedState, selectedCity)}
+                />
                 <TextInputField control={form.control} name="postalCode" label="PIN" />
               </div>
               <TextInputField control={form.control} name="emergencyContactName" label="Emergency Contact Name" />
@@ -641,7 +721,7 @@ export function EmployeesPage() {
                 <div><span className="text-muted-foreground">Personal Email:</span> {bundle.employee.personalEmail || '—'}</div>
                 <div><span className="text-muted-foreground">Mobile / Alt:</span> {bundle.employee.phone} {bundle.employee.alternatePhone ? `/ ${bundle.employee.alternatePhone}` : ''}</div>
                 <div><span className="text-muted-foreground">DOB / Blood Group:</span> {bundle.employee.dateOfBirth || '—'} • {bundle.employee.bloodGroup || '—'}</div>
-                <div className="sm:col-span-2"><span className="text-muted-foreground">Current Address:</span> {bundle.employee.address || '—'} ({bundle.employee.city || ''})</div>
+                <div className="sm:col-span-2"><span className="text-muted-foreground">Current Address:</span> {bundle.employee.address || '—'} {[bundle.employee.city, bundle.employee.state, bundle.employee.country].filter(Boolean).join(', ') ? `(${[bundle.employee.city, bundle.employee.state, bundle.employee.country].filter(Boolean).join(', ')})` : ''}</div>
                 <div className="sm:col-span-2"><span className="text-muted-foreground">Permanent Address:</span> {bundle.employee.permanentAddress || '—'}</div>
                 <div className="sm:col-span-2"><span className="text-muted-foreground">Emergency Contact:</span> {bundle.employee.emergencyContactName || '—'} ({bundle.employee.emergencyContactRelationship || 'Relation'}) — {bundle.employee.emergencyContactPhone || '—'}</div>
               </TabsContent>

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { APP_CONSTANTS, healthStatusSchema, paginationQuerySchema } from '../index.js';
+import {
+  APP_CONSTANTS,
+  createDepartmentSchema,
+  createDesignationSchema,
+  createEmployeeSchema,
+  createLeaveTypeSchema,
+  createShiftSchema,
+  createSkillSchema,
+  createTrainingProgramSchema,
+  healthStatusSchema,
+  paginationQuerySchema,
+} from '../index.js';
 
 describe('shared schemas', () => {
   it('applies default pagination values', () => {
@@ -28,5 +39,77 @@ describe('shared schemas', () => {
       },
     };
     expect(healthStatusSchema.parse(payload)).toEqual(payload);
+  });
+
+  it('allows omitting auto-generated code/level/description fields and validates employee gender/country', () => {
+    expect(createDepartmentSchema.parse({ name: 'Service Ops', isActive: true })).toMatchObject({
+      name: 'Service Ops',
+      isActive: true,
+    });
+
+    const desig = createDesignationSchema.parse({ name: 'Senior Technician', isActive: true });
+    expect(desig.level).toBe(1);
+
+    expect(
+      createLeaveTypeSchema.parse({
+        name: 'Casual Leave',
+        annualQuotaDays: 12,
+        isPaid: true,
+        isActive: true,
+      }),
+    ).toMatchObject({ name: 'Casual Leave' });
+
+    expect(
+      createShiftSchema.parse({
+        name: 'General Shift',
+        startTime: '09:00',
+        endTime: '18:00',
+        graceMinutes: 15,
+        isActive: true,
+      }),
+    ).toMatchObject({ name: 'General Shift' });
+
+    expect(createSkillSchema.parse({ name: 'Shaft Safety' })).toMatchObject({
+      name: 'Shaft Safety',
+    });
+
+    expect(
+      createTrainingProgramSchema.parse({
+        title: 'Safety Induction',
+        trainerName: 'Ramesh',
+        scheduledDate: '2026-12-01',
+        durationHours: 4,
+      }),
+    ).toMatchObject({ title: 'Safety Induction' });
+
+    const emp = createEmployeeSchema.parse({
+      fullName: 'Rohan Kulkarni',
+      email: 'rohan@revotek.in',
+      phone: '9876543210',
+      departmentId: '44444444-4444-4444-8444-444444444444',
+      designationId: '55555555-5555-4555-8555-555555555555',
+      employmentType: 'probation',
+      status: 'probation',
+      joiningDate: '2026-11-30',
+      gender: 'male',
+      country: 'India',
+      state: 'Gujarat',
+      city: 'Ahmedabad',
+    });
+    expect(emp.gender).toBe('male');
+    expect(emp.country).toBe('India');
+
+    const badGender = createEmployeeSchema.safeParse({
+      fullName: 'Rohan Kulkarni',
+      email: 'rohan@revotek.in',
+      phone: '9876543210',
+      departmentId: '44444444-4444-4444-8444-444444444444',
+      designationId: '55555555-5555-4555-8555-555555555555',
+      employmentType: 'probation',
+      status: 'probation',
+      joiningDate: '2026-11-30',
+      gender: 'invalid_gender',
+    });
+    expect(badGender.success).toBe(false);
   });
 });

@@ -256,6 +256,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
               dateOfBirth: null,
               gender: null,
               address: null,
+              country: null,
               city: 'Pune',
               state: 'MH',
               postalCode: null,
@@ -1061,5 +1062,89 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('JOB-2026-01')).toBeTruthy();
       expect(screen.getByText('Senior Lift Technician')).toBeTruthy();
     });
+  });
+
+  it('renders Onboard Employee modal with Gender and Country/State/City dropdowns and omits removed HR setup fields', async () => {
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+
+    vi.spyOn(apiClient, 'apiGet').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { requestId: 'req-hr-forms', pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 1 } },
+    });
+
+    const empView = renderWithProviders(<App />, { initialEntries: ['/hr/employees'] });
+    fireEvent.click(screen.getByRole('button', { name: /add employee/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Onboard Employee')).toBeTruthy();
+      expect(screen.getByLabelText('Gender')).toBeTruthy();
+      expect(screen.getByLabelText('Country')).toBeTruthy();
+      expect(screen.getByLabelText('State')).toBeTruthy();
+      expect(screen.getByLabelText('City')).toBeTruthy();
+    });
+    empView.unmount();
+
+    const deptView = renderWithProviders(<App />, { initialEntries: ['/hr/departments'] });
+    fireEvent.click(screen.getByRole('button', { name: /new department/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Create Department')).toBeTruthy();
+      expect(screen.queryByLabelText(/^Code/i)).toBeNull();
+      expect(screen.queryByLabelText(/Description/i)).toBeNull();
+    });
+    deptView.unmount();
+
+    const desigView = renderWithProviders(<App />, { initialEntries: ['/hr/designations'] });
+    fireEvent.click(screen.getByRole('button', { name: /new designation/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Create Designation')).toBeTruthy();
+      expect(screen.queryByLabelText(/^Code/i)).toBeNull();
+      expect(screen.queryByLabelText(/Hierarchy Level/i)).toBeNull();
+      expect(screen.queryByLabelText(/Description/i)).toBeNull();
+    });
+    desigView.unmount();
+
+    const leaveView = renderWithProviders(<App />, { initialEntries: ['/hr/leave'] });
+    fireEvent.click(screen.getByRole('button', { name: /new leave type/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Configure Leave Type')).toBeTruthy();
+      expect(screen.queryByLabelText(/^Code/i)).toBeNull();
+    });
+    leaveView.unmount();
+
+    const holView = renderWithProviders(<App />, { initialEntries: ['/hr/holidays'] });
+    fireEvent.click(screen.getByRole('button', { name: /add holiday/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Add Holiday' })).toBeTruthy();
+      expect(screen.queryByLabelText(/Description/i)).toBeNull();
+    });
+    holView.unmount();
+
+    const shiftView = renderWithProviders(<App />, { initialEntries: ['/hr/shifts'] });
+    fireEvent.click(screen.getByRole('button', { name: /new shift/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Create Shift')).toBeTruthy();
+      expect(screen.queryByLabelText(/Shift Code/i)).toBeNull();
+    });
+    shiftView.unmount();
+
+    const trainView = renderWithProviders(<App />, { initialEntries: ['/hr/training'] });
+    fireEvent.click(screen.getByRole('button', { name: /add skill/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Create Skill')).toBeTruthy();
+      expect(screen.queryByLabelText(/^Code/i)).toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    fireEvent.click(screen.getByRole('button', { name: /schedule training/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Schedule Training Program')).toBeTruthy();
+      expect(screen.queryByLabelText(/Program Code/i)).toBeNull();
+    });
+    trainView.unmount();
   });
 });

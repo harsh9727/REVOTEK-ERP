@@ -9,13 +9,12 @@ import {
   type UpdateDesignationInput,
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import {
   CheckboxField,
   SelectField,
-  TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
@@ -52,14 +51,11 @@ export function DesignationsPage() {
   });
 
   const form = useForm<CreateDesignationInput>({
-    resolver: zodResolver(createDesignationSchema),
+    resolver: zodResolver(createDesignationSchema) as Resolver<CreateDesignationInput>,
     defaultValues: {
-      code: '',
       name: '',
       departmentId: null,
       reportingManagerDesignationId: null,
-      level: 1,
-      description: '',
       isActive: true,
     },
   });
@@ -67,22 +63,16 @@ export function DesignationsPage() {
   React.useEffect(() => {
     if (editing) {
       form.reset({
-        code: editing.code,
         name: editing.name,
         departmentId: editing.departmentId,
         reportingManagerDesignationId: editing.reportingManagerDesignationId,
-        level: editing.level,
-        description: editing.description ?? '',
         isActive: editing.isActive,
       });
     } else {
       form.reset({
-        code: '',
         name: '',
         departmentId: null,
         reportingManagerDesignationId: null,
-        level: 1,
-        description: '',
         isActive: true,
       });
     }
@@ -226,10 +216,9 @@ export function DesignationsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Designation' : 'Create Designation'}</DialogTitle>
-            <DialogDescription>Configure role code, reporting designation, and level.</DialogDescription>
+            <DialogDescription>Configure designation title, department, and reporting designation.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((v) => saveMutation.mutate(v))} className="space-y-4">
-            <TextInputField control={form.control} name="code" label="Code" required placeholder="ELV-TECH" />
             <TextInputField control={form.control} name="name" label="Title" required placeholder="Senior Elevator Technician" />
             <SelectField
               control={form.control}
@@ -248,11 +237,9 @@ export function DesignationsPage() {
                 { value: '', label: 'None / Top Level' },
                 ...designations
                   .filter((d) => d.id !== editing?.id)
-                  .map((d) => ({ value: d.id, label: `${d.code} - ${d.name}` })),
+                  .map((d) => ({ value: d.id, label: d.name })),
               ]}
             />
-            <TextInputField control={form.control} name="level" label="Hierarchy Level (1 = highest)" type="number" required />
-            <TextareaField control={form.control} name="description" label="Description" />
             <CheckboxField control={form.control} name="isActive" label="Designation is active" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>

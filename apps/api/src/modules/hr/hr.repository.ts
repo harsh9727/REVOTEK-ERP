@@ -65,6 +65,7 @@ import {
   users,
 } from '../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { generateUniqueCode } from '../../shared/utils/code-gen.js';
 import { type HrAccessScope, getScopedEmployeeIds, maskDocumentNumber } from './hr.scope.js';
 
 function todayIso(): string {
@@ -168,10 +169,17 @@ export const hrRepository = {
 
   async createDepartment(input: CreateDepartmentInput, actorUserId: string): Promise<DepartmentItem> {
     const db = getDb();
-    const normalizedCode = input.code.trim().toUpperCase();
-    const existingCode = await this.findDepartmentByCode(normalizedCode);
-    if (existingCode) {
-      throw new ConflictError(`Department code '${normalizedCode}' already exists.`);
+    let normalizedCode: string;
+    if (input.code?.trim()) {
+      normalizedCode = input.code.trim().toUpperCase();
+      const existingCode = await this.findDepartmentByCode(normalizedCode);
+      if (existingCode) {
+        throw new ConflictError(`Department code '${normalizedCode}' already exists.`);
+      }
+    } else {
+      normalizedCode = await generateUniqueCode(input.name, 'DEPT', async (candidate) =>
+        Boolean(await this.findDepartmentByCode(candidate)),
+      );
     }
 
     const [existingName] = await db
@@ -232,7 +240,7 @@ export const hrRepository = {
       throw new NotFoundError('Department not found');
     }
 
-    if (input.code) {
+    if (input.code?.trim()) {
       const normalized = input.code.trim().toUpperCase();
       const [dup] = await db
         .select({ id: departments.id })
@@ -256,7 +264,7 @@ export const hrRepository = {
     await db
       .update(departments)
       .set({
-        ...(input.code !== undefined ? { code: input.code.trim().toUpperCase() } : {}),
+        ...(input.code?.trim() ? { code: input.code.trim().toUpperCase() } : {}),
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
         ...(input.headEmployeeId !== undefined
           ? { headEmployeeId: input.headEmployeeId || null }
@@ -377,10 +385,17 @@ export const hrRepository = {
 
   async createDesignation(input: CreateDesignationInput, actorUserId: string): Promise<DesignationItem> {
     const db = getDb();
-    const normalizedCode = input.code.trim().toUpperCase();
-    const existing = await this.findDesignationByCode(normalizedCode);
-    if (existing) {
-      throw new ConflictError(`Designation code '${normalizedCode}' already exists.`);
+    let normalizedCode: string;
+    if (input.code?.trim()) {
+      normalizedCode = input.code.trim().toUpperCase();
+      const existing = await this.findDesignationByCode(normalizedCode);
+      if (existing) {
+        throw new ConflictError(`Designation code '${normalizedCode}' already exists.`);
+      }
+    } else {
+      normalizedCode = await generateUniqueCode(input.name, 'DESIG', async (candidate) =>
+        Boolean(await this.findDesignationByCode(candidate)),
+      );
     }
 
     if (input.departmentId) {
@@ -404,7 +419,7 @@ export const hrRepository = {
         name: input.name.trim(),
         departmentId: input.departmentId || null,
         reportingManagerDesignationId: input.reportingManagerDesignationId || null,
-        level: input.level,
+        level: input.level ?? 1,
         description: input.description?.trim() || null,
         isActive: input.isActive,
         createdBy: actorUserId,
@@ -448,7 +463,7 @@ export const hrRepository = {
       throw new BadRequestError('Designation cannot report to itself.');
     }
 
-    if (input.code) {
+    if (input.code?.trim()) {
       const normalized = input.code.trim().toUpperCase();
       const [dup] = await db
         .select({ id: designations.id })
@@ -465,7 +480,7 @@ export const hrRepository = {
     await db
       .update(designations)
       .set({
-        ...(input.code !== undefined ? { code: input.code.trim().toUpperCase() } : {}),
+        ...(input.code?.trim() ? { code: input.code.trim().toUpperCase() } : {}),
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
         ...(input.departmentId !== undefined ? { departmentId: input.departmentId || null } : {}),
         ...(input.reportingManagerDesignationId !== undefined
@@ -643,6 +658,7 @@ export const hrRepository = {
         bloodGroup: r.emp.bloodGroup,
         address: r.emp.address,
         permanentAddress: r.emp.permanentAddress,
+        country: r.emp.country,
         city: r.emp.city,
         state: r.emp.state,
         postalCode: r.emp.postalCode,
@@ -713,6 +729,7 @@ export const hrRepository = {
       bloodGroup: r.emp.bloodGroup,
       address: r.emp.address,
       permanentAddress: r.emp.permanentAddress,
+      country: r.emp.country,
       city: r.emp.city,
       state: r.emp.state,
       postalCode: r.emp.postalCode,
@@ -828,6 +845,7 @@ export const hrRepository = {
           bloodGroup: input.bloodGroup?.trim() || null,
           address: input.address?.trim() || null,
           permanentAddress: input.permanentAddress?.trim() || null,
+          country: input.country?.trim() || null,
           city: input.city?.trim() || null,
           state: input.state?.trim() || null,
           postalCode: input.postalCode?.trim() || null,
@@ -941,7 +959,7 @@ export const hrRepository = {
             ? { assignedShiftId: input.assignedShiftId || null }
             : {}),
           ...(input.dateOfBirth !== undefined ? { dateOfBirth: input.dateOfBirth || null } : {}),
-          ...(input.gender !== undefined ? { gender: input.gender.trim() || null } : {}),
+          ...(input.gender !== undefined ? { gender: input.gender?.trim() || null } : {}),
           ...(input.bloodGroup !== undefined
             ? { bloodGroup: input.bloodGroup.trim() || null }
             : {}),
@@ -949,8 +967,9 @@ export const hrRepository = {
           ...(input.permanentAddress !== undefined
             ? { permanentAddress: input.permanentAddress.trim() || null }
             : {}),
-          ...(input.city !== undefined ? { city: input.city.trim() || null } : {}),
-          ...(input.state !== undefined ? { state: input.state.trim() || null } : {}),
+          ...(input.country !== undefined ? { country: input.country?.trim() || null } : {}),
+          ...(input.city !== undefined ? { city: input.city?.trim() || null } : {}),
+          ...(input.state !== undefined ? { state: input.state?.trim() || null } : {}),
           ...(input.postalCode !== undefined
             ? { postalCode: input.postalCode.trim() || null }
             : {}),
