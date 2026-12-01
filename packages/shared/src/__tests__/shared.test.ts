@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_CONSTANTS,
+  confirmMediaUploadSchema,
   createDepartmentSchema,
   createDesignationSchema,
   createEmployeeSchema,
@@ -9,6 +10,8 @@ import {
   createSkillSchema,
   createTrainingProgramSchema,
   healthStatusSchema,
+  MAX_IMAGE_UPLOAD_BYTES,
+  mediaSignatureRequestSchema,
   paginationQuerySchema,
 } from '../index.js';
 
@@ -111,5 +114,50 @@ describe('shared schemas', () => {
       gender: 'invalid_gender',
     });
     expect(badGender.success).toBe(false);
+  });
+
+  it('rejects images >= 500 KB across all media categories while allowing PDFs up to 10 MB', () => {
+    const validImageSig = mediaSignatureRequestSchema.safeParse({
+      category: 'employee_profile',
+      relatedEntityType: 'employee',
+      relatedEntityId: 'EMP-0001',
+      filename: 'avatar.jpg',
+      mimeType: 'image/jpeg',
+      bytes: MAX_IMAGE_UPLOAD_BYTES - 1,
+    });
+    expect(validImageSig.success).toBe(true);
+
+    const oversizedImageSig = mediaSignatureRequestSchema.safeParse({
+      category: 'employee_document',
+      relatedEntityType: 'employee',
+      relatedEntityId: 'EMP-0001',
+      filename: 'scan.png',
+      mimeType: 'image/png',
+      bytes: MAX_IMAGE_UPLOAD_BYTES,
+    });
+    expect(oversizedImageSig.success).toBe(false);
+
+    const oversizedConfirm = confirmMediaUploadSchema.safeParse({
+      publicId: 'revotek-erp/task_photo/123',
+      resourceType: 'image',
+      deliveryType: 'upload',
+      bytes: 600 * 1024,
+      originalFilename: 'photo.webp',
+      mimeType: 'image/webp',
+      category: 'task_photo',
+      relatedEntityType: 'task',
+      relatedEntityId: 'TASK-0001',
+    });
+    expect(oversizedConfirm.success).toBe(false);
+
+    const validPdfSig = mediaSignatureRequestSchema.safeParse({
+      category: 'employee_document',
+      relatedEntityType: 'employee',
+      relatedEntityId: 'EMP-0001',
+      filename: 'contract.pdf',
+      mimeType: 'application/pdf',
+      bytes: 2 * 1024 * 1024,
+    });
+    expect(validPdfSig.success).toBe(true);
   });
 });

@@ -10,15 +10,17 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import {
   CheckboxField,
   SelectField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,7 +40,9 @@ export function DesignationsPage() {
   const { hasPermission } = useAuth();
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<DesignationItem | null>(null);
+  const [viewing, setViewing] = React.useState<DesignationItem | null>(null);
   const [archiving, setArchiving] = React.useState<DesignationItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const designationsQuery = useQuery({
     queryKey: ['hr', 'designations'],
@@ -154,23 +158,6 @@ export function DesignationsPage() {
     },
   ];
 
-  const rowActions: DataTableRowAction<DesignationItem>[] = [
-    {
-      label: 'Edit',
-      disabled: () => !hasPermission('designations.update'),
-      onClick: (r) => {
-        setEditing(r);
-        setDialogOpen(true);
-      },
-    },
-    {
-      label: 'Archive',
-      destructive: true,
-      disabled: () => !hasPermission('designations.delete'),
-      onClick: (r) => setArchiving(r),
-    },
-  ];
-
   const designations = designationsQuery.data?.data ?? [];
 
   return (
@@ -202,7 +189,19 @@ export function DesignationsPage() {
         errorMessage={designationsQuery.error?.message}
         onRetry={() => void designationsQuery.refetch()}
         onRefresh={() => void designationsQuery.refetch()}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            setDialogOpen(true);
+          },
+          canEdit: hasPermission('designations.update'),
+          onDelete: (r) => setArchiving(r),
+          canDelete: hasPermission('designations.delete'),
+          onDownload: (r, format) =>
+            handleRecordDownload('designation', r.id, format, `${r.code}_Designation_Details`),
+          canDownload: hasPermission('designations.read'),
+        }}
         exportFilename="revotek-designations"
       />
 
@@ -249,16 +248,46 @@ export function DesignationsPage() {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+        <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.name ?? 'Designation Details'}
+        subtitle={viewing ? `Code: ${viewing.code}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={viewing.isActive ? 'success' : 'secondary'}>
+              {viewing.isActive ? 'ACTIVE' : 'INACTIVE'}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+              {
+                title: 'Designation Information',
+                fields: [
+                  { label: 'Code', value: viewing.code },
+                  { label: 'Title', value: viewing.name },
+                  { label: 'Department', value: viewing.departmentName },
+                  { label: 'Hierarchy Level', value: String(viewing.level) },
+                  { label: 'Employee Count', value: String(viewing.employeeCount) },
+                  { label: 'Description', value: viewing.description, span: 2 },
+                ],
+              },
+            ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
         open={Boolean(archiving)}
         onOpenChange={(o) => !o && setArchiving(null)}
-        title="Archive Designation?"
-        description={`Archive '${archiving?.name}'? Designations currently held by employees cannot be archived.`}
-        variant="destructive"
-        confirmLabel="Archive"
+        entityName="designation"
+        recordLabel={archiving?.name}
+        description={`Are you sure you want to delete/archive designation '${archiving?.name ?? ''}'? Designations currently held by employees cannot be archived.`}
         isLoading={archiveMutation.isPending}
         onConfirm={() => {
-          if (archiving) archiveMutation.mutate(archiving.id);
+          if (archiving && !archiveMutation.isPending) archiveMutation.mutate(archiving.id);
         }}
       />
     </div>

@@ -14,18 +14,18 @@ import {
 } from '@revotek/shared';
 import { Plus, UserPlus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
   type DataTableColumn,
   type DataTableQueryState,
-  type DataTableRowAction,
 } from '@/components/shared/DataTable';
 import {
   CheckboxField,
   SelectField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
@@ -242,30 +242,7 @@ export function UsersManagementPage() {
     },
   ];
 
-  const rowActions: DataTableRowAction<UserListItem>[] = [
-    ...(hasPermission('users.update')
-      ? [
-          {
-            label: 'Edit User & Roles',
-            onClick: (row: UserListItem) => setEditingUser(row),
-          },
-          {
-            label: 'Reset Password',
-            onClick: (row: UserListItem) => setResetUser(row),
-          },
-        ]
-      : []),
-    ...(hasPermission('users.delete')
-      ? [
-          {
-            label: 'Archive User',
-            destructive: true,
-            disabled: (row: UserListItem) => row.id === currentUser?.id,
-            onClick: (row: UserListItem) => setArchivingUser(row),
-          },
-        ]
-      : []),
-  ];
+  const [viewingUser, setViewingUser] = React.useState<UserListItem | null>(null);
 
   const toggleRoleInForm = (
     currentIds: string[] | undefined,
@@ -311,7 +288,24 @@ export function UsersManagementPage() {
         ]}
         exportFilename="revotek-users"
         canExport={hasPermission('users.export')}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (row) => setViewingUser(row),
+          onEdit: (row) => setEditingUser(row),
+          canEdit: hasPermission('users.update'),
+          onDelete: (row) => setArchivingUser(row),
+          canDelete: hasPermission('users.delete'),
+          deleteDisabled: (row) => row.id === currentUser?.id,
+          deleteTooltip: (row) =>
+            row.id === currentUser?.id ? 'You cannot archive your own account' : 'Archive User',
+          extraActions: hasPermission('users.update')
+            ? [
+                {
+                  label: 'Reset Password',
+                  onClick: (row) => setResetUser(row),
+                },
+              ]
+            : [],
+        }}
         totalItems={usersQuery.data?.meta.pagination?.totalItems ?? 0}
         queryState={queryState}
         onQueryChange={setQueryState}
@@ -543,13 +537,56 @@ export function UsersManagementPage() {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+      <RecordDetailDialog
+        open={Boolean(viewingUser)}
+        onOpenChange={(open) => !open && setViewingUser(null)}
+        title={viewingUser?.fullName ?? 'User Account'}
+        subtitle={viewingUser?.email}
+        badge={
+          viewingUser ? (
+            <Badge variant={STATUS_BADGE_MAP[viewingUser.status]}>
+              {viewingUser.status.toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewingUser
+            ? [
+                {
+                  title: 'Account Summary',
+                  fields: [
+                    { label: 'Full Name', value: viewingUser.fullName },
+                    { label: 'Email', value: viewingUser.email },
+                    { label: 'Phone', value: viewingUser.phone },
+                    { label: 'Status', value: viewingUser.status },
+                    {
+                      label: 'Assigned Roles',
+                      value: viewingUser.roles.map((r) => r.name).join(', ') || 'None',
+                      span: 2,
+                    },
+                    {
+                      label: 'Last Login',
+                      value: viewingUser.lastLoginAt
+                        ? new Date(viewingUser.lastLoginAt).toLocaleString()
+                        : 'Never',
+                    },
+                    {
+                      label: 'Password Reset Required',
+                      value: viewingUser.mustChangePassword ? 'Yes' : 'No',
+                    },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
         open={Boolean(archivingUser)}
         onOpenChange={(open) => !open && setArchivingUser(null)}
-        title="Archive User Account"
-        description={`Archive ${archivingUser?.fullName} (${archivingUser?.email})? They will immediately lose access and active sessions will be revoked.`}
-        confirmLabel="Archive User"
-        variant="destructive"
+        entityName="user account"
+        recordLabel={archivingUser ? `${archivingUser.fullName} (${archivingUser.email})` : undefined}
+        description={`Archiving ${archivingUser?.fullName ?? 'this user'} immediately revokes access and active sessions while preserving audit logs. Please review before proceeding.`}
         isLoading={archiveMutation.isPending}
         onConfirm={() => {
           if (archivingUser) {

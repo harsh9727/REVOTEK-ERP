@@ -19,6 +19,7 @@ import {
 } from '@revotek/shared';
 import { CheckCircle2, Play, Settings2 } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import {
   DataTable,
@@ -28,6 +29,7 @@ import {
 import { CheckboxField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
 import { PageHeader, PageLoadingState } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -87,6 +89,12 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
   } | null>(null);
   const [recalcRun, setRecalcRun] = React.useState<PayrollRunItem | null>(null);
   const [inspectRunId, setInspectRunId] = React.useState<string | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteRunState = useConfirmDeleteState<PayrollRunItem>({
+    buildUrl: (r) => `/payroll/runs/${r.id}`,
+    invalidateKeys: [['payroll']],
+    successTitle: 'Payroll run removed',
+  });
 
   const canReviewAttendance =
     hasPermission('payroll.approve') || hasPermission('attendance.update');
@@ -433,13 +441,11 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
               isLoading={previewQuery.isLoading}
               isError={previewQuery.isError}
               errorMessage={previewQuery.error?.message}
-              rowActions={[
-                {
-                  label: 'Adjust & Approve Attendance',
-                  disabled: (r) => r.alreadyProcessed || !canReviewAttendance,
-                  onClick: (r) => setEditingPreview(r),
-                },
-              ]}
+              crudActions={{
+                onEdit: (r) => setEditingPreview(r),
+                editDisabled: (r) => r.alreadyProcessed || !canReviewAttendance,
+                editTooltip: 'Adjust & Approve Attendance',
+              }}
               exportFilename={`revotek-attendance-preview-${selectedMonth}`}
             />
           </CardContent>
@@ -454,7 +460,28 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
         errorMessage={runsQuery.error?.message}
         onRetry={() => void runsQuery.refetch()}
         onRefresh={() => void runsQuery.refetch()}
-        rowActions={runActions}
+        crudActions={{
+          onView: (r) => setInspectRunId(r.id),
+          onEdit: (r) => {
+            recalcForm.reset({ reason: '' });
+            setRecalcRun(r);
+          },
+          editDisabled: (r) => r.status !== 'draft' || !hasPermission('payroll.create'),
+          editTooltip: (r) =>
+            r.status === 'draft' ? 'Recalculate Draft' : 'Approved or paid payroll runs cannot be modified',
+          onDelete: (r) => deleteRunState.setTarget(r),
+          canDelete: hasPermission('payroll.approve') || hasPermission('payroll.create'),
+          deleteDisabled: (r) => r.status !== 'draft',
+          deleteTooltip: (r) =>
+            r.status === 'draft'
+              ? 'Delete Payroll Run'
+              : 'Approved or paid payroll runs cannot be permanently deleted',
+          onDownload: (r, format) =>
+            handleRecordDownload('payroll_run', r.id, format, `${r.runNumber}_${r.payrollMonth}_Payroll`),
+          extraActions: runActions.filter(
+            (a) => a.label !== 'Inspect Line Items' && a.label !== 'Recalculate Draft',
+          ),
+        }}
         exportFilename="revotek-payroll-runs"
       />
 
@@ -620,6 +647,15 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
             statusMutation.mutate({ id: confirmStatus.run.id, status: confirmStatus.nextStatus });
           }
         }}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteRunState.target)}
+        onOpenChange={(o) => !o && deleteRunState.setTarget(null)}
+        entityName="payroll run"
+        recordLabel={deleteRunState.target?.runNumber}
+        isLoading={deleteRunState.isDeleting}
+        onConfirm={deleteRunState.confirm}
       />
     </div>
   );

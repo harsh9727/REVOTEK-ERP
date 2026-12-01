@@ -10,10 +10,13 @@ import {
 } from '@revotek/shared';
 import { Building2, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn, type DataTableQueryState } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function CustomersPage() {
@@ -43,6 +46,14 @@ export function CustomersPage() {
     sortOrder: 'desc',
   });
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<CustomerItem | null>(null);
+  const [viewing, setViewing] = React.useState<CustomerItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<CustomerItem>({
+    buildUrl: (r) => `/customers/${r.id}`,
+    invalidateKeys: [['customers']],
+    successTitle: 'Customer deleted',
+  });
 
   const customersQuery = useQuery({
     queryKey: ['customers', 'list', queryState],
@@ -70,15 +81,40 @@ export function CustomersPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateCustomerInput) => apiPost('/customers', payload),
+    mutationFn: (payload: CreateCustomerInput) =>
+      editing ? apiPatch(`/customers/${editing.id}`, payload) : apiPost('/customers', payload),
     onSuccess: () => {
-      toast.success('Customer created');
+      toast.success(editing ? 'Customer updated' : 'Customer created');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['customers'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
+
+  const handleEditCustomer = async (r: CustomerItem) => {
+    setEditing(r);
+    let billingAddress = '';
+    try {
+      const detail = await apiGet<{ billingAddress?: string | null }>(`/customers/${r.id}`);
+      billingAddress = detail.data.billingAddress ?? '';
+    } catch {
+      billingAddress = '';
+    }
+    form.reset({
+      companyName: r.companyName,
+      customerType: r.customerType,
+      gstin: r.gstin ?? '',
+      primaryPhone: r.primaryPhone,
+      email: r.email ?? '',
+      billingAddress,
+      city: r.city ?? '',
+      state: r.state ?? '',
+      isActive: r.isActive,
+    });
+    setOpen(true);
+  };
 
   const columns: DataTableColumn<CustomerItem>[] = [
     {
@@ -152,11 +188,28 @@ export function CustomersPage() {
         totalItems={customersQuery.data?.meta.pagination?.totalItems ?? 0}
         queryState={queryState}
         onQueryChange={setQueryState}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => void handleEditCustomer(r),
+          canEdit: hasPermission('customers.create'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('customers.create'),
+          onDownload: (r, format) =>
+            handleRecordDownload('customer', r.id, format, `${r.customerCode}_Customer_Profile`),
+          canDownload: hasPermission('customers.read'),
+        }}
         emptyTitle="No customers found"
         emptyDescription="Add a customer manually or convert a won CRM lead."
         emptyAction={
           hasPermission('customers.create') ? (
-            <Button type="button" size="sm" onClick={() => setOpen(true)}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setEditing(null);
+                setOpen(true);
+              }}
+            >
               <Building2 className="h-4 w-4" aria-hidden="true" />
               Add Customer
             </Button>
@@ -164,10 +217,16 @@ export function CustomersPage() {
         }
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>Add Customer</DialogTitle>
+            <DialogTitle>{editing ? `Edit ${editing.customerCode}` : 'Add Customer'}</DialogTitle>
             <DialogDescription>Customer code (CUST-XXXX) is generated automatically.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -194,6 +253,41 @@ export function CustomersPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.companyName ?? 'Customer Profile'}
+        subtitle={viewing ? `Code: ${viewing.customerCode} • ${viewing.customerType.toUpperCase()}` : undefined}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Customer Details',
+                  fields: [
+                    { label: 'Customer Code', value: viewing.customerCode },
+                    { label: 'Type', value: viewing.customerType },
+                    { label: 'Primary Phone', value: viewing.primaryPhone },
+                    { label: 'Email', value: viewing.email },
+                    { label: 'GSTIN', value: viewing.gstin },
+                    { label: 'City / State', value: [viewing.city, viewing.state].filter(Boolean).join(', ') },
+                    { label: 'Sites', value: String(viewing.sitesCount) },
+                    { label: 'Elevators', value: String(viewing.elevatorsCount) },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="customer"
+        recordLabel={deleteState.target?.companyName}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

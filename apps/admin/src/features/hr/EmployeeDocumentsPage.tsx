@@ -12,7 +12,8 @@ import {
 } from '@revotek/shared';
 import { Plus, ShieldCheck } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import {
   DatePickerField,
   FileUploadField,
@@ -20,8 +21,10 @@ import {
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -50,10 +53,19 @@ export function EmployeeDocumentsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [editingDoc, setEditingDoc] = React.useState<EmployeeDocumentItem | null>(null);
+  const [viewingDoc, setViewingDoc] = React.useState<EmployeeDocumentItem | null>(null);
   const [rejectingDoc, setRejectingDoc] = React.useState<EmployeeDocumentItem | null>(null);
   const [rejectionReason, setRejectionReason] = React.useState('');
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [isUploading, setIsUploading] = React.useState(false);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<EmployeeDocumentItem>({
+    buildUrl: (r) => `/hr/documents/${r.id}`,
+    invalidateKeys: [['hr', 'documents']],
+    successTitle: 'Document deleted',
+    buildSuccessMessage: (r) => `${r.title} was removed safely (audit log preserved).`,
+  });
 
   const docsQuery = useQuery({
     queryKey: ['hr', 'documents'],
@@ -92,6 +104,19 @@ export function EmployeeDocumentsPage() {
     onError: (err) => toast.error('Failed to save document', err.message),
   });
 
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<CreateEmployeeDocumentInput> }) =>
+      apiPatch<EmployeeDocumentItem>(`/hr/documents/${id}`, payload),
+    onSuccess: () => {
+      toast.success('Document updated');
+      setDialogOpen(false);
+      setEditingDoc(null);
+      form.reset();
+      void queryClient.invalidateQueries({ queryKey: ['hr', 'documents'] });
+    },
+    onError: (err) => toast.error('Update failed', err.message),
+  });
+
   const verifyMutation = useMutation({
     mutationFn: ({
       id,
@@ -116,6 +141,20 @@ export function EmployeeDocumentsPage() {
   });
 
   const handleSubmit = async (values: CreateEmployeeDocumentInput) => {
+    if (editingDoc) {
+      updateMutation.mutate({
+        id: editingDoc.id,
+        payload: {
+          title: values.title,
+          documentType: values.documentType,
+          documentNumber: values.documentNumber || undefined,
+          issuedDate: values.issuedDate || undefined,
+          expiryDate: values.expiryDate || undefined,
+          notes: values.notes || undefined,
+        },
+      });
+      return;
+    }
     try {
       setIsUploading(true);
       let mediaAssetId: string | null = null;
@@ -199,28 +238,6 @@ export function EmployeeDocumentsPage() {
     },
   ];
 
-  const rowActions: DataTableRowAction<EmployeeDocumentItem>[] = [
-    {
-      label: 'Download Securely (Signed URL)',
-      disabled: (r) => !r.mediaAssetId,
-      onClick: (r) => void handleDownloadSigned(r),
-    },
-    {
-      label: 'Mark Verified',
-      disabled: (r) => r.verificationStatus === 'verified' || !hasPermission('employee_documents.verify'),
-      onClick: (r) => verifyMutation.mutate({ id: r.id, status: 'verified' }),
-    },
-    {
-      label: 'Reject Document',
-      destructive: true,
-      disabled: (r) => r.verificationStatus === 'rejected' || !hasPermission('employee_documents.verify'),
-      onClick: (r) => {
-        setRejectionReason('');
-        setRejectingDoc(r);
-      },
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -228,125 +245,251 @@ export function EmployeeDocumentsPage() {
         description="Authenticated Cloudinary vault with time-limited signed URLs, expiry tracking, and audit logging."
         actions={
           hasPermission('employee_documents.create') ? (
-            <Button type="button" onClick={() => setDialogOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Upload Document
-            </Button>
-          ) : null
+              <Button
+                type="button"
+                onClick={() => {
+                  setEditingDoc(null);
+                  form.reset({
+                    employeeId: '',
+                    documentType: 'aadhaar',
+                    title: '',
+                    documentNumber: '',
+                    issuedDate: '',
+                    expiryDate: '',
+                    verificationStatus: 'pending',
+                    notes: '',
+                  });
+                  setDialogOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Upload Document
+              </Button>
+              ) : null
         }
       />
 
-      <DataTable
-        data={docsQuery.data?.data ?? []}
-        columns={columns}
-        isLoading={docsQuery.isLoading}
-        isError={docsQuery.isError}
-        errorMessage={docsQuery.error?.message}
-        onRetry={() => void docsQuery.refetch()}
-        onRefresh={() => void docsQuery.refetch()}
-        statusOptions={DOCUMENT_VERIFICATION_STATUSES.map((s) => ({
-          value: s,
-          label: s.toUpperCase(),
-        }))}
-        rowActions={rowActions}
-        exportFilename="revotek-employee-documents"
-        emptyTitle="No employee documents uploaded"
-      />
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" /> Upload Confidential Document
-            </DialogTitle>
-            <DialogDescription>
-              Files are uploaded directly to authenticated Cloudinary storage and accessed via expiring signed links.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
-            <SelectField
-              control={form.control}
-              name="employeeId"
-              label="Employee"
-              required
-              options={(employeesQuery.data?.data ?? []).map((e) => ({
-                value: e.id,
-                label: `${e.employeeCode} - ${e.fullName}`,
-              }))}
-            />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField
-                control={form.control}
-                name="documentType"
-                label="Document Type"
-                required
-                options={DOCUMENT_TYPES.map((t) => ({
-                  value: t,
-                  label: t.replace(/_/g, ' ').toUpperCase(),
+              <DataTable
+                data={docsQuery.data?.data ?? []}
+                columns={columns}
+                isLoading={docsQuery.isLoading}
+                isError={docsQuery.isError}
+                errorMessage={docsQuery.error?.message}
+                onRetry={() => void docsQuery.refetch()}
+                onRefresh={() => void docsQuery.refetch()}
+                statusOptions={DOCUMENT_VERIFICATION_STATUSES.map((s) => ({
+                  value: s,
+                  label: s.toUpperCase(),
                 }))}
+                crudActions={{
+                  onView: (r) => setViewingDoc(r),
+                  onEdit: (r) => {
+                    setEditingDoc(r);
+                    form.reset({
+                      employeeId: r.employeeId,
+                      documentType: r.documentType,
+                      title: r.title,
+                      documentNumber: r.documentNumber ?? '',
+                      issuedDate: r.issuedDate ?? '',
+                      expiryDate: r.expiryDate ?? '',
+                      verificationStatus: r.verificationStatus,
+                      notes: r.notes ?? '',
+                    });
+                    setDialogOpen(true);
+                  },
+                  canEdit: hasPermission('employee_documents.create'),
+                  onDelete: (r) => deleteState.setTarget(r),
+                  canDelete:
+                    hasPermission('employee_documents.verify') || hasPermission('employees.delete'),
+                  onDownload: (r, format) =>
+                    handleRecordDownload('employee_document', r.id, format, `${r.employeeCode}_${r.documentType}`),
+                  canDownload: hasPermission('employee_documents.read'),
+                  extraActions: [
+                    {
+                      label: 'Open Attachment (Signed URL)',
+                      disabled: (r) => !r.mediaAssetId,
+                      onClick: (r) => void handleDownloadSigned(r),
+                    },
+                    {
+                      label: 'Mark Verified',
+                      disabled: (r) =>
+                        r.verificationStatus === 'verified' || !hasPermission('employee_documents.verify'),
+                      onClick: (r) => verifyMutation.mutate({ id: r.id, status: 'verified' }),
+                    },
+                    {
+                      label: 'Reject Document',
+                      destructive: true,
+                      disabled: (r) =>
+                        r.verificationStatus === 'rejected' || !hasPermission('employee_documents.verify'),
+                      onClick: (r) => {
+                        setRejectionReason('');
+                        setRejectingDoc(r);
+                      },
+                    },
+                  ],
+                }}
+                exportFilename="revotek-employee-documents"
+                emptyTitle="No employee documents uploaded"
               />
-              <TextInputField control={form.control} name="documentNumber" label="Document Number" placeholder="Stored masked in UI" />
-            </div>
-            <TextInputField control={form.control} name="title" label="Document Title" required placeholder="e.g. Aadhaar Card Front & Back" />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <DatePickerField control={form.control} name="issuedDate" label="Issued Date" />
-              <DatePickerField control={form.control} name="expiryDate" label="Expiry Date" />
-            </div>
-            <TextareaField control={form.control} name="notes" label="Notes" />
-            <FileUploadField
-              id="employee-document-upload"
-              label="Attachment (PDF, JPEG, PNG, DOCX - max 10 MB)"
-              accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
-              selectedFilename={selectedFile?.name}
-              onFileSelect={setSelectedFile}
-            />
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={isUploading || createMutation.isPending}>
-                {isUploading ? 'Uploading...' : 'Save Document'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
-      <Dialog open={Boolean(rejectingDoc)} onOpenChange={(o) => !o && setRejectingDoc(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Reject Document Verification</DialogTitle>
-            <DialogDescription>
-              Provide a clear reason for rejecting {rejectingDoc?.title}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <textarea
-              className="w-full rounded-md border border-border bg-background p-2 text-sm"
-              rows={3}
-              value={rejectionReason}
-              onChange={(e) => setRejectionReason(e.target.value)}
-              placeholder="e.g. Blurry scan or expired certificate"
-            />
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setRejectingDoc(null)}>Cancel</Button>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={!rejectionReason.trim() || verifyMutation.isPending}
-                onClick={() =>
-                  rejectingDoc &&
-                  verifyMutation.mutate({
-                    id: rejectingDoc.id,
-                    status: 'rejected',
-                    reason: rejectionReason.trim(),
-                  })
-                }
-              >
-                Confirm Rejection
-              </Button>
-            </DialogFooter>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
+                <Dialog
+                  open={dialogOpen}
+                  onOpenChange={(open) => {
+                    setDialogOpen(open);
+                    if (!open) setEditingDoc(null);
+                  }}
+                >
+                  <DialogContent className="sm:max-w-lg">
+                    <DialogHeader>
+                      <DialogTitle className="flex items-center gap-2">
+                        <ShieldCheck className="h-4 w-4 text-primary" />
+                        {editingDoc ? 'Edit Employee Document' : 'Upload Confidential Document'}
+                      </DialogTitle>
+                      <DialogDescription>
+                        Files are uploaded directly to authenticated Cloudinary storage and accessed via expiring signed links.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
+                      <SelectField
+                        control={form.control}
+                        name="employeeId"
+                        label="Employee"
+                        required
+                        options={(employeesQuery.data?.data ?? []).map((e) => ({
+                          value: e.id,
+                          label: `${e.employeeCode} - ${e.fullName}`,
+                        }))}
+                      />
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <SelectField
+                          control={form.control}
+                          name="documentType"
+                          label="Document Type"
+                          required
+                          options={DOCUMENT_TYPES.map((t) => ({
+                            value: t,
+                            label: t.replace(/_/g, ' ').toUpperCase(),
+                          }))}
+                        />
+                        <TextInputField control={form.control} name="documentNumber" label="Document Number" placeholder="Stored masked in UI" />
+                      </div>
+                      <TextInputField control={form.control} name="title" label="Document Title" required placeholder="e.g. Aadhaar Card Front & Back" />
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <DatePickerField control={form.control} name="issuedDate" label="Issued Date" />
+                        <DatePickerField control={form.control} name="expiryDate" label="Expiry Date" />
+                      </div>
+                      <TextareaField control={form.control} name="notes" label="Notes" />
+                      <FileUploadField
+                        id="employee-document-upload"
+                        label="Attachment (PDF/DOCX max 10 MB; Images < 500 KB)"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                        selectedFilename={selectedFile?.name}
+                        onFileSelect={setSelectedFile}
+                      />
+                      <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+                          <Button
+                            type="submit"
+                            disabled={isUploading || createMutation.isPending || updateMutation.isPending}
+                          >
+                            {isUploading ? 'Uploading...' : 'Save Document'}
+                          </Button>
+                      </DialogFooter>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+
+                <RecordDetailDialog
+                  open={Boolean(viewingDoc)}
+                  onOpenChange={(o) => !o && setViewingDoc(null)}
+                  title={viewingDoc?.title ?? 'Document Details'}
+                  subtitle={
+                    viewingDoc ? `${viewingDoc.employeeCode} — ${viewingDoc.employeeName}` : undefined
+                  }
+                  badge={
+                    viewingDoc ? (
+                      <Badge variant={VERIFICATION_BADGE[viewingDoc.verificationStatus]}>
+                        {viewingDoc.verificationStatus.toUpperCase()}
+                      </Badge>
+                    ) : null
+                  }
+                  sections={
+                    viewingDoc
+                      ? [
+                        {
+                          title: 'Document Information',
+                          fields: [
+                            { label: 'Document Type', value: viewingDoc.documentType.replace(/_/g, ' ') },
+                            { label: 'Masked Number', value: viewingDoc.documentNumber },
+                            { label: 'Issued Date', value: viewingDoc.issuedDate },
+                            { label: 'Expiry Date', value: viewingDoc.expiryDate },
+                            { label: 'Notes', value: viewingDoc.notes, span: 2 },
+                          ],
+                        },
+                      ]
+                      : []
+                  }
+                >
+                  {viewingDoc?.mediaAssetId ? (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleDownloadSigned(viewingDoc)}
+                      >
+                        Open Attachment (Expiring Signed URL)
+                      </Button>
+                    </div>
+                  ) : null}
+                </RecordDetailDialog>
+
+                <ConfirmDeleteDialog
+                  open={Boolean(deleteState.target)}
+                  onOpenChange={(o) => !o && deleteState.setTarget(null)}
+                  entityName="employee document"
+                  recordLabel={deleteState.target?.title}
+                  isLoading={deleteState.isDeleting}
+                  onConfirm={deleteState.confirm}
+                />
+
+                <Dialog open={Boolean(rejectingDoc)} onOpenChange={(o) => !o && setRejectingDoc(null)}>
+                  <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                      <DialogTitle>Reject Document Verification</DialogTitle>
+                      <DialogDescription>
+                        Provide a clear reason for rejecting {rejectingDoc?.title}.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                      <textarea
+                        className="w-full rounded-md border border-border bg-background p-2 text-sm"
+                        rows={3}
+                        value={rejectionReason}
+                        onChange={(e) => setRejectionReason(e.target.value)}
+                        placeholder="e.g. Blurry scan or expired certificate"
+                      />
+                      <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => setRejectingDoc(null)}>Cancel</Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          disabled={!rejectionReason.trim() || verifyMutation.isPending}
+                          onClick={() =>
+                            rejectingDoc &&
+                            verifyMutation.mutate({
+                              id: rejectingDoc.id,
+                              status: 'rejected',
+                              reason: rejectionReason.trim(),
+                            })
+                          }
+                        >
+                          Confirm Rejection
+                        </Button>
+                      </DialogFooter>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              </div>
+              );
 }

@@ -13,10 +13,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,7 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 const STATUS_BADGE: Record<ElevatorStatus, 'success' | 'warning' | 'destructive' | 'secondary'> = {
@@ -43,6 +46,14 @@ export function ElevatorsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<ElevatorItem | null>(null);
+  const [viewing, setViewing] = React.useState<ElevatorItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<ElevatorItem>({
+    buildUrl: (r) => `/customers/elevators/${r.id}`,
+    invalidateKeys: [['customers', 'elevators']],
+    successTitle: 'Elevator deleted',
+  });
 
   const elevatorsQuery = useQuery({
     queryKey: ['customers', 'elevators'],
@@ -72,10 +83,14 @@ export function ElevatorsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateElevatorInput) => apiPost('/customers/elevators', payload),
+    mutationFn: (payload: CreateElevatorInput) =>
+      editing
+        ? apiPatch(`/customers/elevators/${editing.id}`, payload)
+        : apiPost('/customers/elevators', payload),
     onSuccess: () => {
-      toast.success('Elevator registered');
+      toast.success(editing ? 'Elevator updated' : 'Elevator registered');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['customers', 'elevators'] });
     },
@@ -132,15 +147,49 @@ export function ElevatorsPage() {
         isError={elevatorsQuery.isError}
         errorMessage={elevatorsQuery.error?.message}
         onRetry={() => void elevatorsQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              siteId: r.siteId,
+              elevatorName: r.elevatorName,
+              serialNumber: r.serialNumber ?? '',
+              makeModel: r.makeModel,
+              elevatorType: r.elevatorType,
+              driveType: r.driveType,
+              capacityKg: r.capacityKg,
+              stopsCount: r.stopsCount,
+              installationDate: r.installationDate ?? '',
+              warrantyExpiryDate: r.warrantyExpiryDate ?? '',
+              status: r.status,
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('elevators.create'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('elevators.create'),
+          onDownload: (r, format) =>
+            handleRecordDownload('elevator', r.id, format, `${r.elevatorCode}_Elevator_Report`),
+          canDownload: hasPermission('elevators.read'),
+        }}
         exportFilename="revotek-elevators"
         emptyTitle="No elevators registered"
         emptyDescription="Register elevator assets under customer sites to track AMC and service history."
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Register Elevator Asset</DialogTitle>
+            <DialogTitle>
+              {editing ? `Edit ${editing.elevatorCode}` : 'Register Elevator Asset'}
+            </DialogTitle>
             <DialogDescription>Elevator code (ELV-XXXX) is generated automatically.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -191,6 +240,46 @@ export function ElevatorsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.elevatorCode} — ${viewing.elevatorName}` : 'Elevator Asset'}
+        subtitle={viewing ? `${viewing.siteName} • ${viewing.customerName}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={STATUS_BADGE[viewing.status]}>
+              {viewing.status.replace(/_/g, ' ').toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Specifications',
+                  fields: [
+                    { label: 'Make & Model', value: viewing.makeModel },
+                    { label: 'Serial Number', value: viewing.serialNumber },
+                    { label: 'Type / Drive', value: `${viewing.elevatorType} / ${viewing.driveType}` },
+                    { label: 'Capacity / Stops', value: `${viewing.capacityKg} kg / ${viewing.stopsCount} stops` },
+                    { label: 'Installation Date', value: viewing.installationDate },
+                    { label: 'Warranty Expiry', value: viewing.warrantyExpiryDate },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="elevator"
+        recordLabel={deleteState.target?.elevatorName}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

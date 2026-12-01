@@ -16,9 +16,23 @@ import { createAmcRouter } from './modules/amc/amc.routes.js';
 import { createAttendanceRouter } from './modules/attendance/attendance.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createCrmRouter } from './modules/crm/crm.routes.js';
+import {
+  createAdminCrudRouter,
+  createAmcCrudRouter,
+  createAttendanceCrudRouter,
+  createCrmCrudRouter,
+  createCustomersCrudRouter,
+  createDocumentsCrudRouter,
+  createFinanceCrudRouter,
+  createHrCrudRouter,
+  createInventoryCrudRouter,
+  createPayrollCrudRouter,
+  createPurchasesCrudRouter,
+} from './modules/crud-ops/crud-ops.routes.js';
 import { createCustomersRouter } from './modules/customers/customers.routes.js';
 import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { createDocumentsRouter } from './modules/documents/documents.routes.js';
+import { createRecordExportRouter } from './modules/exports/record-export.routes.js';
 import { createFinanceRouter } from './modules/finance/finance.routes.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import { createHrRouter } from './modules/hr/hr.routes.js';
@@ -54,20 +68,32 @@ export function createApp(): Express {
   const apiRouter = express.Router();
   apiRouter.use('/health', createHealthRouter());
   apiRouter.use('/admin', createAdminRouter());
+  apiRouter.use('/admin', createAdminCrudRouter());
   apiRouter.use('/amc', createAmcRouter());
+  apiRouter.use('/amc', createAmcCrudRouter());
   apiRouter.use('/auth', createAuthRouter());
   apiRouter.use('/attendance', createAttendanceRouter());
+  apiRouter.use('/attendance', createAttendanceCrudRouter());
   apiRouter.use('/crm', createCrmRouter());
+  apiRouter.use('/crm', createCrmCrudRouter());
   apiRouter.use('/customers', createCustomersRouter());
+  apiRouter.use('/customers', createCustomersCrudRouter());
   apiRouter.use('/dashboard', createDashboardRouter());
   apiRouter.use('/documents', createDocumentsRouter());
+  apiRouter.use('/documents', createDocumentsCrudRouter());
+  apiRouter.use('/exports', createRecordExportRouter());
   apiRouter.use('/finance', createFinanceRouter());
+  apiRouter.use('/finance', createFinanceCrudRouter());
   apiRouter.use('/hr', createHrRouter());
+  apiRouter.use('/hr', createHrCrudRouter());
   apiRouter.use('/inventory', createInventoryRouter());
+  apiRouter.use('/inventory', createInventoryCrudRouter());
   apiRouter.use('/media', createMediaRouter());
   apiRouter.use('/notifications', createNotificationsRouter());
   apiRouter.use('/payroll', createPayrollRouter());
+  apiRouter.use('/payroll', createPayrollCrudRouter());
   apiRouter.use('/purchases', createPurchasesRouter());
+  apiRouter.use('/purchases', createPurchasesCrudRouter());
   apiRouter.use('/reports', createReportsRouter());
   apiRouter.use('/tasks', createTasksRouter());
   apiRouter.use('/users', createUsersRouter());

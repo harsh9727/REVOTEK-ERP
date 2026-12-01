@@ -8,10 +8,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function SuppliersPage() {
@@ -30,6 +33,14 @@ export function SuppliersPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<SupplierItem | null>(null);
+  const [viewing, setViewing] = React.useState<SupplierItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<SupplierItem>({
+    buildUrl: (r) => `/purchases/suppliers/${r.id}`,
+    invalidateKeys: [['purchases', 'suppliers']],
+    successTitle: 'Supplier deleted',
+  });
 
   const suppliersQuery = useQuery({
     queryKey: ['purchases', 'suppliers'],
@@ -50,14 +61,18 @@ export function SuppliersPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateSupplierInput) => apiPost('/purchases/suppliers', payload),
+    mutationFn: (payload: CreateSupplierInput) =>
+      editing
+        ? apiPatch(`/purchases/suppliers/${editing.id}`, payload)
+        : apiPost('/purchases/suppliers', payload),
     onSuccess: () => {
-      toast.success('Supplier created');
+      toast.success(editing ? 'Supplier updated' : 'Supplier created');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['purchases', 'suppliers'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const columns: DataTableColumn<SupplierItem>[] = [
@@ -92,15 +107,45 @@ export function SuppliersPage() {
         errorMessage={suppliersQuery.error?.message}
         onRetry={() => void suppliersQuery.refetch()}
         onRefresh={() => void suppliersQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              name: r.name,
+              contactPerson: r.contactPerson ?? '',
+              email: r.email ?? '',
+              phone: r.phone,
+              gstin: r.gstin ?? '',
+              address: r.address ?? '',
+              isActive: r.isActive,
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('purchases.approve'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('purchases.approve'),
+          onDownload: (r, format) =>
+            handleRecordDownload('supplier', r.id, format, `${r.supplierCode}_Supplier_Profile`),
+          canDownload: hasPermission('suppliers.read') || hasPermission('purchases.read'),
+        }}
         exportFilename="revotek-suppliers"
         emptyTitle="No suppliers registered"
         emptyDescription="Add OEM or spare-part suppliers before issuing purchase orders."
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Register Supplier</DialogTitle>
+            <DialogTitle>
+              {editing ? `Edit ${editing.supplierCode}` : 'Register Supplier'}
+            </DialogTitle>
             <DialogDescription>Add vendor contact and GST billing details.</DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={form.handleSubmit((data) => createMutation.mutate(data))}>
@@ -124,6 +169,39 @@ export function SuppliersPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.supplierCode} — ${viewing.name}` : 'Supplier Details'}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Supplier Information',
+                  fields: [
+                    { label: 'Code', value: viewing.supplierCode },
+                    { label: 'Contact Person', value: viewing.contactPerson },
+                    { label: 'Phone', value: viewing.phone },
+                    { label: 'Email', value: viewing.email },
+                    { label: 'GSTIN', value: viewing.gstin },
+                    { label: 'Status', value: viewing.isActive ? 'Active' : 'Inactive' },
+                    { label: 'Address', value: viewing.address, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="supplier"
+        recordLabel={deleteState.target?.name}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

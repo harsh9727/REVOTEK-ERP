@@ -18,6 +18,7 @@ import {
 } from '@revotek/shared';
 import { Plus, Wrench } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
   type DataTableColumn,
@@ -30,8 +31,10 @@ import {
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -113,6 +116,13 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [renewTarget, setRenewTarget] = React.useState<AmcContractItem | null>(null);
+  const [viewing, setViewing] = React.useState<AmcContractItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<AmcContractItem>({
+    buildUrl: (r) => `/amc/contracts/${r.id}`,
+    invalidateKeys: [['amc', 'contracts']],
+    successTitle: 'Draft AMC contract deleted',
+  });
 
   const contractsQuery = useQuery({
     queryKey: ['amc', 'contracts', mode, queryState],
@@ -287,7 +297,32 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
         searchPlaceholder="Search AMC #..."
         exportFilename={`revotek-amc-${mode}`}
         canExport={hasPermission('amc.export') || hasPermission('amc.read')}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            renewForm.reset({
+              startDate: r.endDate,
+              endDate: new Date(Date.parse(r.endDate) + 365 * 86_400_000).toISOString().slice(0, 10),
+              contractValue: Number(r.contractValue),
+              notes: '',
+            });
+            setRenewTarget(r);
+          },
+          canEdit: hasPermission('amc.update'),
+          editDisabled: (r) => r.status === 'renewed' || r.status === 'cancelled',
+          editTooltip: 'Renew Contract',
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('amc.update'),
+          deleteDisabled: (r) => r.status !== 'draft',
+          deleteTooltip: (r) =>
+            r.status === 'draft'
+              ? 'Delete Draft Contract'
+              : 'Active/historical AMC contracts cannot be deleted',
+          onDownload: (r, format) =>
+            handleRecordDownload('amc_contract', r.id, format, `${r.contractNumber}_AMC_Contract`),
+          canDownload: hasPermission('amc.read'),
+          extraActions: rowActions,
+        }}
         totalItems={contractsQuery.data?.meta.pagination?.totalItems ?? 0}
         queryState={queryState}
         onQueryChange={setQueryState}
@@ -418,6 +453,44 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `AMC ${viewing.contractNumber}` : 'AMC Contract Details'}
+        subtitle={viewing ? `${viewing.customerName} • ${viewing.siteName}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={STATUS_BADGE[viewing.status]}>{viewing.status.toUpperCase()}</Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Contract Coverage & Terms',
+                  fields: [
+                    { label: 'Plan Type', value: viewing.planType.replace(/_/g, ' ') },
+                    { label: 'Billing Frequency', value: viewing.billingFrequency.replace(/_/g, ' ') },
+                    { label: 'Visit Frequency', value: viewing.visitFrequency.replace(/_/g, ' ') },
+                    { label: 'Contract Value', value: INR_FORMATTER.format(Number(viewing.contractValue)) },
+                    { label: 'Period', value: `${viewing.startDate} to ${viewing.endDate}` },
+                    { label: 'Covered Elevators', value: String(viewing.elevatorCount) },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="AMC contract"
+        recordLabel={deleteState.target?.contractNumber}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

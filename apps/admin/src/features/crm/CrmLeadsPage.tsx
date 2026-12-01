@@ -14,6 +14,7 @@ import {
 } from '@revotek/shared';
 import { Plus, Target } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
   type DataTableColumn,
@@ -26,8 +27,10 @@ import {
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,7 +44,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export type CrmLeadsMode = 'leads' | 'pipeline' | 'lost' | 'reports';
@@ -87,8 +90,16 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
   }, [mode]);
 
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<LeadItem | null>(null);
+  const [viewing, setViewing] = React.useState<LeadItem | null>(null);
   const [lostTarget, setLostTarget] = React.useState<LeadItem | null>(null);
   const [lostReason, setLostReason] = React.useState('');
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<LeadItem>({
+    buildUrl: (r) => `/crm/leads/${r.id}`,
+    invalidateKeys: [['crm', 'leads']],
+    successTitle: 'Lead deleted',
+  });
 
   const leadsQuery = useQuery({
     queryKey: ['crm', 'leads', mode, queryState],
@@ -132,14 +143,16 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateLeadInput) => apiPost('/crm/leads', payload),
+    mutationFn: (payload: CreateLeadInput) =>
+      editing ? apiPatch(`/crm/leads/${editing.id}`, payload) : apiPost('/crm/leads', payload),
     onSuccess: () => {
-      toast.success('Lead created');
+      toast.success(editing ? 'Lead updated' : 'Lead created');
       setCreateOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['crm', 'leads'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const stageMutation = useMutation({
@@ -303,7 +316,39 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
         }))}
         exportFilename={`revotek-crm-${mode}`}
         canExport={hasPermission('crm.export') || hasPermission('leads.read')}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              contactName: r.contactName,
+              companyName: r.companyName ?? '',
+              email: r.email ?? '',
+              phone: r.phone,
+              city: r.city ?? '',
+              buildingName: r.buildingName ?? '',
+              requirementType: r.requirementType,
+              elevatorCount: r.elevatorCount,
+              estimatedValue: Number(r.estimatedValue),
+              sourceId: r.sourceId ?? null,
+              assignedEmployeeId: r.assignedEmployeeId ?? null,
+              stage: r.stage,
+              nextFollowUpDate: r.nextFollowUpDate ?? '',
+              notes: '',
+            });
+            setCreateOpen(true);
+          },
+          canEdit: hasPermission('leads.update'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('leads.update'),
+          deleteDisabled: (r) => Boolean(r.convertedCustomerId),
+          deleteTooltip: (r) =>
+            r.convertedCustomerId ? 'Converted leads cannot be deleted' : 'Delete',
+          onDownload: (r, format) =>
+            handleRecordDownload('lead', r.id, format, `${r.leadNumber}_Lead_Profile`),
+          canDownload: hasPermission('leads.read'),
+          extraActions: rowActions,
+        }}
         totalItems={leadsQuery.data?.meta.pagination?.totalItems ?? 0}
         queryState={queryState}
         onQueryChange={setQueryState}
@@ -319,10 +364,16 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
         }
       />
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Capture New Lead</DialogTitle>
+            <DialogTitle>{editing ? `Edit ${editing.leadNumber}` : 'Capture New Lead'}</DialogTitle>
             <DialogDescription>Duplicate open leads with matching phone &amp; site are blocked.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -404,6 +455,52 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.leadNumber} — ${viewing.contactName}` : 'Lead Profile'}
+        subtitle={viewing?.buildingName ?? viewing?.companyName ?? undefined}
+        badge={
+          viewing ? (
+            <Badge variant={STAGE_BADGE[viewing.stage]}>
+              {viewing.stage.replace(/_/g, ' ').toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Inquiry Information',
+                  fields: [
+                    { label: 'Phone', value: viewing.phone },
+                    { label: 'Email', value: viewing.email },
+                    { label: 'Company', value: viewing.companyName },
+                    { label: 'Building / Site', value: viewing.buildingName },
+                    { label: 'City', value: viewing.city },
+                    { label: 'Source', value: viewing.sourceName },
+                    { label: 'Requirement', value: viewing.requirementType.replace(/_/g, ' ') },
+                    { label: 'Elevators', value: String(viewing.elevatorCount) },
+                    { label: 'Estimated Value', value: INR_FORMATTER.format(Number(viewing.estimatedValue)) },
+                    { label: 'Assigned To', value: viewing.assignedEmployeeName },
+                    { label: 'Next Follow-up', value: viewing.nextFollowUpDate },
+                    { label: 'Lost Reason', value: viewing.lostReason },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="lead"
+        recordLabel={deleteState.target?.leadNumber}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

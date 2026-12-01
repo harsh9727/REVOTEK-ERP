@@ -14,8 +14,10 @@ import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -78,6 +80,8 @@ const TYPE_VARIANT: Record<StockMovementType, 'success' | 'destructive' | 'warni
 
 export function InventoryMovementsPage({ mode }: { mode: InventoryMovementMode }) {
   const queryClient = useQueryClient();
+  const [viewing, setViewing] = React.useState<StockLedgerEntry | null>(null);
+  const handleRecordDownload = useRecordDownload();
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
@@ -201,6 +205,12 @@ export function InventoryMovementsPage({ mode }: { mode: InventoryMovementMode }
         errorMessage={ledgerQuery.error?.message}
         onRetry={() => void ledgerQuery.refetch()}
         onRefresh={() => void ledgerQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onDownload: (r, format) =>
+            handleRecordDownload('stock_movement', r.id, format, `${r.movementNumber}_Stock_Movement`),
+          canDownload: hasPermission('inventory.read'),
+        }}
         exportFilename={`revotek-inventory-${mode}`}
         emptyTitle="No stock movements recorded"
         emptyDescription="Post a stock movement to record changes in warehouse quantities."
@@ -318,6 +328,30 @@ export function InventoryMovementsPage({ mode }: { mode: InventoryMovementMode }
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `Movement ${viewing.movementNumber}` : 'Stock Movement'}
+        subtitle={viewing ? `${viewing.itemSku} • ${viewing.itemName}` : undefined}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Ledger Entry Details',
+                  fields: [
+                    { label: 'Movement Type', value: viewing.movementType.replace(/_/g, ' ') },
+                    { label: 'Warehouse', value: viewing.warehouseName },
+                    { label: 'Quantity', value: String(viewing.quantity) },
+                    { label: 'Balance After', value: String(viewing.balanceAfter) },
+                    { label: 'Reference No', value: viewing.referenceNo },
+                    { label: 'Reason', value: viewing.reason, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

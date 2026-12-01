@@ -10,11 +10,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,7 +36,9 @@ export function DepartmentsPage() {
   const { hasPermission } = useAuth();
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<DepartmentItem | null>(null);
+  const [viewing, setViewing] = React.useState<DepartmentItem | null>(null);
   const [archiving, setArchiving] = React.useState<DepartmentItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const departmentsQuery = useQuery({
     queryKey: ['hr', 'departments'],
@@ -127,23 +131,6 @@ export function DepartmentsPage() {
     },
   ];
 
-  const rowActions: DataTableRowAction<DepartmentItem>[] = [
-    {
-      label: 'Edit',
-      disabled: () => !hasPermission('departments.update'),
-      onClick: (r) => {
-        setEditing(r);
-        setDialogOpen(true);
-      },
-    },
-    {
-      label: 'Archive',
-      destructive: true,
-      disabled: () => !hasPermission('departments.delete'),
-      onClick: (r) => setArchiving(r),
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -173,7 +160,19 @@ export function DepartmentsPage() {
         errorMessage={departmentsQuery.error?.message}
         onRetry={() => void departmentsQuery.refetch()}
         onRefresh={() => void departmentsQuery.refetch()}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            setDialogOpen(true);
+          },
+          canEdit: hasPermission('departments.update'),
+          onDelete: (r) => setArchiving(r),
+          canDelete: hasPermission('departments.delete'),
+          onDownload: (r, format) =>
+            handleRecordDownload('department', r.id, format, `${r.code}_Department_Report`),
+          canDownload: hasPermission('departments.read'),
+        }}
         exportFilename="revotek-departments"
       />
 
@@ -216,16 +215,45 @@ export function DepartmentsPage() {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+        <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.name ?? 'Department Details'}
+        subtitle={viewing ? `Code: ${viewing.code}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={viewing.isActive ? 'success' : 'secondary'}>
+              {viewing.isActive ? 'ACTIVE' : 'INACTIVE'}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+              {
+                title: 'Department Information',
+                fields: [
+                  { label: 'Code', value: viewing.code },
+                  { label: 'Department Name', value: viewing.name },
+                  { label: 'Department Head', value: viewing.headEmployeeName },
+                  { label: 'Employee Headcount', value: String(viewing.employeeCount) },
+                  { label: 'Description', value: viewing.description, span: 2 },
+                ],
+              },
+            ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
         open={Boolean(archiving)}
         onOpenChange={(o) => !o && setArchiving(null)}
-        title="Archive Department?"
-        description={`Archive '${archiving?.name}'? Departments with assigned employees or designations cannot be archived.`}
-        variant="destructive"
-        confirmLabel="Archive"
+        entityName="department"
+        recordLabel={archiving?.name}
+        description={`Are you sure you want to delete/archive department '${archiving?.name ?? ''}'? Departments with assigned employees or designations cannot be archived.`}
         isLoading={archiveMutation.isPending}
         onConfirm={() => {
-          if (archiving) archiveMutation.mutate(archiving.id);
+          if (archiving && !archiveMutation.isPending) archiveMutation.mutate(archiving.id);
         }}
       />
     </div>

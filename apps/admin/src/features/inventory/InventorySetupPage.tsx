@@ -14,10 +14,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,7 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export type InventorySetupMode = 'categories' | 'units' | 'warehouses';
@@ -38,6 +41,25 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editingCat, setEditingCat] = React.useState<ItemCategoryItem | null>(null);
+  const [editingUnit, setEditingUnit] = React.useState<UnitItem | null>(null);
+  const [editingWh, setEditingWh] = React.useState<WarehouseItem | null>(null);
+  const [viewingSetup, setViewingSetup] = React.useState<{ title: string; fields: Array<{ label: string; value: string }> } | null>(null);
+  const deleteCatState = useConfirmDeleteState<ItemCategoryItem>({
+    buildUrl: (r) => `/inventory/categories/${r.id}`,
+    invalidateKeys: [['inventory', 'categories']],
+    successTitle: 'Category deleted',
+  });
+  const deleteUnitState = useConfirmDeleteState<UnitItem>({
+    buildUrl: (r) => `/inventory/units/${r.id}`,
+    invalidateKeys: [['inventory', 'units']],
+    successTitle: 'Unit deleted',
+  });
+  const deleteWhState = useConfirmDeleteState<WarehouseItem>({
+    buildUrl: (r) => `/inventory/warehouses/${r.id}`,
+    invalidateKeys: [['inventory', 'warehouses']],
+    successTitle: 'Warehouse deleted',
+  });
 
   const categoriesQuery = useQuery({
     queryKey: ['inventory', 'categories'],
@@ -73,36 +95,48 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
   });
 
   const createCategory = useMutation({
-    mutationFn: (payload: CreateItemCategoryInput) => apiPost('/inventory/categories', payload),
+    mutationFn: (payload: CreateItemCategoryInput) =>
+      editingCat
+        ? apiPatch(`/inventory/categories/${editingCat.id}`, payload)
+        : apiPost('/inventory/categories', payload),
     onSuccess: () => {
-      toast.success('Category added');
+      toast.success(editingCat ? 'Category updated' : 'Category added');
       setOpen(false);
+      setEditingCat(null);
       categoryForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['inventory', 'categories'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const createUnit = useMutation({
-    mutationFn: (payload: CreateUnitInput) => apiPost('/inventory/units', payload),
+    mutationFn: (payload: CreateUnitInput) =>
+      editingUnit
+        ? apiPatch(`/inventory/units/${editingUnit.id}`, payload)
+        : apiPost('/inventory/units', payload),
     onSuccess: () => {
-      toast.success('Unit added');
+      toast.success(editingUnit ? 'Unit updated' : 'Unit added');
       setOpen(false);
+      setEditingUnit(null);
       unitForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['inventory', 'units'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const createWarehouse = useMutation({
-    mutationFn: (payload: CreateWarehouseInput) => apiPost('/inventory/warehouses', payload),
+    mutationFn: (payload: CreateWarehouseInput) =>
+      editingWh
+        ? apiPatch(`/inventory/warehouses/${editingWh.id}`, payload)
+        : apiPost('/inventory/warehouses', payload),
     onSuccess: () => {
-      toast.success('Warehouse added');
+      toast.success(editingWh ? 'Warehouse updated' : 'Warehouse added');
       setOpen(false);
+      setEditingWh(null);
       warehouseForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['inventory', 'warehouses'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const categoryColumns: DataTableColumn<ItemCategoryItem>[] = [
@@ -166,6 +200,30 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
           errorMessage={categoriesQuery.error?.message}
           onRetry={() => void categoriesQuery.refetch()}
           onRefresh={() => void categoriesQuery.refetch()}
+          crudActions={{
+            onView: (r) =>
+              setViewingSetup({
+                title: r.name,
+                fields: [
+                  { label: 'Code', value: r.code },
+                  { label: 'Description', value: r.description || '—' },
+                  { label: 'Status', value: r.isActive ? 'Active' : 'Inactive' },
+                ],
+              }),
+            onEdit: (r) => {
+              setEditingCat(r);
+              categoryForm.reset({
+                code: r.code,
+                name: r.name,
+                description: r.description ?? '',
+                isActive: r.isActive,
+              });
+              setOpen(true);
+            },
+            canEdit: hasPermission('inventory.write'),
+            onDelete: (r) => deleteCatState.setTarget(r),
+            canDelete: hasPermission('inventory.write'),
+          }}
           exportFilename="revotek-inventory-categories"
           emptyTitle="No categories configured"
         />
@@ -178,6 +236,24 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
           errorMessage={unitsQuery.error?.message}
           onRetry={() => void unitsQuery.refetch()}
           onRefresh={() => void unitsQuery.refetch()}
+          crudActions={{
+            onView: (r) =>
+              setViewingSetup({
+                title: r.name,
+                fields: [
+                  { label: 'Code', value: r.code },
+                  { label: 'Name', value: r.name },
+                ],
+              }),
+            onEdit: (r) => {
+              setEditingUnit(r);
+              unitForm.reset({ code: r.code, name: r.name });
+              setOpen(true);
+            },
+            canEdit: hasPermission('inventory.write'),
+            onDelete: (r) => deleteUnitState.setTarget(r),
+            canDelete: hasPermission('inventory.write'),
+          }}
           exportFilename="revotek-inventory-units"
           emptyTitle="No units configured"
         />
@@ -190,12 +266,46 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
           errorMessage={warehousesQuery.error?.message}
           onRetry={() => void warehousesQuery.refetch()}
           onRefresh={() => void warehousesQuery.refetch()}
+          crudActions={{
+            onView: (r) =>
+              setViewingSetup({
+                title: r.name,
+                fields: [
+                  { label: 'Code', value: r.code },
+                  { label: 'Location', value: r.location || '—' },
+                  { label: 'Status', value: r.isActive ? 'Active' : 'Inactive' },
+                ],
+              }),
+            onEdit: (r) => {
+              setEditingWh(r);
+              warehouseForm.reset({
+                code: r.code,
+                name: r.name,
+                location: r.location ?? '',
+                isActive: r.isActive,
+              });
+              setOpen(true);
+            },
+            canEdit: hasPermission('inventory.write'),
+            onDelete: (r) => deleteWhState.setTarget(r),
+            canDelete: hasPermission('inventory.write'),
+          }}
           exportFilename="revotek-inventory-warehouses"
           emptyTitle="No warehouses configured"
         />
       )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) {
+            setEditingCat(null);
+            setEditingUnit(null);
+            setEditingWh(null);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{meta.btn}</DialogTitle>
@@ -245,6 +355,38 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
           )}
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingSetup)}
+        onOpenChange={(o) => !o && setViewingSetup(null)}
+        title={viewingSetup?.title ?? 'Details'}
+        sections={viewingSetup ? [{ title: 'Configuration Details', fields: viewingSetup.fields }] : []}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteCatState.target)}
+        onOpenChange={(o) => !o && deleteCatState.setTarget(null)}
+        entityName="item category"
+        recordLabel={deleteCatState.target?.name}
+        isLoading={deleteCatState.isDeleting}
+        onConfirm={deleteCatState.confirm}
+      />
+      <ConfirmDeleteDialog
+        open={Boolean(deleteUnitState.target)}
+        onOpenChange={(o) => !o && deleteUnitState.setTarget(null)}
+        entityName="unit"
+        recordLabel={deleteUnitState.target?.name}
+        isLoading={deleteUnitState.isDeleting}
+        onConfirm={deleteUnitState.confirm}
+      />
+      <ConfirmDeleteDialog
+        open={Boolean(deleteWhState.target)}
+        onOpenChange={(o) => !o && deleteWhState.setTarget(null)}
+        entityName="warehouse"
+        recordLabel={deleteWhState.target?.name}
+        isLoading={deleteWhState.isDeleting}
+        onConfirm={deleteWhState.confirm}
+      />
     </div>
   );
 }

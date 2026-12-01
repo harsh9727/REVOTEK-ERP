@@ -145,6 +145,9 @@ export const createSkillSchema = z.object({
 });
 export type CreateSkillInput = z.infer<typeof createSkillSchema>;
 
+export const updateSkillSchema = createSkillSchema.partial();
+export type UpdateSkillInput = z.infer<typeof updateSkillSchema>;
+
 export const assignEmployeeSkillSchema = z.object({
   employeeId: z.string().uuid('Select an employee'),
   skillId: z.string().uuid('Select a skill'),

@@ -9,10 +9,12 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,6 +34,8 @@ export function SalaryStructuresPage() {
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<SalaryStructureItem | null>(null);
+  const [viewing, setViewing] = React.useState<SalaryStructureItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const structuresQuery = useQuery({
     queryKey: ['payroll', 'structures'],
@@ -134,17 +138,6 @@ export function SalaryStructuresPage() {
     { key: 'isActive', header: 'Status', exportValue: (r) => (r.isActive ? 'Active' : 'Inactive'), render: (r) => <Badge variant={r.isActive ? 'success' : 'secondary'}>{r.isActive ? 'Active' : 'Inactive'}</Badge> },
   ];
 
-  const rowActions: DataTableRowAction<SalaryStructureItem>[] = [
-    {
-      label: 'Edit Structure & Bank Details',
-      disabled: () => !hasPermission('payroll.create'),
-      onClick: (r) => {
-        setEditing(r);
-        setOpen(true);
-      },
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -165,7 +158,17 @@ export function SalaryStructuresPage() {
         isLoading={structuresQuery.isLoading}
         isError={structuresQuery.isError}
         errorMessage={structuresQuery.error?.message}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            setOpen(true);
+          },
+          canEdit: hasPermission('payroll.create'),
+          onDownload: (r, format) =>
+            handleRecordDownload('salary_structure', r.id, format, `${r.employeeCode}_Salary_Structure`),
+          canDownload: hasPermission('payroll.read') || hasPermission('payroll.create'),
+        }}
         exportFilename="revotek-salary-structures"
       />
 
@@ -213,6 +216,58 @@ export function SalaryStructuresPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.employeeCode} — ${viewing.employeeName}` : 'Salary Structure'}
+        subtitle={viewing ? `Effective from ${viewing.effectiveFrom}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={viewing.isActive ? 'success' : 'secondary'}>
+              {viewing.isActive ? 'Active' : 'Inactive'}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Monthly Earnings & Deductions',
+                  fields: [
+                    { label: 'Basic Pay', value: `₹${Number(viewing.basicPay).toLocaleString('en-IN')}` },
+                    { label: 'HRA', value: `₹${Number(viewing.hra).toLocaleString('en-IN')}` },
+                    { label: 'Allowances', value: `₹${Number(viewing.allowances).toLocaleString('en-IN')}` },
+                    { label: 'PF Deduction', value: `₹${Number(viewing.pfDeduction).toLocaleString('en-IN')}` },
+                    { label: 'ESI Deduction', value: `₹${Number(viewing.esiDeduction).toLocaleString('en-IN')}` },
+                    { label: 'Professional Tax', value: `₹${Number(viewing.professionalTax).toLocaleString('en-IN')}` },
+                    { label: 'Net Monthly Estimate', value: `₹${viewing.netMonthlyEstimate.toLocaleString('en-IN')}` },
+                  ],
+                },
+                {
+                  title: 'Bank & Statutory (Masked)',
+                  fields: [
+                    { label: 'Bank Name', value: viewing.bankName },
+                    { label: 'Account Number', value: viewing.bankAccountNumber },
+                    { label: 'IFSC Code', value: viewing.ifscCode },
+                    { label: 'UAN Number', value: viewing.uanNumber },
+                    { label: 'ESIC Number', value: viewing.esicNumber },
+                    {
+                      label: 'Applicability',
+                      value: [
+                        viewing.pfApplicable ? 'PF' : null,
+                        viewing.esiApplicable ? 'ESI' : null,
+                        viewing.ptApplicable ? 'PT' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || 'None',
+                    },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

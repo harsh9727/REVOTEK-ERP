@@ -7,13 +7,17 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { AuthenticatedUserSummary } from '@revotek/shared';
 import { App, IMPLEMENTED_PATHS } from '../App';
+import { ConfirmDeleteDialog } from '../components/shared/ConfirmDeleteDialog';
 import { ConfirmDialog } from '../components/shared/ConfirmDialog';
 import { DataTable, type DataTableColumn } from '../components/shared/DataTable';
-import { TextInputField } from '../components/shared/FormFields';
+import { DownloadFormatDialog } from '../components/shared/DownloadFormatDialog';
+import { FileUploadField, TextInputField } from '../components/shared/FormFields';
+import { RecordDetailDialog } from '../components/shared/RecordDetailDialog';
 import { ToastProvider, useToast } from '../components/shared/ToastProvider';
 import { filterNavigationByPermissions, NAV_MODULES } from '../config/navigation';
 import { PermissionProvider } from '../lib/auth/permissions';
 import * as apiClient from '../lib/api/client';
+import { generateWorkbookFromRecordExport } from '../lib/export/record-download';
 
 const TEST_CEO_USER: AuthenticatedUserSummary = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -1146,5 +1150,187 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.queryByLabelText(/Program Code/i)).toBeNull();
     });
     trainView.unmount();
+  });
+
+  it('rejects image uploads >= 500 KB in FileUploadField while allowing smaller images', async () => {
+    const onSelect = vi.fn();
+    renderWithProviders(
+      <FileUploadField
+        id="test-image-upload"
+        label="Upload Photo"
+        accept="image/jpeg,image/png,image/webp"
+        onFileSelect={onSelect}
+      />,
+    );
+
+    const input = screen.getByLabelText('Upload Photo') as HTMLInputElement;
+    const bigImage = new File([new Uint8Array(500 * 1024)], 'large.jpg', { type: 'image/jpeg' });
+    fireEvent.change(input, { target: { files: [bigImage] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Image size must be less than 500 KB/i)).toBeTruthy();
+      expect(onSelect).toHaveBeenCalledWith(null);
+    });
+
+    const smallImage = new File([new Uint8Array(120 * 1024)], 'small.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [smallImage] } });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Image size must be less than 500 KB/i)).toBeNull();
+      expect(onSelect).toHaveBeenCalledWith(smallImage);
+    });
+  });
+
+  it('renders standardized Actions column with View, Edit, Delete, and Download icons and enforces confirmation', async () => {
+    const onView = vi.fn();
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const onDownload = vi.fn();
+
+    const rows = [
+      { id: 'emp-1', code: 'REV001', name: 'Employee A', department: 'Technical', status: 'Active' },
+      { id: 'emp-2', code: 'REV002', name: 'Employee B', department: 'HR', status: 'Active' },
+    ];
+    const cols: DataTableColumn<(typeof rows)[number]>[] = [
+      { key: 'code', header: 'Employee ID', render: (r) => r.code },
+      { key: 'name', header: 'Employee Name', render: (r) => r.name },
+      { key: 'department', header: 'Department', render: (r) => r.department },
+    ];
+
+    renderWithProviders(
+      <DataTable
+        data={rows}
+        columns={cols}
+        crudActions={{
+          onView,
+          onEdit,
+          onDelete,
+          onDownload,
+          deleteDisabled: (r) => r.id === 'emp-2',
+        }}
+      />,
+    );
+
+    expect(screen.getByText('Actions')).toBeTruthy();
+    const viewButtons = screen.getAllByRole('button', { name: /^View$/i });
+    const editButtons = screen.getAllByRole('button', { name: /^Edit$/i });
+    const deleteButtons = screen.getAllByRole('button', { name: /^Delete$/i });
+    const downloadButtons = screen.getAllByRole('button', { name: /^Download$/i });
+
+    expect(viewButtons).toHaveLength(2);
+    expect(editButtons).toHaveLength(2);
+    expect(deleteButtons).toHaveLength(2);
+    expect(downloadButtons).toHaveLength(2);
+    expect((deleteButtons[1] as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(viewButtons[0]);
+    fireEvent.click(editButtons[0]);
+    fireEvent.click(deleteButtons[0]);
+
+    expect(onView).toHaveBeenCalledWith(rows[0]);
+    expect(onEdit).toHaveBeenCalledWith(rows[0]);
+    expect(onDelete).toHaveBeenCalledWith(rows[0]);
+  });
+
+  it('handles ConfirmDeleteDialog, RecordDetailDialog, DownloadFormatDialog, and Excel workbook generation', async () => {
+    const onConfirm = vi.fn();
+    const onOpenChange = vi.fn();
+    const { rerender } = renderWithProviders(
+      <ConfirmDeleteDialog
+        open
+        onOpenChange={onOpenChange}
+        entityName="employee"
+        recordLabel="REV001 — Employee A"
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Confirm Delete' })).toBeTruthy();
+    expect(screen.getByText(/Are you sure you want to delete this employee/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    const onSelectFormat = vi.fn();
+    rerender(
+      <DownloadFormatDialog
+        open
+        onOpenChange={vi.fn()}
+        recordTitle="REV001 — Employee A"
+        onSelectFormat={onSelectFormat}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Download PDF/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Download Excel/i }));
+    expect(onSelectFormat).toHaveBeenNthCalledWith(1, 'pdf');
+    expect(onSelectFormat).toHaveBeenNthCalledWith(2, 'xlsx');
+
+    rerender(
+      <RecordDetailDialog
+        open
+        onOpenChange={vi.fn()}
+        title="Employee A"
+        subtitle="REV001"
+        sections={[
+          {
+            title: 'Employee Information',
+            fields: [
+              { label: 'Employee ID', value: 'REV001' },
+              { label: 'Department', value: 'Technical' },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Employee Information')).toBeTruthy();
+    expect(screen.getByText('REV001')).toBeTruthy();
+
+    const buffer = await generateWorkbookFromRecordExport({
+      entityType: 'employee',
+      entityId: '11111111-1111-4111-8111-111111111111',
+      filenameBase: 'REV001_Employee_Profile',
+      title: 'Employee Profile Report',
+      subtitle: 'REV001 — Employee A',
+      generatedAt: '2026-12-01T10:00:00.000Z',
+      generatedBy: 'hr@revotek.in',
+      company: {
+        name: 'Revotek Elevators',
+        legalName: 'Revotek Elevators Pvt Ltd',
+        email: 'info@revotek.in',
+        phone: '+91-79-12345678',
+        addressLine1: 'Ahmedabad',
+        city: 'Ahmedabad',
+        state: 'Gujarat',
+        country: 'India',
+        gstin: '24AAAAA0000A1Z5',
+        website: 'https://revotek.in',
+      },
+      sections: [
+        {
+          title: 'Employee Information',
+          fields: [
+            { label: 'Employee ID', value: 'REV001' },
+            { label: 'Employee Name', value: 'Employee A' },
+          ],
+        },
+      ],
+      tables: [
+        {
+          title: 'Leave Summary',
+          columns: ['Leave Type', 'Allocated', 'Used', 'Remaining'],
+          rows: [['Casual Leave', '12', '2', '10']],
+        },
+      ],
+      confidentialityNotice: 'Confidential Revotek Elevators internal record.',
+    });
+
+    const bytes = new Uint8Array(buffer);
+    expect(bytes.length).toBeGreaterThan(500);
+    // XLSX is a ZIP archive starting with 'PK' (0x50, 0x4b)
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
   });
 });

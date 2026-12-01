@@ -1,11 +1,17 @@
+import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { AuditLogItem } from '@revotek/shared';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { apiGet } from '@/lib/api/client';
 
 export function AuditLogsPage() {
+  const [viewing, setViewing] = React.useState<AuditLogItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+
   const logsQuery = useQuery({
     queryKey: ['admin', 'audit-logs'],
     queryFn: () => apiGet<AuditLogItem[]>('/admin/audit-logs?pageSize=100'),
@@ -55,8 +61,39 @@ export function AuditLogsPage() {
         errorMessage={logsQuery.error?.message}
         onRetry={() => void logsQuery.refetch()}
         onRefresh={() => void logsQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onDownload: (r, format) =>
+            handleRecordDownload('audit_log', r.id, format, `AuditLog_${r.action}_${r.id.slice(0, 8)}`),
+        }}
         exportFilename="revotek-audit-logs"
         emptyTitle="No audit events recorded"
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `Audit Event: ${viewing.action}` : 'Audit Log'}
+        subtitle={viewing?.createdAt}
+        badge={viewing ? <Badge variant="outline">{viewing.entityType}</Badge> : null}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Event Metadata',
+                  fields: [
+                    { label: 'Actor Name', value: viewing.actorName ?? 'System' },
+                    { label: 'Actor Email', value: viewing.actorEmail },
+                    { label: 'Action', value: viewing.action },
+                    { label: 'Entity Type', value: viewing.entityType },
+                    { label: 'Entity ID', value: viewing.entityId },
+                    { label: 'IP Address', value: viewing.ipAddress },
+                    { label: 'Request ID', value: viewing.requestId, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
       />
     </div>
   );

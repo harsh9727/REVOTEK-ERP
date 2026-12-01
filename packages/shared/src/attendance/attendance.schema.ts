@@ -68,6 +68,9 @@ export const createHolidaySchema = z.object({
 });
 export type CreateHolidayInput = z.infer<typeof createHolidaySchema>;
 
+export const updateHolidaySchema = createHolidaySchema.partial();
+export type UpdateHolidayInput = z.infer<typeof updateHolidaySchema>;
+
 export const attendanceCheckInSchema = z.object({
   employeeId: z.string().uuid('Select an employee'),
   attendanceDate: isoDateSchema,
@@ -148,6 +151,9 @@ export const createLeaveTypeSchema = z.object({
   isActive: z.boolean(),
 });
 export type CreateLeaveTypeInput = z.infer<typeof createLeaveTypeSchema>;
+
+export const updateLeaveTypeSchema = createLeaveTypeSchema.partial();
+export type UpdateLeaveTypeInput = z.infer<typeof updateLeaveTypeSchema>;
 
 export const createLeaveRequestSchema = z
   .object({

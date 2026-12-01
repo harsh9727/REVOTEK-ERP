@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { validateUploadFile } from '@/lib/media/cloudinary-upload';
 import { cn } from '@/lib/utils';
 
 export function useUnsavedChangesWarning(isDirty: boolean) {
@@ -267,6 +268,9 @@ export function FileUploadField({
   selectedFilename?: string;
   onFileSelect: (file: File | null) => void;
 }) {
+  const [sizeError, setSizeError] = React.useState<string | null>(null);
+  const displayedError = error ?? sizeError;
+
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>
@@ -286,11 +290,24 @@ export function FileUploadField({
           type="file"
           accept={accept}
           className="sr-only"
-          onChange={(e) => onFileSelect(e.target.files?.[0] ?? null)}
+          onChange={(e) => {
+            const file = e.target.files?.[0] ?? null;
+            if (file) {
+              const validationError = validateUploadFile(file);
+              if (validationError) {
+                setSizeError(validationError);
+                e.target.value = '';
+                onFileSelect(null);
+                return;
+              }
+            }
+            setSizeError(null);
+            onFileSelect(file);
+          }}
         />
       </label>
-      {error ? (
-        <p className="text-xs text-destructive">{error}</p>
+      {displayedError ? (
+        <p className="text-xs text-destructive">{displayedError}</p>
       ) : helperText ? (
         <p className="text-xs text-muted-foreground">{helperText}</p>
       ) : null}

@@ -8,10 +8,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,6 +33,12 @@ export function WorkflowsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [viewing, setViewing] = React.useState<ApprovalWorkflowItem | null>(null);
+  const deleteState = useConfirmDeleteState<ApprovalWorkflowItem>({
+    buildUrl: (r) => `/admin/workflows/${r.id}`,
+    invalidateKeys: [['admin', 'workflows']],
+    successTitle: 'Workflow rule deleted',
+  });
 
   const workflowsQuery = useQuery({
     queryKey: ['admin', 'workflows'],
@@ -79,15 +88,6 @@ export function WorkflowsPage() {
     { key: 'isActive', header: 'Status', exportValue: (r) => (r.isActive ? 'Active' : 'Disabled'), render: (r) => <Badge variant={r.isActive ? 'success' : 'secondary'}>{r.isActive ? 'Active' : 'Disabled'}</Badge> },
   ];
 
-  const rowActions: DataTableRowAction<ApprovalWorkflowItem>[] = hasPermission('workflows.update')
-    ? [
-        {
-          label: 'Toggle Active / Disabled',
-          onClick: (r) => toggleMutation.mutate({ id: r.id, isActive: !r.isActive }),
-        },
-      ]
-    : [];
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -112,7 +112,14 @@ export function WorkflowsPage() {
         onRetry={() => void workflowsQuery.refetch()}
         onRefresh={() => void workflowsQuery.refetch()}
         exportFilename="revotek-approval-workflows"
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => toggleMutation.mutate({ id: r.id, isActive: !r.isActive }),
+          canEdit: hasPermission('workflows.update'),
+          editTooltip: 'Toggle Active / Disabled',
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('workflows.update'),
+        }}
         emptyTitle="No approval rules defined"
       />
 
@@ -141,6 +148,48 @@ export function WorkflowsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.workflowName ?? 'Approval Workflow'}
+        subtitle={viewing ? `${viewing.workflowCode} • ${viewing.moduleName}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={viewing.isActive ? 'success' : 'secondary'}>
+              {viewing.isActive ? 'Active' : 'Disabled'}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Rule Configuration',
+                  fields: [
+                    { label: 'Workflow Code', value: viewing.workflowCode },
+                    { label: 'Module', value: viewing.moduleName },
+                    { label: 'Approver Role', value: viewing.approverRoleCode },
+                    {
+                      label: 'Min Threshold',
+                      value: `₹${Number(viewing.minAmountThreshold).toLocaleString('en-IN')}`,
+                    },
+                    { label: 'Description', value: viewing.description, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="approval workflow rule"
+        recordLabel={deleteState.target?.workflowName}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

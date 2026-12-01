@@ -57,6 +57,18 @@ export const stockMovementActionSchema = z.object({
 });
 export type StockMovementActionInput = z.infer<typeof stockMovementActionSchema>;
 
+export const updateItemCategorySchema = createItemCategorySchema.partial();
+export type UpdateItemCategoryInput = z.infer<typeof updateItemCategorySchema>;
+
+export const updateUnitSchema = createUnitSchema.partial();
+export type UpdateUnitInput = z.infer<typeof updateUnitSchema>;
+
+export const updateWarehouseSchema = createWarehouseSchema.partial();
+export type UpdateWarehouseInput = z.infer<typeof updateWarehouseSchema>;
+
+export const updateInventoryItemSchema = createInventoryItemSchema.partial();
+export type UpdateInventoryItemInput = z.infer<typeof updateInventoryItemSchema>;
+
 export const listInventoryItemsQuerySchema = paginationQuerySchema.extend({
   lowStockOnly: z.coerce.boolean().default(false),
 });

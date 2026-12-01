@@ -10,10 +10,13 @@ import {
 } from '@revotek/shared';
 import { AlertTriangle, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: boolean }) {
@@ -32,6 +35,14 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<InventoryItemRecord | null>(null);
+  const [viewing, setViewing] = React.useState<InventoryItemRecord | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<InventoryItemRecord>({
+    buildUrl: (r) => `/inventory/items/${r.id}`,
+    invalidateKeys: [['inventory', 'items']],
+    successTitle: 'Item deleted',
+  });
 
   const itemsQuery = useQuery({
     queryKey: ['inventory', 'items', { lowStockOnly }],
@@ -70,14 +81,18 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateInventoryItemInput) => apiPost('/inventory/items', payload),
+    mutationFn: (payload: CreateInventoryItemInput) =>
+      editing
+        ? apiPatch(`/inventory/items/${editing.id}`, payload)
+        : apiPost('/inventory/items', payload),
     onSuccess: () => {
-      toast.success('Inventory item created');
+      toast.success(editing ? 'Inventory item updated' : 'Inventory item created');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['inventory', 'items'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const columns: DataTableColumn<InventoryItemRecord>[] = [
@@ -168,6 +183,27 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
         errorMessage={itemsQuery.error?.message}
         onRetry={() => void itemsQuery.refetch()}
         onRefresh={() => void itemsQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              name: r.name,
+              categoryId: r.categoryId,
+              unitId: r.unitId,
+              reorderLevel: Number(r.reorderLevel),
+              unitCost: Number(r.unitCost),
+              isActive: r.isActive,
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('inventory.write'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('inventory.write'),
+          onDownload: (r, format) =>
+            handleRecordDownload('inventory_item', r.id, format, `${r.sku}_Inventory_Item`),
+          canDownload: hasPermission('inventory.read'),
+        }}
         exportFilename={lowStockOnly ? 'revotek-low-stock-alerts' : 'revotek-inventory-items'}
         emptyTitle={lowStockOnly ? 'No low stock alerts' : 'No inventory items yet'}
         emptyDescription={
@@ -177,10 +213,16 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
         }
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create Inventory Item</DialogTitle>
+            <DialogTitle>{editing ? `Edit ${editing.sku}` : 'Create Inventory Item'}</DialogTitle>
             <DialogDescription>
               Register an elevator spare part, cable, controller, or consumable SKU.
             </DialogDescription>
@@ -228,12 +270,46 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
                 Cancel
               </Button>
               <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Creating...' : 'Create Item'}
+                {createMutation.isPending ? 'Saving...' : editing ? 'Save Changes' : 'Create Item'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.sku} — ${viewing.name}` : 'Inventory Item'}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Item & Stock Summary',
+                  fields: [
+                    { label: 'SKU', value: viewing.sku },
+                    { label: 'Category', value: viewing.categoryName },
+                    { label: 'Unit', value: viewing.unitCode },
+                    { label: 'Total On Hand', value: String(viewing.totalOnHand) },
+                    { label: 'Reorder Level', value: viewing.reorderLevel },
+                    { label: 'Unit Cost', value: `INR ${Number(viewing.unitCost).toFixed(2)}` },
+                    { label: 'Low Stock', value: viewing.isLowStock ? 'Yes' : 'No' },
+                    { label: 'Status', value: viewing.isActive ? 'Active' : 'Inactive' },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="inventory item"
+        recordLabel={deleteState.target?.name}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

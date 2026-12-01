@@ -39,6 +39,16 @@ export const createAmcContractSchema = z.object({
 });
 export type CreateAmcContractInput = z.infer<typeof createAmcContractSchema>;
 
+export const updateAmcContractSchema = z.object({
+  billingFrequency: z.enum(AMC_BILLING_FREQUENCIES).optional(),
+  visitFrequency: z.enum(AMC_VISIT_FREQUENCIES).optional(),
+  endDate: z.string().trim().min(1).optional(),
+  contractValue: z.number().nonnegative().optional(),
+  status: z.enum(AMC_STATUSES).optional(),
+  notes: z.string().trim().max(2000).optional().or(z.literal('')),
+});
+export type UpdateAmcContractInput = z.infer<typeof updateAmcContractSchema>;
+
 export const renewAmcContractSchema = z.object({
   startDate: z.string().trim().min(1, 'Start date is required'),
   endDate: z.string().trim().min(1, 'End date is required'),

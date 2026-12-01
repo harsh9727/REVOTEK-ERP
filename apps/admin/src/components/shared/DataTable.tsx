@@ -43,6 +43,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { exportRowsToCsv, exportRowsToExcel } from '@/lib/export/table-export';
+import { DataTableActions, type DataTableActionsConfig } from './DataTableActions';
 import { EmptyState, ErrorState, PageLoadingState } from './StateViews';
 import { useToast } from './ToastProvider';
 
@@ -94,6 +95,8 @@ export interface DataTableProps<T extends { id: string }> {
   enableDateRange?: boolean;
   exportFilename?: string;
   canExport?: boolean;
+  crudActions?: DataTableActionsConfig<T>;
+  renderRowActions?: (row: T) => React.ReactNode;
   rowActions?: DataTableRowAction<T>[];
   bulkActions?: DataTableBulkAction<T>[];
   emptyTitle?: string;
@@ -119,6 +122,8 @@ export function DataTable<T extends { id: string }>({
   enableDateRange = false,
   exportFilename = 'revotek-export',
   canExport = true,
+  crudActions,
+  renderRowActions,
   rowActions,
   bulkActions,
   emptyTitle = 'No records found',
@@ -457,8 +462,8 @@ export function DataTable<T extends { id: string }>({
                   </TableHead>
                 ))}
 
-                {rowActions && rowActions.length > 0 ? (
-                  <TableHead className="w-14 text-right">Actions</TableHead>
+                {crudActions || renderRowActions || (rowActions && rowActions.length > 0) ? (
+                  <TableHead className="w-28 whitespace-nowrap text-right">Actions</TableHead>
                 ) : null}
               </TableRow>
             </TableHeader>
@@ -485,7 +490,21 @@ export function DataTable<T extends { id: string }>({
                     <TableCell key={col.key}>{col.render(row)}</TableCell>
                   ))}
 
-                  {rowActions && rowActions.length > 0 ? (
+                  {renderRowActions ? (
+                    <TableCell className="whitespace-nowrap text-right">
+                      {renderRowActions(row)}
+                    </TableCell>
+                  ) : crudActions ? (
+                    <TableCell className="whitespace-nowrap text-right">
+                      <DataTableActions
+                        row={row}
+                        config={{
+                          ...crudActions,
+                          extraActions: crudActions.extraActions ?? rowActions,
+                        }}
+                      />
+                    </TableCell>
+                  ) : rowActions && rowActions.length > 0 ? (
                     <TableCell className="text-right">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>

@@ -12,8 +12,10 @@ import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -23,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function ServiceHistoryPage() {
@@ -31,6 +33,9 @@ export function ServiceHistoryPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<ElevatorServiceHistoryItem | null>(null);
+  const [viewing, setViewing] = React.useState<ElevatorServiceHistoryItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const historyQuery = useQuery({
     queryKey: ['customers', 'service-history'],
@@ -61,10 +66,13 @@ export function ServiceHistoryPage() {
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateServiceHistoryInput) =>
-      apiPost('/customers/service-history', payload),
+      editing
+        ? apiPatch(`/customers/service-history/${editing.id}`, payload)
+        : apiPost('/customers/service-history', payload),
     onSuccess: () => {
-      toast.success('Service record logged');
+      toast.success(editing ? 'Service record updated' : 'Service record logged');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['customers', 'service-history'] });
     },
@@ -111,15 +119,42 @@ export function ServiceHistoryPage() {
         isError={historyQuery.isError}
         errorMessage={historyQuery.error?.message}
         onRetry={() => void historyQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              elevatorId: r.elevatorId,
+              serviceDate: r.serviceDate,
+              serviceType: r.serviceType,
+              technicianEmployeeId: null,
+              summary: r.summary,
+              partsReplaced: r.partsReplaced ?? '',
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('elevators.create'),
+          onDownload: (r, format) =>
+            handleRecordDownload('service_history', r.id, format, `${r.elevatorCode}_Service_${r.serviceDate}`),
+          canDownload: hasPermission('elevators.read'),
+        }}
         exportFilename="revotek-elevator-service-history"
         emptyTitle="No service history entries"
         emptyDescription="Log preventive maintenance, breakdown repairs, or modernization milestones."
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Log Elevator Service Entry</DialogTitle>
+            <DialogTitle>
+              {editing ? `Edit Service Log (${editing.elevatorCode})` : 'Log Elevator Service Entry'}
+            </DialogTitle>
             <DialogDescription>Record work completed and components replaced.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -155,6 +190,29 @@ export function ServiceHistoryPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `Service Log — ${viewing.elevatorName}` : 'Service Details'}
+        subtitle={viewing ? `${viewing.elevatorCode} • ${viewing.serviceDate}` : undefined}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Maintenance Summary',
+                  fields: [
+                    { label: 'Site', value: viewing.siteName },
+                    { label: 'Service Type', value: viewing.serviceType },
+                    { label: 'Technician', value: viewing.technicianName },
+                    { label: 'Parts Replaced', value: viewing.partsReplaced },
+                    { label: 'Work Summary', value: viewing.summary, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

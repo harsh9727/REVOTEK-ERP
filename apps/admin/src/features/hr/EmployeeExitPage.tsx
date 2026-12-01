@@ -13,10 +13,13 @@ import {
 } from '@revotek/shared';
 import { LogOut, Plus } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, DatePickerField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,6 +50,13 @@ export function EmployeeExitPage() {
 
   const [submitOpen, setSubmitOpen] = React.useState(false);
   const [managing, setManaging] = React.useState<EmployeeExitItem | null>(null);
+  const [viewing, setViewing] = React.useState<EmployeeExitItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<EmployeeExitItem>({
+    buildUrl: (r) => `/hr/exits/${r.id}`,
+    invalidateKeys: [['hr', 'exits']],
+    successTitle: 'Exit request deleted',
+  });
 
   const exitsQuery = useQuery({
     queryKey: ['hr', 'exits'],
@@ -114,26 +124,6 @@ export function EmployeeExitPage() {
     { key: 'status', header: 'Status', exportValue: (r) => r.status, render: (r) => <Badge variant={EXIT_BADGE[r.status]}>{r.status.replace(/_/g, ' ').toUpperCase()}</Badge> },
   ];
 
-  const rowActions: DataTableRowAction<EmployeeExitItem>[] = [
-    {
-      label: 'Clearance & Settlement',
-      disabled: () => !(hasPermission('exit.update') || hasPermission('exit.approve')),
-      onClick: (r) => {
-        manageForm.reset({
-          status: r.status,
-          lastWorkingDay: r.lastWorkingDay,
-          assetsReturned: r.assetsReturned,
-          toolsReturned: r.toolsReturned,
-          pendingTasksCleared: r.pendingTasksCleared,
-          finalSettlementAmount: Number(r.finalSettlementAmount),
-          settlementStatus: (r.settlementStatus as 'pending' | 'calculated' | 'settled') || 'pending',
-          exitInterviewNotes: r.exitInterviewNotes ?? '',
-        });
-        setManaging(r);
-      },
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -157,7 +147,34 @@ export function EmployeeExitPage() {
         onRetry={() => void exitsQuery.refetch()}
         onRefresh={() => void exitsQuery.refetch()}
         statusOptions={EXIT_STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, ' ').toUpperCase() }))}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            manageForm.reset({
+              status: r.status,
+              lastWorkingDay: r.lastWorkingDay,
+              assetsReturned: r.assetsReturned,
+              toolsReturned: r.toolsReturned,
+              pendingTasksCleared: r.pendingTasksCleared,
+              finalSettlementAmount: Number(r.finalSettlementAmount),
+              settlementStatus:
+                (r.settlementStatus as 'pending' | 'calculated' | 'settled') || 'pending',
+              exitInterviewNotes: r.exitInterviewNotes ?? '',
+            });
+            setManaging(r);
+          },
+          canEdit: hasPermission('exit.update') || hasPermission('exit.approve'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('employees.delete') || hasPermission('exit.create'),
+          deleteDisabled: (r) => r.status !== 'submitted' && r.status !== 'withdrawn',
+          deleteTooltip: (r) =>
+            r.status === 'submitted' || r.status === 'withdrawn'
+              ? 'Delete'
+              : 'Approved/completed exit records are preserved',
+          onDownload: (r, format) =>
+            handleRecordDownload('employee_exit', r.id, format, `${r.employeeCode}_Exit_Clearance`),
+          canDownload: hasPermission('exit.read'),
+        }}
         exportFilename="revotek-employee-exits"
         emptyTitle="No active exit cases"
       />
@@ -236,6 +253,47 @@ export function EmployeeExitPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `Exit Clearance — ${viewing.employeeName}` : 'Exit Details'}
+        subtitle={viewing ? `Employee ID: ${viewing.employeeCode}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={EXIT_BADGE[viewing.status]}>
+              {viewing.status.replace(/_/g, ' ').toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Separation & Clearance',
+                  fields: [
+                    { label: 'Resignation Date', value: viewing.resignationDate },
+                    { label: 'Last Working Day', value: viewing.lastWorkingDay },
+                    { label: 'Notice Period', value: `${viewing.noticePeriodDays} days` },
+                    { label: 'Settlement Status', value: viewing.settlementStatus },
+                    { label: 'Final Settlement', value: `INR ${Number(viewing.finalSettlementAmount).toLocaleString('en-IN')}` },
+                    { label: 'Clearance Checks', value: `Assets: ${viewing.assetsReturned ? 'Yes' : 'No'} | Tools: ${viewing.toolsReturned ? 'Yes' : 'No'} | Tasks: ${viewing.pendingTasksCleared ? 'Yes' : 'No'}` },
+                    { label: 'Reason', value: viewing.reason, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="exit request"
+        recordLabel={deleteState.target?.employeeName}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

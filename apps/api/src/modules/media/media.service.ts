@@ -2,13 +2,16 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { v2 as cloudinary } from 'cloudinary';
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import type {
-  ConfirmMediaUploadInput,
-  MediaAssetItem,
-  MediaCategory,
-  MediaSignatureRequest,
-  MediaSignatureResponse,
-  MediaSignedUrlResponse,
+import {
+  isImageUpload,
+  MAX_DOCUMENT_UPLOAD_BYTES,
+  MAX_IMAGE_UPLOAD_BYTES,
+  type ConfirmMediaUploadInput,
+  type MediaAssetItem,
+  type MediaCategory,
+  type MediaSignatureRequest,
+  type MediaSignatureResponse,
+  type MediaSignedUrlResponse,
 } from '@revotek/shared';
 import { getEnv } from '../../config/env.js';
 import { getDb } from '../../db/index.js';
@@ -59,8 +62,8 @@ const BLOCKED_EXTENSIONS = new Set([
   '.scr',
 ]);
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_BYTES = MAX_IMAGE_UPLOAD_BYTES;
+const MAX_DOCUMENT_BYTES = MAX_DOCUMENT_UPLOAD_BYTES;
 
 interface ActorMeta {
   actorUserId: string;
@@ -81,7 +84,12 @@ function getValidatedCloudinaryConfig() {
   };
 }
 
-function validateUploadSecurity(input: MediaSignatureRequest): void {
+function validateUploadSecurity(input: {
+  category: MediaCategory;
+  filename: string;
+  mimeType: string;
+  bytes: number;
+}): void {
   const ext = path.extname(input.filename).toLowerCase();
   if (ext && BLOCKED_EXTENSIONS.has(ext)) {
     throw new BadRequestError(`Executable or active script file extension '${ext}' is blocked.`);
@@ -95,10 +103,16 @@ function validateUploadSecurity(input: MediaSignatureRequest): void {
     );
   }
 
-  const maxBytes = isDocCategory ? MAX_DOCUMENT_BYTES : MAX_IMAGE_BYTES;
-  if (input.bytes > maxBytes) {
+  if (isImageUpload(input.mimeType, input.filename)) {
+    if (input.bytes >= MAX_IMAGE_BYTES) {
+      throw new BadRequestError('Image size must be less than 500 KB.');
+    }
+    return;
+  }
+
+  if (input.bytes > MAX_DOCUMENT_BYTES) {
     throw new BadRequestError(
-      `File exceeds the maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`,
+      `File exceeds the maximum allowed size (${Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))} MB).`,
     );
   }
 }
@@ -173,10 +187,12 @@ export const mediaService = {
   },
 
   async registerUploadedAsset(input: ConfirmMediaUploadInput, meta: ActorMeta): Promise<MediaAssetItem> {
-    const ext = path.extname(input.originalFilename).toLowerCase();
-    if (ext && BLOCKED_EXTENSIONS.has(ext)) {
-      throw new BadRequestError(`Blocked file extension '${ext}'.`);
-    }
+    validateUploadSecurity({
+      category: input.category,
+      filename: input.originalFilename,
+      mimeType: input.mimeType,
+      bytes: input.bytes,
+    });
 
     const confidential = CONFIDENTIAL_CATEGORIES.has(input.category);
     const deliveryType = confidential ? 'authenticated' : input.deliveryType;

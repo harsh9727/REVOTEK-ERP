@@ -60,6 +60,18 @@ export const createPurchaseOrderSchema = z.object({
 });
 export type CreatePurchaseOrderInput = z.infer<typeof createPurchaseOrderSchema>;
 
+export const updateSupplierSchema = createSupplierSchema.partial();
+export type UpdateSupplierInput = z.infer<typeof updateSupplierSchema>;
+
+export const updatePurchaseRequestSchema = createPurchaseRequestSchema.partial();
+export type UpdatePurchaseRequestInput = z.infer<typeof updatePurchaseRequestSchema>;
+
+export const updatePurchaseOrderSchema = z.object({
+  expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  notes: z.string().trim().max(600).optional().or(z.literal('')),
+});
+export type UpdatePurchaseOrderInput = z.infer<typeof updatePurchaseOrderSchema>;
+
 export const goodsReceiptItemInputSchema = z.object({
   purchaseOrderItemId: z.string().uuid(),
   receivedQuantity: z.number().positive(),

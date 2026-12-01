@@ -23,6 +23,12 @@ export const createExpenseSchema = z.object({
 });
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 
+export const updateExpenseCategorySchema = createExpenseCategorySchema.partial();
+export type UpdateExpenseCategoryInput = z.infer<typeof updateExpenseCategorySchema>;
+
+export const updateExpenseSchema = createExpenseSchema.partial();
+export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
+
 export const recordCustomerPaymentSchema = z.object({
   invoiceDocumentId: z.string().uuid('Select an invoice'),
   paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { PayslipItem } from '@revotek/shared';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { PageHeader } from '@/components/shared/StateViews';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -16,6 +17,7 @@ import { apiGet } from '@/lib/api/client';
 
 export function PayslipsPage() {
   const [viewing, setViewing] = React.useState<PayslipItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const payslipsQuery = useQuery({
     queryKey: ['payroll', 'payslips'],
@@ -34,28 +36,11 @@ export function PayslipsPage() {
     { key: 'runStatus', header: 'Run Status', exportValue: (r) => r.runStatus, render: (r) => <Badge variant={r.runStatus === 'paid' ? 'success' : 'outline'}>{r.runStatus.toUpperCase()}</Badge> },
   ];
 
-  const rowActions: DataTableRowAction<PayslipItem>[] = [
-    {
-      label: 'View Breakdown',
-      onClick: (r) => setViewing(r),
-    },
-    {
-      label: 'Download Payslip PDF',
-      onClick: (r) => {
-        window.open(
-          `${clientEnv.VITE_API_BASE_URL}/payroll/payslips/${r.id}/pdf`,
-          '_blank',
-          'noopener,noreferrer',
-        );
-      },
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Payslips"
-        description="View monthly salary payslips with attendance, overtime, and statutory breakdown, and download PDF statements."
+        title="Employee Payslips"
+        description="View monthly earned pay, attendance proration, statutory deductions, and download individual payslips."
       />
 
       <DataTable
@@ -67,7 +52,23 @@ export function PayslipsPage() {
         onRetry={() => void payslipsQuery.refetch()}
         onRefresh={() => void payslipsQuery.refetch()}
         exportFilename="revotek-payslips"
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onDownload: (r, format) =>
+            handleRecordDownload('payslip', r.id, format, `${r.payslipNumber}_${r.employeeCode}_Payslip`),
+          extraActions: [
+            {
+              label: 'Open Legacy Payslip PDF',
+              onClick: (r) => {
+                window.open(
+                  `${clientEnv.VITE_API_BASE_URL}/payroll/payslips/${r.id}/pdf`,
+                  '_blank',
+                  'noopener,noreferrer',
+                );
+              },
+            },
+          ],
+        }}
         emptyTitle="No payslips generated yet"
       />
 

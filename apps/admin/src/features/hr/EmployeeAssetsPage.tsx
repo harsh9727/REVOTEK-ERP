@@ -15,10 +15,12 @@ import {
 } from '@revotek/shared';
 import { Plus, Wrench } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,6 +49,8 @@ export function EmployeeAssetsPage() {
 
   const [allocOpen, setAllocOpen] = React.useState(false);
   const [returning, setReturning] = React.useState<EmployeeAssetAllocationItem | null>(null);
+  const [viewing, setViewing] = React.useState<EmployeeAssetAllocationItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const assetsQuery = useQuery({
     queryKey: ['hr', 'assets'],
@@ -135,22 +139,6 @@ export function EmployeeAssetsPage() {
     { key: 'status', header: 'Status', exportValue: (r) => r.status, render: (r) => <Badge variant={STATUS_BADGE[r.status]}>{r.status.toUpperCase()}</Badge> },
   ];
 
-  const rowActions: DataTableRowAction<EmployeeAssetAllocationItem>[] = [
-    {
-      label: 'Acknowledge Receipt',
-      disabled: (r) => r.acknowledgedByEmployee,
-      onClick: (r) => ackMutation.mutate(r.id),
-    },
-    {
-      label: 'Record Return / Close',
-      disabled: (r) => r.status !== 'allocated' || !hasPermission('hr_assets.allocate'),
-      onClick: (r) => {
-        returnForm.reset({ returnedDate: today, status: 'returned', conditionOnReturn: 'good', notes: '' });
-        setReturning(r);
-      },
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -174,7 +162,26 @@ export function EmployeeAssetsPage() {
         onRetry={() => void assetsQuery.refetch()}
         onRefresh={() => void assetsQuery.refetch()}
         statusOptions={ASSET_ALLOCATION_STATUSES.map((s) => ({ value: s, label: s.toUpperCase() }))}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            returnForm.reset({ returnedDate: today, status: 'returned', conditionOnReturn: 'good', notes: '' });
+            setReturning(r);
+          },
+          canEdit: hasPermission('hr_assets.allocate'),
+          editDisabled: (r) => r.status !== 'allocated',
+          editTooltip: (r) => (r.status === 'allocated' ? 'Record Return / Update' : 'Already closed'),
+          onDownload: (r, format) =>
+            handleRecordDownload('asset_allocation', r.id, format, `${r.allocationNumber}_Asset_Allocation`),
+          canDownload: hasPermission('hr_assets.read'),
+          extraActions: [
+            {
+              label: 'Acknowledge Receipt',
+              disabled: (r) => r.acknowledgedByEmployee,
+              onClick: (r) => ackMutation.mutate(r.id),
+            },
+          ],
+        }}
         exportFilename="revotek-employee-assets"
         emptyTitle="No assets allocated yet"
       />
@@ -270,6 +277,37 @@ export function EmployeeAssetsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `Asset ${viewing.allocationNumber}` : 'Asset Allocation'}
+        subtitle={viewing ? `${viewing.employeeCode} — ${viewing.employeeName}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={STATUS_BADGE[viewing.status]}>{viewing.status.toUpperCase()}</Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Allocation Information',
+                  fields: [
+                    { label: 'Allocation #', value: viewing.allocationNumber },
+                    { label: 'Item', value: `${viewing.itemName} (${viewing.itemSku})` },
+                    { label: 'Category', value: viewing.category.replace(/_/g, ' ') },
+                    { label: 'Serial / Qty', value: viewing.serialNumber || String(viewing.quantity) },
+                    { label: 'Issued Date', value: viewing.allocatedDate },
+                    { label: 'Returned Date', value: viewing.returnedDate },
+                    { label: 'Issue Condition', value: viewing.conditionOnIssue },
+                    { label: 'Return Condition', value: viewing.conditionOnReturn },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

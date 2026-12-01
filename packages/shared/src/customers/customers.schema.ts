@@ -79,6 +79,21 @@ export const createServiceHistorySchema = z.object({
 });
 export type CreateServiceHistoryInput = z.infer<typeof createServiceHistorySchema>;
 
+export const updateCustomerSchema = createCustomerSchema.partial();
+export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;
+
+export const updateCustomerContactSchema = createCustomerContactSchema.partial();
+export type UpdateCustomerContactInput = z.infer<typeof updateCustomerContactSchema>;
+
+export const updateSiteSchema = createSiteSchema.partial();
+export type UpdateSiteInput = z.infer<typeof updateSiteSchema>;
+
+export const updateElevatorSchema = createElevatorSchema.partial();
+export type UpdateElevatorInput = z.infer<typeof updateElevatorSchema>;
+
+export const updateServiceHistorySchema = createServiceHistorySchema.partial();
+export type UpdateServiceHistoryInput = z.infer<typeof updateServiceHistorySchema>;
+
 export const listCustomersQuerySchema = paginationQuerySchema.extend({
   customerType: z.enum(['all', ...CUSTOMER_TYPES]).default('all'),
 });

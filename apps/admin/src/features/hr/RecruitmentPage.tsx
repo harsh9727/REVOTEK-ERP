@@ -25,6 +25,7 @@ import {
 } from '@revotek/shared';
 import { Briefcase, Plus, UserCheck } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import {
   DatePickerField,
@@ -33,8 +34,10 @@ import {
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -67,11 +70,26 @@ export function RecruitmentPage() {
   const { hasPermission } = useAuth();
 
   const [jobOpen, setJobOpen] = React.useState(false);
+  const [editingJob, setEditingJob] = React.useState<RecruitmentJobItem | null>(null);
+  const [viewingJob, setViewingJob] = React.useState<RecruitmentJobItem | null>(null);
+  const [viewingCand, setViewingCand] = React.useState<RecruitmentCandidateItem | null>(null);
+  const [viewingInt, setViewingInt] = React.useState<CandidateInterviewItem | null>(null);
   const [candOpen, setCandOpen] = React.useState(false);
   const [interviewCand, setInterviewCand] = React.useState<RecruitmentCandidateItem | null>(null);
   const [feedbackInt, setFeedbackInt] = React.useState<CandidateInterviewItem | null>(null);
   const [convertingCand, setConvertingCand] = React.useState<RecruitmentCandidateItem | null>(null);
   const [resumeFile, setResumeFile] = React.useState<File | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteCandState = useConfirmDeleteState<RecruitmentCandidateItem>({
+    buildUrl: (r) => `/hr/recruitment/candidates/${r.id}`,
+    invalidateKeys: [['hr', 'recruitment', 'candidates']],
+    successTitle: 'Candidate deleted',
+  });
+  const deleteJobState = useConfirmDeleteState<RecruitmentJobItem>({
+    buildUrl: (r) => `/hr/recruitment/jobs/${r.id}`,
+    invalidateKeys: [['hr', 'recruitment', 'jobs']],
+    successTitle: 'Job opening deleted',
+  });
 
   const jobsQuery = useQuery({
     queryKey: ['hr', 'recruitment', 'jobs'],
@@ -154,14 +172,18 @@ export function RecruitmentPage() {
   });
 
   const createJobMutation = useMutation({
-    mutationFn: (payload: CreateRecruitmentJobInput) => apiPost('/hr/recruitment/jobs', payload),
+    mutationFn: (payload: CreateRecruitmentJobInput) =>
+      editingJob
+        ? apiPatch(`/hr/recruitment/jobs/${editingJob.id}`, payload)
+        : apiPost('/hr/recruitment/jobs', payload),
     onSuccess: () => {
-      toast.success('Job vacancy published');
+      toast.success(editingJob ? 'Job vacancy updated' : 'Job vacancy published');
       setJobOpen(false);
+      setEditingJob(null);
       jobForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['hr', 'recruitment', 'jobs'] });
     },
-    onError: (err) => toast.error('Failed', err.message),
+    onError: (err) => toast.error('Failed to save job', err.message),
   });
 
   const createCandidateMutation = useMutation({
@@ -346,7 +368,20 @@ export function RecruitmentPage() {
               label: s.replace(/_/g, ' ').toUpperCase(),
             }))}
             exportFilename="revotek-candidates"
-            rowActions={candActions}
+            crudActions={{
+              onView: (r) => setViewingCand(r),
+              onEdit: (r) => stageMutation.mutate({ id: r.id, stage: 'selected' }),
+              canEdit: hasPermission('recruitment.update'),
+              editTooltip: 'Mark Selected / Update Stage',
+              editDisabled: (r) => r.stage === 'joined',
+              onDelete: (r) => deleteCandState.setTarget(r),
+              canDelete: hasPermission('recruitment.update'),
+              deleteDisabled: (r) => Boolean(r.linkedEmployeeId),
+              onDownload: (r, format) =>
+                handleRecordDownload('candidate', r.id, format, `Candidate_${r.candidateName}`),
+              canDownload: hasPermission('recruitment.read'),
+              extraActions: candActions,
+            }}
             emptyTitle="No candidates yet"
           />
         </TabsContent>
@@ -364,6 +399,29 @@ export function RecruitmentPage() {
               value: s,
               label: s.toUpperCase(),
             }))}
+            crudActions={{
+              onView: (r) => setViewingJob(r),
+              onEdit: (r) => {
+                setEditingJob(r);
+                jobForm.reset({
+                  title: r.title,
+                  departmentId: r.departmentId ?? null,
+                  designationId: r.designationId ?? null,
+                  requiredExperience: r.requiredExperience ?? '',
+                  requiredSkills: r.requiredSkills ?? '',
+                  description: r.description,
+                  openingsCount: r.openingsCount,
+                  status: r.status,
+                });
+                setJobOpen(true);
+              },
+              canEdit: hasPermission('recruitment.update'),
+              onDelete: (r) => deleteJobState.setTarget(r),
+              canDelete: hasPermission('recruitment.update'),
+              onDownload: (r, format) =>
+                handleRecordDownload('job_opening', r.id, format, `${r.jobCode}_Job_Opening`),
+              canDownload: hasPermission('recruitment.read'),
+            }}
             exportFilename="revotek-job-vacancies"
             emptyTitle="No job openings published"
           />
@@ -382,32 +440,41 @@ export function RecruitmentPage() {
               value: s,
               label: s.toUpperCase(),
             }))}
-            rowActions={[
-              {
-                label: 'Record Feedback',
-                disabled: () => !hasPermission('recruitment.update'),
-                onClick: (r) => {
-                  feedbackForm.reset({
-                    status: r.status === 'scheduled' ? 'completed' : r.status,
-                    feedback: r.feedback ?? '',
-                    rating: r.rating ?? 4,
-                  });
-                  setFeedbackInt(r);
-                },
+            crudActions={{
+              onView: (r) => setViewingInt(r),
+              onEdit: (r) => {
+                feedbackForm.reset({
+                  status: r.status === 'scheduled' ? 'completed' : r.status,
+                  feedback: r.feedback ?? '',
+                  rating: r.rating ?? 4,
+                });
+                setFeedbackInt(r);
               },
-            ]}
+              canEdit: hasPermission('recruitment.update'),
+              editTooltip: 'Record Feedback / Update',
+              onDownload: (r, format) =>
+                handleRecordDownload('interview', r.id, format, `Interview_${r.candidateName}`),
+              canDownload: hasPermission('recruitment.read'),
+            }}
             exportFilename="revotek-interviews"
             emptyTitle="No interviews scheduled"
           />
         </TabsContent>
       </Tabs>
 
-      {/* New Job Modal */}
-      <Dialog open={jobOpen} onOpenChange={setJobOpen}>
+      {/* New / Edit Job Modal */}
+      <Dialog
+        open={jobOpen}
+        onOpenChange={(open) => {
+          setJobOpen(open);
+          if (!open) setEditingJob(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Briefcase className="h-4 w-4 text-primary" /> New Job Vacancy
+              <Briefcase className="h-4 w-4 text-primary" />
+              {editingJob ? `Edit ${editingJob.jobCode}` : 'New Job Vacancy'}
             </DialogTitle>
             <DialogDescription>Publish an open position for Revotek Elevators.</DialogDescription>
           </DialogHeader>
@@ -591,6 +658,98 @@ export function RecruitmentPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingCand)}
+        onOpenChange={(o) => !o && setViewingCand(null)}
+        title={viewingCand?.candidateName ?? 'Candidate Profile'}
+        subtitle={viewingCand ? `${viewingCand.jobTitle} • Applied ${viewingCand.appliedDate}` : undefined}
+        sections={
+          viewingCand
+            ? [
+                {
+                  title: 'Candidate Details',
+                  fields: [
+                    { label: 'Full Name', value: viewingCand.candidateName },
+                    { label: 'Pipeline Stage', value: viewingCand.stage.replace(/_/g, ' ') },
+                    { label: 'Email', value: viewingCand.email },
+                    { label: 'Phone', value: viewingCand.phone },
+                    { label: 'Experience', value: viewingCand.experienceSummary },
+                    { label: 'Skills', value: viewingCand.skills },
+                    { label: 'Notes', value: viewingCand.notes, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingJob)}
+        onOpenChange={(o) => !o && setViewingJob(null)}
+        title={viewingJob?.title ?? 'Job Opening'}
+        subtitle={viewingJob ? `Code: ${viewingJob.jobCode}` : undefined}
+        sections={
+          viewingJob
+            ? [
+                {
+                  title: 'Requisition Details',
+                  fields: [
+                    { label: 'Job Code', value: viewingJob.jobCode },
+                    { label: 'Status', value: viewingJob.status },
+                    { label: 'Department', value: viewingJob.departmentName },
+                    { label: 'Openings', value: String(viewingJob.openingsCount) },
+                    { label: 'Required Experience', value: viewingJob.requiredExperience },
+                    { label: 'Required Skills', value: viewingJob.requiredSkills },
+                    { label: 'Description', value: viewingJob.description, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingInt)}
+        onOpenChange={(o) => !o && setViewingInt(null)}
+        title={viewingInt ? `Interview — ${viewingInt.candidateName}` : 'Interview Details'}
+        subtitle={viewingInt?.jobTitle}
+        sections={
+          viewingInt
+            ? [
+                {
+                  title: 'Interview Details',
+                  fields: [
+                    { label: 'Scheduled At', value: viewingInt.scheduledAt.slice(0, 16).replace('T', ' ') },
+                    { label: 'Mode', value: viewingInt.mode },
+                    { label: 'Interviewer', value: viewingInt.interviewerName },
+                    { label: 'Status', value: viewingInt.status },
+                    { label: 'Rating', value: viewingInt.rating ? `${viewingInt.rating}/5` : '—' },
+                    { label: 'Feedback', value: viewingInt.feedback, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteCandState.target)}
+        onOpenChange={(o) => !o && deleteCandState.setTarget(null)}
+        entityName="candidate"
+        recordLabel={deleteCandState.target?.candidateName}
+        isLoading={deleteCandState.isDeleting}
+        onConfirm={deleteCandState.confirm}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteJobState.target)}
+        onOpenChange={(o) => !o && deleteJobState.setTarget(null)}
+        entityName="job opening"
+        recordLabel={deleteJobState.target?.title}
+        isLoading={deleteJobState.isDeleting}
+        onConfirm={deleteJobState.confirm}
+      />
     </div>
   );
 }

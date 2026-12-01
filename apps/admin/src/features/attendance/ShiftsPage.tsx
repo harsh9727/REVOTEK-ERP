@@ -13,10 +13,13 @@ import {
 } from '@revotek/shared';
 import { ArrowLeftRight, Plus } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, DatePickerField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -49,6 +52,13 @@ export function ShiftsPage() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [changeOpen, setChangeOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<ShiftItem | null>(null);
+  const [viewing, setViewing] = React.useState<ShiftItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<ShiftItem>({
+    buildUrl: (r) => `/attendance/shifts/${r.id}`,
+    invalidateKeys: [['attendance', 'shifts']],
+    successTitle: 'Shift deleted',
+  });
 
   const shiftsQuery = useQuery({
     queryKey: ['attendance', 'shifts'],
@@ -163,17 +173,6 @@ export function ShiftsPage() {
     { key: 'isActive', header: 'Status', exportValue: (r) => (r.isActive ? 'Active' : 'Inactive'), render: (r) => <Badge variant={r.isActive ? 'success' : 'secondary'}>{r.isActive ? 'Active' : 'Inactive'}</Badge> },
   ];
 
-  const rowActions: DataTableRowAction<ShiftItem>[] = [
-    {
-      label: 'Edit Shift',
-      disabled: () => !hasPermission('shifts.update'),
-      onClick: (r) => {
-        setEditing(r);
-        setDialogOpen(true);
-      },
-    },
-  ];
-
   const changeColumns: DataTableColumn<ShiftChangeRequestItem>[] = [
     { key: 'employeeName', header: 'Employee', exportValue: (r) => r.employeeName, render: (r) => `${r.employeeCode} — ${r.employeeName}` },
     { key: 'requestedShiftName', header: 'Requested Shift', exportValue: (r) => r.requestedShiftName, render: (r) => `${r.currentShiftName ?? 'Default'} → ${r.requestedShiftName}` },
@@ -213,7 +212,19 @@ export function ShiftsPage() {
             isLoading={shiftsQuery.isLoading}
             isError={shiftsQuery.isError}
             errorMessage={shiftsQuery.error?.message}
-            rowActions={rowActions}
+            crudActions={{
+              onView: (r) => setViewing(r),
+              onEdit: (r) => {
+                setEditing(r);
+                setDialogOpen(true);
+              },
+              canEdit: hasPermission('shifts.update'),
+              onDelete: (r) => deleteState.setTarget(r),
+              canDelete: hasPermission('shifts.update'),
+              onDownload: (r, format) =>
+                handleRecordDownload('shift', r.id, format, `${r.code}_Shift_Schedule`),
+              canDownload: hasPermission('shifts.read'),
+            }}
             exportFilename="revotek-shifts"
           />
         </TabsContent>
@@ -296,6 +307,48 @@ export function ShiftsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.name ?? 'Shift Details'}
+        subtitle={viewing ? `Code: ${viewing.code}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={viewing.isActive ? 'success' : 'secondary'}>
+              {viewing.isActive ? 'ACTIVE' : 'INACTIVE'}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+              {
+                title: 'Shift Configuration',
+                fields: [
+                  { label: 'Code', value: viewing.code },
+                  { label: 'Timings', value: `${viewing.startTime} → ${viewing.endTime}` },
+                  { label: 'Grace Period', value: `${viewing.graceMinutes} mins` },
+                  { label: 'Break Duration', value: `${viewing.breakMinutes} mins` },
+                  {
+                    label: 'Overtime',
+                    value: viewing.overtimeEnabled ? `${viewing.overtimeRateMultiplier}x` : 'Disabled',
+                  },
+                ],
+              },
+            ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="shift"
+        recordLabel={deleteState.target?.name}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

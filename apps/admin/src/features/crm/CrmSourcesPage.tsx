@@ -8,10 +8,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function CrmSourcesPage() {
@@ -30,6 +33,13 @@ export function CrmSourcesPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<LeadSourceItem | null>(null);
+  const [viewing, setViewing] = React.useState<LeadSourceItem | null>(null);
+  const deleteState = useConfirmDeleteState<LeadSourceItem>({
+    buildUrl: (r) => `/crm/sources/${r.id}`,
+    invalidateKeys: [['crm', 'sources']],
+    successTitle: 'Lead source deleted',
+  });
 
   const sourcesQuery = useQuery({
     queryKey: ['crm', 'sources'],
@@ -42,14 +52,18 @@ export function CrmSourcesPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateLeadSourceInput) => apiPost('/crm/sources', payload),
+    mutationFn: (payload: CreateLeadSourceInput) =>
+      editing
+        ? apiPatch(`/crm/sources/${editing.id}`, payload)
+        : apiPost('/crm/sources', payload),
     onSuccess: () => {
-      toast.success('Lead source added');
+      toast.success(editing ? 'Lead source updated' : 'Lead source added');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['crm', 'sources'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const columns: DataTableColumn<LeadSourceItem>[] = [
@@ -101,15 +115,32 @@ export function CrmSourcesPage() {
         isError={sourcesQuery.isError}
         errorMessage={sourcesQuery.error?.message}
         onRetry={() => void sourcesQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({ code: r.code, name: r.name, isActive: r.isActive });
+            setOpen(true);
+          },
+          canEdit: hasPermission('leads.create'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('leads.create'),
+        }}
         exportFilename="revotek-lead-sources"
         emptyTitle="No lead sources configured"
         emptyDescription="Add acquisition channels to analyze CRM ROI."
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Lead Source</DialogTitle>
+            <DialogTitle>{editing ? `Edit ${editing.code}` : 'Add Lead Source'}</DialogTitle>
             <DialogDescription>Configure inquiry channel code and name.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -123,6 +154,37 @@ export function CrmSourcesPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.name ?? 'Lead Source'}
+        subtitle={viewing ? `Code: ${viewing.code}` : undefined}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Channel Information',
+                  fields: [
+                    { label: 'Code', value: viewing.code },
+                    { label: 'Source Name', value: viewing.name },
+                    { label: 'Linked Leads', value: String(viewing.leadCount) },
+                    { label: 'Status', value: viewing.isActive ? 'Active' : 'Inactive' },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="lead source"
+        recordLabel={deleteState.target?.name}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

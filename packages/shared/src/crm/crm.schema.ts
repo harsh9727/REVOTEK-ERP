@@ -73,6 +73,15 @@ export const createFollowUpSchema = z.object({
 });
 export type CreateFollowUpInput = z.infer<typeof createFollowUpSchema>;
 
+export const updateLeadSourceSchema = createLeadSourceSchema.partial();
+export type UpdateLeadSourceInput = z.infer<typeof updateLeadSourceSchema>;
+
+export const updateLeadSchema = createLeadSchema.partial();
+export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
+
+export const updateFollowUpSchema = createFollowUpSchema.partial();
+export type UpdateFollowUpInput = z.infer<typeof updateFollowUpSchema>;
+
 export const listLeadsQuerySchema = paginationQuerySchema.extend({
   stage: z.enum(['all', ...LEAD_STAGES]).default('all'),
   sourceId: z.string().uuid().optional(),

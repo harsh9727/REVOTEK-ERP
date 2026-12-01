@@ -19,13 +19,13 @@ import {
 } from '@revotek/shared';
 import { UserPlus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
   type DataTableColumn,
   type DataTableQueryState,
-  type DataTableRowAction,
 } from '@/components/shared/DataTable';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import {
   DatePickerField,
   FileUploadField,
@@ -414,23 +414,7 @@ export function EmployeesPage() {
     },
   ];
 
-  const rowActions: DataTableRowAction<EmployeeItem>[] = [
-    { label: 'View 360° Profile (12 Tabs)', onClick: (r) => setViewingId(r.id) },
-    {
-      label: 'Edit Profile',
-      disabled: () => !hasPermission('employees.update'),
-      onClick: (r) => {
-        setEditing(r);
-        setFormOpen(true);
-      },
-    },
-    {
-      label: 'Archive Employee',
-      destructive: true,
-      disabled: (r) => r.status === 'archived' || !hasPermission('employees.delete'),
-      onClick: (r) => setArchiving(r),
-    },
-  ];
+  const handleRecordDownload = useRecordDownload();
 
   const bundle = profileQuery.data?.data;
 
@@ -527,7 +511,20 @@ export function EmployeesPage() {
           value: s,
           label: s.replace(/_/g, ' ').toUpperCase(),
         }))}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewingId(r.id),
+          onEdit: (r) => {
+            setEditing(r);
+            setFormOpen(true);
+          },
+          canEdit: hasPermission('employees.update'),
+          onDelete: (r) => setArchiving(r),
+          canDelete: hasPermission('employees.delete'),
+          deleteDisabled: (r) => r.status === 'archived',
+          onDownload: (r, format) =>
+            handleRecordDownload('employee', r.id, format, `${r.employeeCode}_Employee_Profile`),
+          canDownload: hasPermission('employees.read'),
+        }}
         exportFilename="revotek-employees"
       />
 
@@ -662,7 +659,7 @@ export function EmployeesPage() {
 
             <FileUploadField
               id="employee-profile-photo"
-              label="Profile Photo (JPEG / PNG / WEBP)"
+              label="Profile Photo (JPEG / PNG / WEBP, < 500 KB)"
               accept="image/jpeg,image/png,image/webp"
               selectedFilename={photoFile?.name}
               onFileSelect={setPhotoFile}
@@ -866,16 +863,15 @@ export function EmployeesPage() {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+        <ConfirmDeleteDialog
         open={Boolean(archiving)}
         onOpenChange={(o) => !o && setArchiving(null)}
-        title="Archive Employee?"
-        description={`Archiving ${archiving?.fullName} disables linked ERP/mobile login access while retaining payroll, leave, and audit history.`}
-        variant="destructive"
-        confirmLabel="Archive"
+        title="Confirm Delete / Deactivate"
+        confirmLabel="Confirm Delete"
+        description={`Are you sure you want to deactivate '${archiving?.fullName ?? ''}'? Employees with attendance, payroll, or asset history are deactivated rather than permanently erased so business history remains intact.`}
         isLoading={archiveMutation.isPending}
         onConfirm={() => {
-          if (archiving) archiveMutation.mutate(archiving.id);
+          if (archiving && !archiveMutation.isPending) archiveMutation.mutate(archiving.id);
         }}
       />
     </div>

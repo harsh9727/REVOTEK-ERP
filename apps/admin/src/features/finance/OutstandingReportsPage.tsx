@@ -1,11 +1,14 @@
+import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { OutstandingItem } from '@revotek/shared';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { Badge } from '@/components/ui/badge';
 import { apiGet } from '@/lib/api/client';
 
 export function OutstandingReportsPage({ mode }: { mode: 'outstanding' | 'reports' }) {
+  const [viewing, setViewing] = React.useState<OutstandingItem | null>(null);
   const outstandingQuery = useQuery({
     queryKey: ['finance', 'outstanding'],
     queryFn: () => apiGet<OutstandingItem[]>('/finance/outstanding'),
@@ -50,8 +53,34 @@ export function OutstandingReportsPage({ mode }: { mode: 'outstanding' | 'report
         onRetry={() => void outstandingQuery.refetch()}
         onRefresh={() => void outstandingQuery.refetch()}
         exportFilename={mode === 'reports' ? 'revotek-financial-report' : 'revotek-outstanding-payments'}
+        crudActions={{
+          onView: (r) => setViewing(r),
+        }}
         emptyTitle="No outstanding balances"
         emptyDescription="All customer and supplier invoices are currently settled."
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.documentNumber} — ${viewing.partyName}` : 'Outstanding Balance'}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Receivable / Payable Summary',
+                  fields: [
+                    { label: 'Type', value: viewing.kind.toUpperCase() },
+                    { label: 'Due Date', value: viewing.dueDate },
+                    { label: 'Total Amount', value: `INR ${Number(viewing.totalAmount).toLocaleString('en-IN')}` },
+                    { label: 'Paid Amount', value: `INR ${Number(viewing.paidAmount).toLocaleString('en-IN')}` },
+                    { label: 'Balance Due', value: `INR ${viewing.balanceDue.toLocaleString('en-IN')}` },
+                    { label: 'Status', value: viewing.status },
+                  ],
+                },
+              ]
+            : []
+        }
       />
     </div>
   );

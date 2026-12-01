@@ -14,7 +14,8 @@ import {
 } from '@revotek/shared';
 import { Award, Plus, Target } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import {
   CheckboxField,
   DatePickerField,
@@ -24,6 +25,7 @@ import {
 } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -51,6 +53,17 @@ export function PerformanceManagementPage() {
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [goalOpen, setGoalOpen] = React.useState(false);
   const [viewing, setViewing] = React.useState<PerformanceReviewItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteReviewState = useConfirmDeleteState<PerformanceReviewItem>({
+    buildUrl: (r) => `/hr/performance-reviews/${r.id}`,
+    invalidateKeys: [['hr', 'performance-reviews']],
+    successTitle: 'Performance review deleted',
+  });
+  const deleteGoalState = useConfirmDeleteState<PerformanceGoalItem>({
+    buildUrl: (r) => `/hr/goals/${r.id}`,
+    invalidateKeys: [['hr', 'goals']],
+    successTitle: 'KPI goal deleted',
+  });
 
   const reviewsQuery = useQuery({
     queryKey: ['hr', 'performance-reviews'],
@@ -190,18 +203,6 @@ export function PerformanceManagementPage() {
     },
   ];
 
-  const reviewActions: DataTableRowAction<PerformanceReviewItem>[] = [
-    {
-      label: 'View Verified Metrics & Details',
-      onClick: (r) => setViewing(r),
-    },
-    {
-      label: 'Mark Acknowledged',
-      disabled: (r) => r.status === 'acknowledged' || !hasPermission('performance.update'),
-      onClick: (r) => statusMutation.mutate({ id: r.id, status: 'acknowledged' }),
-    },
-  ];
-
   const goalColumns: DataTableColumn<PerformanceGoalItem>[] = [
     { key: 'employeeName', header: 'Employee', exportValue: (r) => r.employeeName, render: (r) => `${r.employeeCode} — ${r.employeeName}` },
     { key: 'reviewPeriod', header: 'Cycle', exportValue: (r) => r.reviewPeriod, render: (r) => r.reviewPeriod },
@@ -248,7 +249,26 @@ export function PerformanceManagementPage() {
               value: s,
               label: s.toUpperCase(),
             }))}
-            rowActions={reviewActions}
+            crudActions={{
+              onView: (r) => setViewing(r),
+              onEdit: (r) => statusMutation.mutate({ id: r.id, status: 'acknowledged' }),
+              canEdit: hasPermission('performance.update'),
+              editTooltip: 'Acknowledge / Update Review',
+              editDisabled: (r) => r.status === 'acknowledged',
+              onDelete: (r) => deleteReviewState.setTarget(r),
+              canDelete: hasPermission('performance.update'),
+              deleteDisabled: (r) => r.status !== 'draft',
+              deleteTooltip: (r) =>
+                r.status === 'draft' ? 'Delete' : 'Only draft reviews can be deleted',
+              onDownload: (r, format) =>
+                handleRecordDownload(
+                  'performance_review',
+                  r.id,
+                  format,
+                  `${r.employeeCode}_Performance`,
+                ),
+              canDownload: hasPermission('performance.read'),
+            }}
             exportFilename="revotek-performance-reviews"
           />
         </TabsContent>
@@ -258,13 +278,17 @@ export function PerformanceManagementPage() {
             data={goalsQuery.data?.data ?? []}
             columns={goalColumns}
             isLoading={goalsQuery.isLoading}
-            rowActions={[
-              {
-                label: 'Mark Achieved',
-                disabled: (r) => r.status === 'achieved' || !hasPermission('performance.update'),
-                onClick: (r) => markGoalAchieved.mutate(r),
-              },
-            ]}
+            crudActions={{
+              onEdit: (r) => markGoalAchieved.mutate(r),
+              canEdit: hasPermission('performance.update'),
+              editTooltip: 'Mark Goal Achieved',
+              editDisabled: (r) => r.status === 'achieved',
+              onDelete: (r) => deleteGoalState.setTarget(r),
+              canDelete: hasPermission('performance.update'),
+              onDownload: (r, format) =>
+                handleRecordDownload('goal', r.id, format, `${r.employeeCode}_Goal`),
+              canDownload: hasPermission('performance.read'),
+            }}
             exportFilename="revotek-performance-goals"
           />
         </TabsContent>
@@ -387,6 +411,23 @@ export function PerformanceManagementPage() {
           ) : null}
         </DialogContent>
       </Dialog>
+      <ConfirmDeleteDialog
+        open={Boolean(deleteReviewState.target)}
+        onOpenChange={(o) => !o && deleteReviewState.setTarget(null)}
+        entityName="performance review"
+        recordLabel={deleteReviewState.target?.employeeName}
+        isLoading={deleteReviewState.isDeleting}
+        onConfirm={deleteReviewState.confirm}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteGoalState.target)}
+        onOpenChange={(o) => !o && deleteGoalState.setTarget(null)}
+        entityName="KPI goal"
+        recordLabel={deleteGoalState.target?.title}
+        isLoading={deleteGoalState.isDeleting}
+        onConfirm={deleteGoalState.confirm}
+      />
     </div>
   );
 }

@@ -14,8 +14,10 @@ import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,6 +36,9 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [viewingAdvance, setViewingAdvance] = React.useState<SalaryAdvanceItem | null>(null);
+  const [viewingLoan, setViewingLoan] = React.useState<EmployeeLoanItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const advancesQuery = useQuery({
     queryKey: ['payroll', 'advances'],
@@ -132,9 +137,29 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
       />
 
       {mode === 'advances' ? (
-        <DataTable data={advancesQuery.data?.data ?? []} columns={advColumns} isLoading={advancesQuery.isLoading} exportFilename="revotek-salary-advances" />
+        <DataTable
+          data={advancesQuery.data?.data ?? []}
+          columns={advColumns}
+          isLoading={advancesQuery.isLoading}
+          crudActions={{
+            onView: (r) => setViewingAdvance(r),
+            onDownload: (r, format) =>
+              handleRecordDownload('advance_loan', r.id, format, `${r.advanceNumber}_${r.employeeCode}_Advance`),
+          }}
+          exportFilename="revotek-salary-advances"
+        />
       ) : (
-        <DataTable data={loansQuery.data?.data ?? []} columns={loanColumns} isLoading={loansQuery.isLoading} exportFilename="revotek-employee-loans" />
+        <DataTable
+          data={loansQuery.data?.data ?? []}
+          columns={loanColumns}
+          isLoading={loansQuery.isLoading}
+          crudActions={{
+            onView: (r) => setViewingLoan(r),
+            onDownload: (r, format) =>
+              handleRecordDownload('advance_loan', r.id, format, `${r.loanNumber}_${r.employeeCode}_Loan`),
+          }}
+          exportFilename="revotek-employee-loans"
+        />
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -175,6 +200,78 @@ export function AdvancesLoansPage({ mode }: { mode: 'advances' | 'loans' }) {
           )}
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingAdvance)}
+        onOpenChange={(o) => !o && setViewingAdvance(null)}
+        title={viewingAdvance?.advanceNumber ?? 'Salary Advance'}
+        subtitle={
+          viewingAdvance ? `${viewingAdvance.employeeCode} — ${viewingAdvance.employeeName}` : undefined
+        }
+        badge={
+          viewingAdvance ? (
+            <Badge variant={viewingAdvance.status === 'recovered' ? 'success' : 'warning'}>
+              {viewingAdvance.status.toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewingAdvance
+            ? [
+                {
+                  title: 'Advance Summary',
+                  fields: [
+                    { label: 'Advance Number', value: viewingAdvance.advanceNumber },
+                    { label: 'Advance Date', value: viewingAdvance.advanceDate },
+                    { label: 'Amount', value: `₹${Number(viewingAdvance.amount).toLocaleString('en-IN')}` },
+                    {
+                      label: 'Monthly Installment',
+                      value: viewingAdvance.recoveryInstallmentAmount
+                        ? `₹${Number(viewingAdvance.recoveryInstallmentAmount).toLocaleString('en-IN')}`
+                        : 'Full Balance',
+                    },
+                    {
+                      label: 'Recovered Amount',
+                      value: `₹${Number(viewingAdvance.recoveredAmount).toLocaleString('en-IN')}`,
+                    },
+                    { label: 'Reason', value: viewingAdvance.reason, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingLoan)}
+        onOpenChange={(o) => !o && setViewingLoan(null)}
+        title={viewingLoan?.loanNumber ?? 'Employee Loan'}
+        subtitle={viewingLoan ? `${viewingLoan.employeeCode} — ${viewingLoan.employeeName}` : undefined}
+        badge={
+          viewingLoan ? (
+            <Badge variant={viewingLoan.status === 'closed' ? 'success' : 'outline'}>
+              {viewingLoan.status.toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewingLoan
+            ? [
+                {
+                  title: 'Loan & Repayment Schedule',
+                  fields: [
+                    { label: 'Loan Number', value: viewingLoan.loanNumber },
+                    { label: 'Disbursed Date', value: viewingLoan.disbursedDate },
+                    { label: 'Principal Amount', value: `₹${Number(viewingLoan.principalAmount).toLocaleString('en-IN')}` },
+                    { label: 'Monthly EMI', value: `₹${Number(viewingLoan.monthlyEmi).toLocaleString('en-IN')}` },
+                    { label: 'Remaining Balance', value: `₹${Number(viewingLoan.remainingBalance).toLocaleString('en-IN')}` },
+                    { label: 'Purpose / Reason', value: viewingLoan.reason, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

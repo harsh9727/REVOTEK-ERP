@@ -17,12 +17,11 @@ import {
 } from '@revotek/shared';
 import { AlertTriangle, CheckCircle2, ClipboardPlus, MessageSquare, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
   type DataTableColumn,
   type DataTableQueryState,
-  type DataTableRowAction,
 } from '@/components/shared/DataTable';
 import {
   DatePickerField,
@@ -33,6 +32,7 @@ import {
 } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -153,6 +153,7 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
   const [createOpen, setCreateOpen] = React.useState(mode === 'create');
   const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(null);
   const [archivingTask, setArchivingTask] = React.useState<TaskItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
   const [commentText, setCommentText] = React.useState('');
   const [attachmentFile, setAttachmentFile] = React.useState<File | null>(null);
   const [uploadingAttachment, setUploadingAttachment] = React.useState(false);
@@ -342,19 +343,6 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
     },
   ];
 
-  const rowActions: DataTableRowAction<TaskItem>[] = [
-    { label: 'View Details & History', onClick: (row) => setSelectedTaskId(row.id) },
-    ...(hasPermission('tasks.update')
-      ? [
-          {
-            label: 'Archive Task',
-            destructive: true,
-            onClick: (row: TaskItem) => setArchivingTask(row),
-          },
-        ]
-      : []),
-  ];
-
   const overdueCount = rows.filter((r) => r.isOverdue).length;
   const completedCount = rows.filter((r) => r.status === 'completed' || r.status === 'verified').length;
 
@@ -417,7 +405,17 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
         }))}
         exportFilename={`revotek-tasks-${mode}`}
         canExport={hasPermission('tasks.export')}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (row) => setSelectedTaskId(row.id),
+          onEdit: (row) => setSelectedTaskId(row.id),
+          canEdit: hasPermission('tasks.update'),
+          editTooltip: 'Update Status / Manage Task',
+          onDelete: (row) => setArchivingTask(row),
+          canDelete: hasPermission('tasks.update'),
+          deleteTooltip: 'Archive Task',
+          onDownload: (row, format) =>
+            handleRecordDownload('task', row.id, format, `${row.taskNumber}_Task`),
+        }}
         totalItems={tasksQuery.data?.meta.pagination?.totalItems ?? 0}
         queryState={queryState}
         onQueryChange={setQueryState}
@@ -590,7 +588,7 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
                 <div className="space-y-2">
                   <FileUploadField
                     id="task-photo-upload"
-                    label="Attach Field Photo (JPG, PNG, WebP)"
+                    label="Attach Field Photo (JPG, PNG, WebP, < 500 KB)"
                     accept=".jpg,.jpeg,.png,.webp"
                     selectedFilename={attachmentFile?.name}
                     onFileSelect={setAttachmentFile}
@@ -630,13 +628,12 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+        <ConfirmDeleteDialog
         open={Boolean(archivingTask)}
         onOpenChange={(open) => !open && setArchivingTask(null)}
-        title="Archive Task"
-        description={`Archive ${archivingTask?.taskNumber} (${archivingTask?.title})?`}
-        confirmLabel="Archive"
-        variant="destructive"
+        entityName="task"
+        recordLabel={archivingTask ? `${archivingTask.taskNumber} (${archivingTask.title})` : undefined}
+        description="Archiving this task removes it from active field queues while preserving audit history. Please review before proceeding."
         isLoading={archiveMutation.isPending}
         onConfirm={() => {
           if (archivingTask) archiveMutation.mutate(archivingTask.id);

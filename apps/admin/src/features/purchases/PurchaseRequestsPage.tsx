@@ -10,10 +10,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,6 +43,14 @@ export function PurchaseRequestsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<PurchaseRequestItem | null>(null);
+  const [viewing, setViewing] = React.useState<PurchaseRequestItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<PurchaseRequestItem>({
+    buildUrl: (r) => `/purchases/requests/${r.id}`,
+    invalidateKeys: [['purchases', 'requests']],
+    successTitle: 'Purchase request deleted',
+  });
 
   const requestsQuery = useQuery({
     queryKey: ['purchases', 'requests'],
@@ -68,14 +79,18 @@ export function PurchaseRequestsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreatePurchaseRequestInput) => apiPost('/purchases/requests', payload),
+    mutationFn: (payload: CreatePurchaseRequestInput) =>
+      editing
+        ? apiPatch(`/purchases/requests/${editing.id}`, payload)
+        : apiPost('/purchases/requests', payload),
     onSuccess: () => {
-      toast.success('Purchase request submitted');
+      toast.success(editing ? 'Purchase request updated' : 'Purchase request submitted');
       setOpen(false);
+      setEditing(null);
       form.reset({ requestedDate: today, requiredByDate: today, departmentId: null, notes: '' });
       void queryClient.invalidateQueries({ queryKey: ['purchases', 'requests'] });
     },
-    onError: (err) => toast.error('Submission failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const decideMutation = useMutation({
@@ -137,14 +152,41 @@ export function PurchaseRequestsPage() {
         onRetry={() => void requestsQuery.refetch()}
         onRefresh={() => void requestsQuery.refetch()}
         exportFilename="revotek-purchase-requests"
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              requestedDate: r.requestedDate,
+              requiredByDate: r.requiredByDate,
+              departmentId: departments.find((d) => d.name === r.departmentName)?.id ?? null,
+              notes: r.notes,
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('purchases.approve'),
+          editDisabled: (r) => r.status !== 'draft' && r.status !== 'pending_approval',
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('purchases.approve'),
+          deleteDisabled: (r) => r.status !== 'draft' && r.status !== 'pending_approval',
+          onDownload: (r, format) =>
+            handleRecordDownload('purchase_request', r.id, format, `${r.requestNumber}_Purchase_Request`),
+          canDownload: hasPermission('purchases.read'),
+          extraActions: rowActions,
+        }}
         emptyTitle="No purchase requests"
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>New Purchase Request</DialogTitle>
+            <DialogTitle>{editing ? `Edit ${editing.requestNumber}` : 'New Purchase Request'}</DialogTitle>
             <DialogDescription>Submit an internal requisition for spare parts or materials.</DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={form.handleSubmit((data) => createMutation.mutate(data))}>
@@ -172,6 +214,43 @@ export function PurchaseRequestsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `PR ${viewing.requestNumber}` : 'Purchase Request'}
+        subtitle={viewing?.departmentName ?? 'General'}
+        badge={
+          viewing ? (
+            <Badge variant={PR_BADGE[viewing.status]}>{viewing.status.replace('_', ' ').toUpperCase()}</Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Requisition Details',
+                  fields: [
+                    { label: 'Request Number', value: viewing.requestNumber },
+                    { label: 'Department', value: viewing.departmentName ?? 'General' },
+                    { label: 'Requested Date', value: viewing.requestedDate },
+                    { label: 'Required By Date', value: viewing.requiredByDate },
+                    { label: 'Requirements', value: viewing.notes, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="purchase request"
+        recordLabel={deleteState.target?.requestNumber}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

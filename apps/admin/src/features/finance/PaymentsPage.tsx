@@ -16,8 +16,10 @@ import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -36,6 +38,9 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [viewingCust, setViewingCust] = React.useState<CustomerPaymentItem | null>(null);
+  const [viewingSup, setViewingSup] = React.useState<SupplierPaymentItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const custPayQuery = useQuery({
     queryKey: ['finance', 'customer-payments'],
@@ -155,6 +160,12 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
           errorMessage={custPayQuery.error?.message}
           onRetry={() => void custPayQuery.refetch()}
           onRefresh={() => void custPayQuery.refetch()}
+          crudActions={{
+            onView: (r) => setViewingCust(r),
+            onDownload: (r, format) =>
+              handleRecordDownload('customer_payment', r.id, format, `${r.receiptNumber}_Customer_Receipt`),
+            canDownload: hasPermission('payments.read'),
+          }}
           exportFilename="revotek-customer-payments"
           emptyTitle="No customer receipts recorded"
         />
@@ -167,6 +178,12 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
           errorMessage={supPayQuery.error?.message}
           onRetry={() => void supPayQuery.refetch()}
           onRefresh={() => void supPayQuery.refetch()}
+          crudActions={{
+            onView: (r) => setViewingSup(r),
+            onDownload: (r, format) =>
+              handleRecordDownload('supplier_payment', r.id, format, `${r.voucherNumber}_Supplier_Voucher`),
+            canDownload: hasPermission('payments.read'),
+          }}
           exportFilename="revotek-supplier-payments"
           emptyTitle="No supplier payments recorded"
         />
@@ -243,6 +260,52 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
           )}
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingCust)}
+        onOpenChange={(o) => !o && setViewingCust(null)}
+        title={viewingCust ? `Receipt ${viewingCust.receiptNumber}` : 'Customer Receipt'}
+        subtitle={viewingCust?.customerName}
+        sections={
+          viewingCust
+            ? [
+                {
+                  title: 'Receipt Details',
+                  fields: [
+                    { label: 'Invoice #', value: viewingCust.invoiceNumber },
+                    { label: 'Payment Date', value: viewingCust.paymentDate },
+                    { label: 'Amount', value: `INR ${Number(viewingCust.amount).toLocaleString('en-IN')}` },
+                    { label: 'Mode', value: viewingCust.paymentMode.replace(/_/g, ' ') },
+                    { label: 'Reference No', value: viewingCust.referenceNo },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingSup)}
+        onOpenChange={(o) => !o && setViewingSup(null)}
+        title={viewingSup ? `Voucher ${viewingSup.voucherNumber}` : 'Supplier Payment'}
+        subtitle={viewingSup?.supplierName}
+        sections={
+          viewingSup
+            ? [
+                {
+                  title: 'Payment Voucher Details',
+                  fields: [
+                    { label: 'Invoice #', value: viewingSup.invoiceNumber },
+                    { label: 'Payment Date', value: viewingSup.paymentDate },
+                    { label: 'Amount', value: `INR ${Number(viewingSup.amount).toLocaleString('en-IN')}` },
+                    { label: 'Mode', value: viewingSup.paymentMode.replace(/_/g, ' ') },
+                    { label: 'Reference No', value: viewingSup.referenceNo },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

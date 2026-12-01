@@ -12,8 +12,10 @@ import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -32,6 +34,8 @@ export function GoodsReceiptsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [viewing, setViewing] = React.useState<GoodsReceiptItemRecord | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const receiptsQuery = useQuery({
     queryKey: ['purchases', 'receipts'],
@@ -137,6 +141,12 @@ export function GoodsReceiptsPage() {
         errorMessage={receiptsQuery.error?.message}
         onRetry={() => void receiptsQuery.refetch()}
         onRefresh={() => void receiptsQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onDownload: (r, format) =>
+            handleRecordDownload('goods_receipt', r.id, format, `${r.grnNumber}_Goods_Receipt`),
+          canDownload: hasPermission('purchases.read'),
+        }}
         exportFilename="revotek-goods-receipts"
         emptyTitle="No goods receipts yet"
       />
@@ -190,6 +200,30 @@ export function GoodsReceiptsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `GRN ${viewing.grnNumber}` : 'Goods Receipt Note'}
+        subtitle={viewing ? `${viewing.poNumber} • ${viewing.warehouseName}` : undefined}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Receipt Details',
+                  fields: [
+                    { label: 'GRN Number', value: viewing.grnNumber },
+                    { label: 'PO Number', value: viewing.poNumber },
+                    { label: 'Warehouse', value: viewing.warehouseName },
+                    { label: 'Received Date', value: viewing.receivedDate },
+                    { label: 'Challan Number', value: viewing.challanNumber },
+                    { label: 'Total Quantity', value: String(viewing.totalQuantity) },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

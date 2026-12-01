@@ -23,7 +23,6 @@ import {
   DataTable,
   type DataTableColumn,
   type DataTableQueryState,
-  type DataTableRowAction,
 } from '@/components/shared/DataTable';
 import {
   CheckboxField,
@@ -32,8 +31,10 @@ import {
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -87,6 +88,8 @@ export function AttendancePage() {
   const [checkInOpen, setCheckInOpen] = React.useState(false);
   const [corrReqOpen, setCorrReqOpen] = React.useState(false);
   const [correcting, setCorrecting] = React.useState<AttendanceRecordItem | null>(null);
+  const [viewing, setViewing] = React.useState<AttendanceRecordItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const recordsQuery = useQuery({
     queryKey: ['attendance', 'records', queryState, departmentFilter],
@@ -277,26 +280,6 @@ export function AttendancePage() {
     },
   ];
 
-  const rowActions: DataTableRowAction<AttendanceRecordItem>[] = [
-    {
-      label: 'Check Out',
-      disabled: (r) => Boolean(r.checkOutAt),
-      onClick: (r) => checkOutMutation.mutate(r.id),
-    },
-    {
-      label: 'Direct Admin Correction / Approve OT',
-      disabled: () => !hasPermission('attendance.update'),
-      onClick: (r) => {
-        correctForm.reset({
-          status: r.status,
-          overtimeApproved: r.overtimeApproved,
-          correctionReason: r.correctionReason ?? '',
-        });
-        setCorrecting(r);
-      },
-    },
-  ];
-
   const corrColumns: DataTableColumn<AttendanceCorrectionRequestItem>[] = [
     { key: 'attendanceDate', header: 'Date', exportValue: (r) => r.attendanceDate, render: (r) => <span className="font-mono text-xs">{r.attendanceDate}</span> },
     { key: 'employeeName', header: 'Employee', exportValue: (r) => r.employeeName, render: (r) => `${r.employeeCode} — ${r.employeeName}` },
@@ -370,7 +353,34 @@ export function AttendancePage() {
               value: s,
               label: s.replace('_', ' ').toUpperCase(),
             }))}
-            rowActions={rowActions}
+            crudActions={{
+              onView: (r) => setViewing(r),
+              onEdit: (r) => {
+                correctForm.reset({
+                  status: r.status,
+                  overtimeApproved: r.overtimeApproved,
+                  correctionReason: r.correctionReason ?? '',
+                });
+                setCorrecting(r);
+              },
+              canEdit: hasPermission('attendance.update'),
+              editTooltip: 'Correct Attendance / Approve OT',
+              onDownload: (r, format) =>
+                handleRecordDownload(
+                  'attendance',
+                  r.id,
+                  format,
+                  `${r.employeeCode}_Attendance_${r.attendanceDate}`,
+                ),
+              canDownload: hasPermission('attendance.read'),
+              extraActions: [
+                {
+                  label: 'Check Out',
+                  disabled: (r) => Boolean(r.checkOutAt),
+                  onClick: (r) => checkOutMutation.mutate(r.id),
+                },
+              ],
+            }}
             exportFilename="revotek-attendance-register"
           />
         </TabsContent>
@@ -502,6 +512,39 @@ export function AttendancePage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `Attendance — ${viewing.employeeName}` : 'Attendance Record'}
+        subtitle={viewing ? `${viewing.employeeCode} • ${viewing.attendanceDate}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={STATUS_BADGE[viewing.status]}>
+              {viewing.status.replace('_', ' ').toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Time & Shift Summary',
+                  fields: [
+                    { label: 'Shift', value: viewing.shiftName },
+                    { label: 'Check In', value: viewing.checkInAt?.slice(0, 19).replace('T', ' ') },
+                    { label: 'Check Out', value: viewing.checkOutAt?.slice(0, 19).replace('T', ' ') },
+                    { label: 'Work Minutes', value: viewing.workMinutes !== null ? `${viewing.workMinutes} mins` : '—' },
+                    { label: 'Late Minutes', value: String(viewing.lateMinutes) },
+                    { label: 'Overtime Minutes', value: `${viewing.overtimeMinutes} mins (${viewing.overtimeApproved ? 'Approved' : 'Unapproved'})` },
+                    { label: 'Field Visit', value: viewing.isFieldVisit ? 'Yes' : 'No' },
+                    { label: 'Notes / Correction Reason', value: viewing.correctionReason ?? viewing.notes, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

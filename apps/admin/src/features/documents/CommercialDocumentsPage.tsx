@@ -13,6 +13,7 @@ import {
 } from '@revotek/shared';
 import { FileDown, Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
   type DataTableColumn,
@@ -25,8 +26,10 @@ import {
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -88,6 +91,13 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
   });
 
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [viewing, setViewing] = React.useState<CommercialDocumentItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<CommercialDocumentItem>({
+    buildUrl: (r) => `/documents/${r.id}`,
+    invalidateKeys: [['documents']],
+    successTitle: 'Draft document deleted',
+  });
 
   const docsQuery = useQuery({
     queryKey: ['documents', documentType, queryState],
@@ -265,7 +275,23 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
           value: s,
         }))}
         exportFilename={`revotek-${documentType}s`}
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => statusMutation.mutate({ id: r.id, status: 'approved' }),
+          canEdit:
+            hasPermission('estimates.approve') || hasPermission('invoices.approve'),
+          editDisabled: (r) => r.status !== 'draft' && r.status !== 'pending_approval',
+          editTooltip: 'Approve / Progress Status',
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('documents.create'),
+          deleteDisabled: (r) => r.status !== 'draft',
+          deleteTooltip: (r) =>
+            r.status === 'draft' ? 'Delete Draft' : 'Only draft documents can be deleted',
+          onDownload: (r, format) =>
+            handleRecordDownload('commercial_document', r.id, format, `${r.documentNumber}_${r.documentType}`),
+          canDownload: hasPermission('documents.read'),
+          extraActions: rowActions,
+        }}
         totalItems={docsQuery.data?.meta.pagination?.totalItems ?? 0}
         queryState={queryState}
         onQueryChange={setQueryState}
@@ -384,6 +410,46 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.documentNumber} — ${viewing.subject}` : 'Document Details'}
+        subtitle={viewing ? `${viewing.documentType.toUpperCase()} • ${viewing.customerName}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={STATUS_BADGE[viewing.status]}>
+              {viewing.status.replace(/_/g, ' ').toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Document Summary',
+                  fields: [
+                    { label: 'Document #', value: viewing.documentNumber },
+                    { label: 'Customer', value: viewing.customerName },
+                    { label: 'Issue Date', value: viewing.issueDate },
+                    { label: 'Due Date', value: viewing.dueDate },
+                    { label: 'Total Amount', value: INR_FORMATTER.format(Number(viewing.totalAmount)) },
+                    { label: 'Paid Amount', value: INR_FORMATTER.format(Number(viewing.paidAmount)) },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="document"
+        recordLabel={deleteState.target?.documentNumber}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

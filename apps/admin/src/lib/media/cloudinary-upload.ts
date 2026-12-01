@@ -1,12 +1,21 @@
-import type {
-  ConfirmMediaUploadInput,
-  MediaAssetItem,
-  MediaCategory,
-  MediaSignatureRequest,
-  MediaSignatureResponse,
-  MediaSignedUrlResponse,
+import {
+  isImageUpload,
+  MAX_IMAGE_UPLOAD_BYTES,
+  type ConfirmMediaUploadInput,
+  type MediaAssetItem,
+  type MediaCategory,
+  type MediaSignatureRequest,
+  type MediaSignatureResponse,
+  type MediaSignedUrlResponse,
 } from '@revotek/shared';
 import { apiGet, apiPost } from '@/lib/api/client';
+
+export function validateUploadFile(file: File): string | null {
+  if (isImageUpload(file.type || '', file.name) && file.size >= MAX_IMAGE_UPLOAD_BYTES) {
+    return `Image size must be less than 500 KB (selected: ${Math.ceil(file.size / 1024)} KB).`;
+  }
+  return null;
+}
 
 export async function uploadFileViaSignedCloudinary(options: {
   file: File;
@@ -14,6 +23,10 @@ export async function uploadFileViaSignedCloudinary(options: {
   relatedEntityType: string;
   relatedEntityId: string;
 }): Promise<MediaAssetItem> {
+  const validationError = validateUploadFile(options.file);
+  if (validationError) {
+    throw new Error(validationError);
+  }
   const sigRes = await apiPost<MediaSignatureResponse, MediaSignatureRequest>('/media/signature', {
     category: options.category,
     relatedEntityType: options.relatedEntityType,

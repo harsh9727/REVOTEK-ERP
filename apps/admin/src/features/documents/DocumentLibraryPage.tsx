@@ -1,13 +1,18 @@
+import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { APP_CONSTANTS, type CommercialDocumentItem } from '@revotek/shared';
 import { FileDown } from 'lucide-react';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { clientEnv } from '@/config/env';
 import { apiGet } from '@/lib/api/client';
 
 export function DocumentLibraryPage() {
+  const [viewing, setViewing] = React.useState<CommercialDocumentItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
   const docsQuery = useQuery({
     queryKey: ['documents', 'library'],
     queryFn: () =>
@@ -25,21 +30,12 @@ export function DocumentLibraryPage() {
     { key: 'issueDate', header: 'Date', exportValue: (r) => r.issueDate, render: (r) => r.issueDate },
   ];
 
-  const rowActions: DataTableRowAction<CommercialDocumentItem>[] = [
-    {
-      label: 'Download PDF',
-      onClick: (row) => {
-        window.open(`${clientEnv.VITE_API_BASE_URL}/documents/${row.id}/pdf`, '_blank');
-      },
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Document Library"
         description="Central repository of all commercial estimates, contracts, invoices, receipts, and service reports."
-        actions={<Badge variant="outline"><FileDown className="mr-1 h-3.5 w-3.5" /> PDF Ready</Badge>}
+        actions={<Badge variant="outline"><FileDown className="mr-1 h-3.5 w-3.5" /> PDF &amp; Excel Ready</Badge>}
       />
 
       <DataTable
@@ -52,9 +48,45 @@ export function DocumentLibraryPage() {
         onRefresh={() => void docsQuery.refetch()}
         searchPlaceholder="Search all documents..."
         exportFilename="revotek-document-library"
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onDownload: (r, format) =>
+            handleRecordDownload('commercial_document', r.id, format, `${r.documentNumber}_${r.documentType}`),
+          extraActions: [
+            {
+              label: 'Open Formatted Commercial PDF',
+              onClick: (row) => {
+                window.open(`${clientEnv.VITE_API_BASE_URL}/documents/${row.id}/pdf`, '_blank');
+              },
+            },
+          ],
+        }}
         emptyTitle="No documents in library"
         emptyDescription="Generated estimates, contracts, invoices, and reports appear here automatically."
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.documentNumber} — ${viewing.subject}` : 'Document Details'}
+        subtitle={viewing?.customerName}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Document Details',
+                  fields: [
+                    { label: 'Document #', value: viewing.documentNumber },
+                    { label: 'Type', value: viewing.documentType.replace(/_/g, ' ') },
+                    { label: 'Customer', value: viewing.customerName },
+                    { label: 'Issue Date', value: viewing.issueDate },
+                    { label: 'Status', value: viewing.status },
+                    { label: 'Total Amount', value: `INR ${Number(viewing.totalAmount).toLocaleString('en-IN')}` },
+                  ],
+                },
+              ]
+            : []
+        }
       />
     </div>
   );

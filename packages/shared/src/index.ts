@@ -19,3 +19,4 @@ export * from './payroll/payroll.schema.js';
 export * from './finance/finance.schema.js';
 export * from './notifications/notifications.schema.js';
 export * from './admin/admin.schema.js';
+export * from './exports/record-export.schema.js';

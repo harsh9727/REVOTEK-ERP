@@ -11,10 +11,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function CrmFollowUpsPage() {
@@ -33,6 +36,13 @@ export function CrmFollowUpsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<FollowUpItem | null>(null);
+  const [viewing, setViewing] = React.useState<FollowUpItem | null>(null);
+  const deleteState = useConfirmDeleteState<FollowUpItem>({
+    buildUrl: (r) => `/crm/follow-ups/${r.id}`,
+    invalidateKeys: [['crm', 'follow-ups']],
+    successTitle: 'Follow-up deleted',
+  });
 
   const followUpsQuery = useQuery({
     queryKey: ['crm', 'follow-ups'],
@@ -56,10 +66,14 @@ export function CrmFollowUpsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateFollowUpInput) => apiPost('/crm/follow-ups', payload),
+    mutationFn: (payload: CreateFollowUpInput) =>
+      editing
+        ? apiPatch(`/crm/follow-ups/${editing.id}`, payload)
+        : apiPost('/crm/follow-ups', payload),
     onSuccess: () => {
-      toast.success('Follow-up logged');
+      toast.success(editing ? 'Follow-up updated' : 'Follow-up logged');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['crm', 'follow-ups'] });
     },
@@ -124,15 +138,38 @@ export function CrmFollowUpsPage() {
         isError={followUpsQuery.isError}
         errorMessage={followUpsQuery.error?.message}
         onRetry={() => void followUpsQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              leadId: r.leadId,
+              followUpType: r.followUpType,
+              scheduledAt: r.scheduledAt.slice(0, 16),
+              status: r.status,
+              outcome: r.outcome ?? '',
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('leads.update'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('leads.update'),
+        }}
         exportFilename="revotek-crm-follow-ups"
         emptyTitle="No follow-ups scheduled"
         emptyDescription="Log a call, meeting, or site visit follow-up for an open lead."
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Log Follow-up</DialogTitle>
+            <DialogTitle>{editing ? 'Edit Follow-up' : 'Log Follow-up'}</DialogTitle>
             <DialogDescription>Record scheduled or completed sales outreach.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -177,6 +214,37 @@ export function CrmFollowUpsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `${viewing.leadNumber} — ${viewing.contactName}` : 'Follow-Up Details'}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Outreach Details',
+                  fields: [
+                    { label: 'Channel', value: viewing.followUpType.replace(/_/g, ' ') },
+                    { label: 'Status', value: viewing.status },
+                    { label: 'Scheduled At', value: viewing.scheduledAt.slice(0, 16).replace('T', ' ') },
+                    { label: 'Assigned To', value: viewing.assignedEmployeeName },
+                    { label: 'Outcome', value: viewing.outcome, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="follow-up"
+        recordLabel={deleteState.target?.leadNumber}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

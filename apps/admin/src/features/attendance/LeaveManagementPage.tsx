@@ -17,6 +17,7 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import {
   CheckboxField,
@@ -26,8 +27,10 @@ import {
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,7 +41,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 import { uploadFileViaSignedCloudinary } from '@/lib/media/cloudinary-upload';
 
@@ -57,8 +60,22 @@ export function LeaveManagementPage() {
 
   const [requestOpen, setRequestOpen] = React.useState(false);
   const [typeOpen, setTypeOpen] = React.useState(false);
+  const [editingType, setEditingType] = React.useState<LeaveTypeItem | null>(null);
+  const [viewingReq, setViewingReq] = React.useState<LeaveRequestItem | null>(null);
+  const [viewingType, setViewingType] = React.useState<LeaveTypeItem | null>(null);
   const [adjustOpen, setAdjustOpen] = React.useState(false);
   const [supportingFile, setSupportingFile] = React.useState<File | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteReqState = useConfirmDeleteState<LeaveRequestItem>({
+    buildUrl: (r) => `/attendance/leave-requests/${r.id}`,
+    invalidateKeys: [['attendance']],
+    successTitle: 'Leave request deleted',
+  });
+  const deleteTypeState = useConfirmDeleteState<LeaveTypeItem>({
+    buildUrl: (r) => `/attendance/leave-types/${r.id}`,
+    invalidateKeys: [['attendance', 'leave-types']],
+    successTitle: 'Leave type deleted',
+  });
 
   const requestsQuery = useQuery({
     queryKey: ['attendance', 'leave-requests'],
@@ -161,14 +178,18 @@ export function LeaveManagementPage() {
   });
 
   const createTypeMutation = useMutation({
-    mutationFn: (payload: CreateLeaveTypeInput) => apiPost('/attendance/leave-types', payload),
+    mutationFn: (payload: CreateLeaveTypeInput) =>
+      editingType
+        ? apiPatch(`/attendance/leave-types/${editingType.id}`, payload)
+        : apiPost('/attendance/leave-types', payload),
     onSuccess: () => {
-      toast.success('Leave type created');
+      toast.success(editingType ? 'Leave type updated' : 'Leave type created');
       setTypeOpen(false);
+      setEditingType(null);
       typeForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['attendance', 'leave-types'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const adjustMutation = useMutation({
@@ -262,7 +283,22 @@ export function LeaveManagementPage() {
             data={requestsQuery.data?.data ?? []}
             columns={requestColumns}
             isLoading={requestsQuery.isLoading}
-            rowActions={requestActions}
+            crudActions={{
+              onView: (r) => setViewingReq(r),
+              onEdit: (r) => reviewMutation.mutate({ id: r.id, decision: 'approved' }),
+              canEdit: hasPermission('leave.approve'),
+              editDisabled: (r) => r.status !== 'pending',
+              editTooltip: 'Approve Leave',
+              onDelete: (r) => deleteReqState.setTarget(r),
+              canDelete: hasPermission('leave.create') || hasPermission('leave.approve'),
+              deleteDisabled: (r) => r.status !== 'pending',
+              deleteTooltip: (r) =>
+                r.status === 'pending' ? 'Delete' : 'Only pending leave requests can be deleted',
+              onDownload: (r, format) =>
+                handleRecordDownload('leave_request', r.id, format, `${r.employeeCode}_Leave_${r.startDate}`),
+              canDownload: hasPermission('leave.read'),
+              extraActions: requestActions,
+            }}
             statusOptions={[
               { value: 'pending', label: 'Pending' },
               { value: 'approved', label: 'Approved' },
@@ -293,6 +329,27 @@ export function LeaveManagementPage() {
               { key: 'isPaid', header: 'Pay Rule', exportValue: (r) => (r.isPaid ? 'Paid' : 'Unpaid'), render: (r) => <Badge variant={r.isPaid ? 'success' : 'secondary'}>{r.isPaid ? 'PAID' : 'UNPAID'}</Badge> },
             ]}
             isLoading={typesQuery.isLoading}
+            crudActions={{
+              onView: (r) => setViewingType(r),
+              onEdit: (r) => {
+                setEditingType(r);
+                typeForm.reset({
+                  name: r.name,
+                  annualQuotaDays: r.annualQuotaDays,
+                  isPaid: r.isPaid,
+                  allowHalfDay: r.allowHalfDay,
+                  requiresDocument: r.requiresDocument,
+                  isActive: r.isActive,
+                });
+                setTypeOpen(true);
+              },
+              canEdit: hasPermission('leave.types.manage'),
+              onDelete: (r) => deleteTypeState.setTarget(r),
+              canDelete: hasPermission('leave.types.manage'),
+              onDownload: (r, format) =>
+                handleRecordDownload('leave_type', r.id, format, `${r.code}_Leave_Policy`),
+              canDownload: hasPermission('leave.read'),
+            }}
           />
         </TabsContent>
       </Tabs>
@@ -321,7 +378,7 @@ export function LeaveManagementPage() {
               />
             ) : null}
             <TextareaField control={requestForm.control} name="reason" label="Reason" required />
-            <FileUploadField id="leave-supporting-doc" label="Supporting Document (Medical / Attachment)" accept=".pdf,.jpg,.jpeg,.png" selectedFilename={supportingFile?.name} onFileSelect={setSupportingFile} />
+            <FileUploadField id="leave-supporting-doc" label="Supporting Document (PDF max 10 MB; Images < 500 KB)" accept=".pdf,.jpg,.jpeg,.png" selectedFilename={supportingFile?.name} onFileSelect={setSupportingFile} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setRequestOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={createRequestMutation.isPending}>Submit Request</Button>
@@ -367,6 +424,78 @@ export function LeaveManagementPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingReq)}
+        onOpenChange={(o) => !o && setViewingReq(null)}
+        title={viewingReq ? `Leave Request — ${viewingReq.employeeName}` : 'Leave Details'}
+        subtitle={viewingReq ? `${viewingReq.employeeCode} • ${viewingReq.leaveTypeName}` : undefined}
+        badge={
+          viewingReq ? (
+            <Badge variant={LEAVE_BADGE[viewingReq.status]}>
+              {viewingReq.status.toUpperCase()}
+            </Badge>
+          ) : null
+        }
+        sections={
+          viewingReq
+            ? [
+              {
+                title: 'Leave Application & Approval',
+                fields: [
+                  { label: 'Leave Type', value: viewingReq.leaveTypeName },
+                  { label: 'Total Days', value: String(viewingReq.totalDays) },
+                  { label: 'Start Date', value: viewingReq.startDate },
+                  { label: 'End Date', value: viewingReq.endDate },
+                  { label: 'Approval Stage', value: viewingReq.approvalStage.replace(/_/g, ' ') },
+                  { label: 'Reason', value: viewingReq.reason, span: 2 },
+                ],
+              },
+            ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingType)}
+        onOpenChange={(o) => !o && setViewingType(null)}
+        title={viewingType?.name ?? 'Leave Policy'}
+        subtitle={viewingType ? `Code: ${viewingType.code}` : undefined}
+        sections={
+          viewingType
+            ? [
+              {
+                title: 'Policy Configuration',
+                fields: [
+                  { label: 'Code', value: viewingType.code },
+                  { label: 'Annual Quota', value: `${viewingType.annualQuotaDays} days` },
+                  { label: 'Paid Leave', value: viewingType.isPaid ? 'Yes' : 'No' },
+                  { label: 'Half Day', value: viewingType.allowHalfDay ? 'Allowed' : 'Not Allowed' },
+                  { label: 'Requires Doc', value: viewingType.requiresDocument ? 'Yes' : 'No' },
+                ],
+              },
+            ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteReqState.target)}
+        onOpenChange={(o) => !o && deleteReqState.setTarget(null)}
+        entityName="leave request"
+        recordLabel={deleteReqState.target?.employeeName}
+        isLoading={deleteReqState.isDeleting}
+        onConfirm={deleteReqState.confirm}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteTypeState.target)}
+        onOpenChange={(o) => !o && deleteTypeState.setTarget(null)}
+        entityName="leave type"
+        recordLabel={deleteTypeState.target?.name}
+        isLoading={deleteTypeState.isDeleting}
+        onConfirm={deleteTypeState.confirm}
+      />
     </div>
   );
 }

@@ -12,10 +12,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import { CheckboxField, DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,6 +43,21 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editingExp, setEditingExp] = React.useState<ExpenseItem | null>(null);
+  const [editingCat, setEditingCat] = React.useState<ExpenseCategoryItem | null>(null);
+  const [viewingExp, setViewingExp] = React.useState<ExpenseItem | null>(null);
+  const [viewingCat, setViewingCat] = React.useState<ExpenseCategoryItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteExpState = useConfirmDeleteState<ExpenseItem>({
+    buildUrl: (r) => `/finance/expenses/${r.id}`,
+    invalidateKeys: [['finance', 'expenses']],
+    successTitle: 'Expense deleted',
+  });
+  const deleteCatState = useConfirmDeleteState<ExpenseCategoryItem>({
+    buildUrl: (r) => `/finance/expense-categories/${r.id}`,
+    invalidateKeys: [['finance', 'expense-categories']],
+    successTitle: 'Expense category deleted',
+  });
 
   const expensesQuery = useQuery({
     queryKey: ['finance', 'expenses'],
@@ -66,25 +84,33 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
   });
 
   const createExp = useMutation({
-    mutationFn: (payload: CreateExpenseInput) => apiPost('/finance/expenses', payload),
+    mutationFn: (payload: CreateExpenseInput) =>
+      editingExp
+        ? apiPatch(`/finance/expenses/${editingExp.id}`, payload)
+        : apiPost('/finance/expenses', payload),
     onSuccess: () => {
-      toast.success('Expense recorded');
+      toast.success(editingExp ? 'Expense updated' : 'Expense recorded');
       setOpen(false);
+      setEditingExp(null);
       expForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['finance', 'expenses'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const createCat = useMutation({
-    mutationFn: (payload: CreateExpenseCategoryInput) => apiPost('/finance/expense-categories', payload),
+    mutationFn: (payload: CreateExpenseCategoryInput) =>
+      editingCat
+        ? apiPatch(`/finance/expense-categories/${editingCat.id}`, payload)
+        : apiPost('/finance/expense-categories', payload),
     onSuccess: () => {
-      toast.success('Expense category saved');
+      toast.success(editingCat ? 'Expense category updated' : 'Expense category saved');
       setOpen(false);
+      setEditingCat(null);
       catForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['finance', 'expense-categories'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const decideExp = useMutation({
@@ -158,7 +184,35 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
           onRetry={() => void expensesQuery.refetch()}
           onRefresh={() => void expensesQuery.refetch()}
           exportFilename="revotek-expenses"
-          rowActions={rowActions}
+          crudActions={{
+            onView: (r) => setViewingExp(r),
+            onEdit: (r) => {
+              setEditingExp(r);
+              expForm.reset({
+                categoryId: r.categoryId,
+                expenseDate: r.expenseDate,
+                vendorName: r.vendorName,
+                amount: Number(r.amount),
+                description: r.description,
+              });
+              setOpen(true);
+            },
+            canEdit: hasPermission('expenses.approve'),
+            editDisabled: (r) => r.status !== 'pending',
+            editTooltip: (r) =>
+              r.status === 'pending' ? 'Edit Expense' : 'Finalized expenses cannot be edited',
+            onDelete: (r) => deleteExpState.setTarget(r),
+            canDelete: hasPermission('expenses.approve'),
+            deleteDisabled: (r) => r.status !== 'pending',
+            deleteTooltip: (r) =>
+              r.status === 'pending'
+                ? 'Delete Expense'
+                : 'Approved/rejected expenses are preserved in financial history',
+            onDownload: (r, format) =>
+              handleRecordDownload('expense', r.id, format, `${r.expenseNumber}_Expense_Report`),
+            canDownload: hasPermission('expenses.read'),
+            extraActions: rowActions,
+          }}
           emptyTitle="No expenses recorded"
         />
       ) : (
@@ -170,15 +224,48 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
           errorMessage={categoriesQuery.error?.message}
           onRetry={() => void categoriesQuery.refetch()}
           onRefresh={() => void categoriesQuery.refetch()}
+          crudActions={{
+            onView: (r) => setViewingCat(r),
+            onEdit: (r) => {
+              setEditingCat(r);
+              catForm.reset({
+                code: r.code,
+                name: r.name,
+                description: r.description ?? '',
+                isActive: r.isActive,
+              });
+              setOpen(true);
+            },
+            canEdit: hasPermission('expenses.approve'),
+            onDelete: (r) => deleteCatState.setTarget(r),
+            canDelete: hasPermission('expenses.approve'),
+          }}
           exportFilename="revotek-expense-categories"
           emptyTitle="No expense categories"
         />
       )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) {
+            setEditingExp(null);
+            setEditingCat(null);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{mode === 'expenses' ? 'Submit Expense Voucher' : 'Create Expense Category'}</DialogTitle>
+            <DialogTitle>
+              {mode === 'expenses'
+                ? editingExp
+                  ? `Edit ${editingExp.expenseNumber}`
+                  : 'Submit Expense Voucher'
+                : editingCat
+                  ? `Edit ${editingCat.code}`
+                  : 'Create Expense Category'}
+            </DialogTitle>
             <DialogDescription>
               {mode === 'expenses' ? 'Log operational expense for approval.' : 'Add an accounting expense category.'}
             </DialogDescription>
@@ -217,6 +304,70 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
           )}
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingExp)}
+        onOpenChange={(o) => !o && setViewingExp(null)}
+        title={viewingExp ? `Expense ${viewingExp.expenseNumber}` : 'Expense Voucher'}
+        subtitle={viewingExp ? `${viewingExp.categoryName} • ${viewingExp.expenseDate}` : undefined}
+        badge={
+          viewingExp ? (
+            <Badge variant={EXP_BADGE[viewingExp.status]}>{viewingExp.status.toUpperCase()}</Badge>
+          ) : null
+        }
+        sections={
+          viewingExp
+            ? [
+                {
+                  title: 'Voucher Details',
+                  fields: [
+                    { label: 'Vendor / Payee', value: viewingExp.vendorName },
+                    { label: 'Amount', value: `INR ${Number(viewingExp.amount).toLocaleString('en-IN')}` },
+                    { label: 'Description', value: viewingExp.description, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingCat)}
+        onOpenChange={(o) => !o && setViewingCat(null)}
+        title={viewingCat?.name ?? 'Expense Category'}
+        subtitle={viewingCat ? `Code: ${viewingCat.code}` : undefined}
+        sections={
+          viewingCat
+            ? [
+                {
+                  title: 'Category Information',
+                  fields: [
+                    { label: 'Code', value: viewingCat.code },
+                    { label: 'Status', value: viewingCat.isActive ? 'Active' : 'Inactive' },
+                    { label: 'Description', value: viewingCat.description, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteExpState.target)}
+        onOpenChange={(o) => !o && deleteExpState.setTarget(null)}
+        entityName="expense"
+        recordLabel={deleteExpState.target?.expenseNumber}
+        isLoading={deleteExpState.isDeleting}
+        onConfirm={deleteExpState.confirm}
+      />
+      <ConfirmDeleteDialog
+        open={Boolean(deleteCatState.target)}
+        onOpenChange={(o) => !o && deleteCatState.setTarget(null)}
+        entityName="expense category"
+        recordLabel={deleteCatState.target?.name}
+        isLoading={deleteCatState.isDeleting}
+        onConfirm={deleteCatState.confirm}
+      />
     </div>
   );
 }

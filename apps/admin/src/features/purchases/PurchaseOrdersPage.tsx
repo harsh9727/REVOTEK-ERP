@@ -12,10 +12,13 @@ import {
 } from '@revotek/shared';
 import { Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,6 +46,26 @@ export function PurchaseOrdersPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [viewing, setViewing] = React.useState<PurchaseOrderItem | null>(null);
+  const [editingOrder, setEditingOrder] = React.useState<PurchaseOrderItem | null>(null);
+  const [editNotes, setEditNotes] = React.useState('');
+  const [editExpectedDate, setEditExpectedDate] = React.useState('');
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<PurchaseOrderItem>({
+    buildUrl: (r) => `/purchases/orders/${r.id}`,
+    invalidateKeys: [['purchases', 'orders']],
+    successTitle: 'Purchase order deleted',
+  });
+  const updatePoMutation = useMutation({
+    mutationFn: ({ id, expectedDate, notes }: { id: string; expectedDate: string; notes: string }) =>
+      apiPatch(`/purchases/orders/${id}`, { expectedDate: expectedDate || null, notes }),
+    onSuccess: () => {
+      toast.success('Purchase Order updated');
+      setEditingOrder(null);
+      void queryClient.invalidateQueries({ queryKey: ['purchases', 'orders'] });
+    },
+    onError: (err) => toast.error('Update failed', err.message),
+  });
 
   const ordersQuery = useQuery({
     queryKey: ['purchases', 'orders'],
@@ -152,7 +175,26 @@ export function PurchaseOrdersPage() {
         onRetry={() => void ordersQuery.refetch()}
         onRefresh={() => void ordersQuery.refetch()}
         exportFilename="revotek-purchase-orders"
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditingOrder(r);
+            setEditExpectedDate(r.expectedDate ?? '');
+            setEditNotes(r.notes ?? '');
+          },
+          canEdit: hasPermission('purchases.approve'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('purchases.approve'),
+          deleteDisabled: (r) => r.status !== 'draft' && r.status !== 'pending_approval',
+          deleteTooltip: (r) =>
+            r.status === 'draft' || r.status === 'pending_approval'
+              ? 'Delete PO'
+              : 'Approved or received purchase orders cannot be deleted',
+          onDownload: (r, format) =>
+            handleRecordDownload('purchase_order', r.id, format, `${r.poNumber}_Purchase_Order`),
+          canDownload: hasPermission('purchases.read'),
+          extraActions: rowActions,
+        }}
         emptyTitle="No purchase orders yet"
       />
 
@@ -254,6 +296,89 @@ export function PurchaseOrdersPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={Boolean(editingOrder)} onOpenChange={(o) => !o && setEditingOrder(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit PO {editingOrder?.poNumber}</DialogTitle>
+            <DialogDescription>Update expected delivery date and delivery instructions.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Expected Delivery Date</label>
+              <input
+                type="date"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                value={editExpectedDate}
+                onChange={(e) => setEditExpectedDate(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium">Delivery Instructions</label>
+              <textarea
+                rows={3}
+                className="w-full rounded-md border border-border bg-background p-2 text-sm"
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingOrder(null)}>Cancel</Button>
+              <Button
+                type="button"
+                disabled={updatePoMutation.isPending}
+                onClick={() =>
+                  editingOrder &&
+                  updatePoMutation.mutate({
+                    id: editingOrder.id,
+                    expectedDate: editExpectedDate,
+                    notes: editNotes,
+                  })
+                }
+              >
+                Save Changes
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `PO ${viewing.poNumber}` : 'Purchase Order'}
+        subtitle={viewing?.supplierName}
+        badge={
+          viewing ? (
+            <Badge variant={PO_BADGE[viewing.status]}>{viewing.status.replace('_', ' ').toUpperCase()}</Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Order Summary',
+                  fields: [
+                    { label: 'Order Date', value: viewing.orderDate },
+                    { label: 'Expected Date', value: viewing.expectedDate },
+                    { label: 'Total Amount', value: `INR ${Number(viewing.totalAmount).toLocaleString('en-IN')}` },
+                    { label: 'Line Items', value: `${viewing.items.length} item(s)` },
+                    { label: 'Notes', value: viewing.notes, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="purchase order"
+        recordLabel={deleteState.target?.poNumber}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

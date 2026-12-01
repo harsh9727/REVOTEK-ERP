@@ -19,10 +19,13 @@ import {
 } from '@revotek/shared';
 import { GraduationCap, Plus } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -45,7 +48,16 @@ export function TrainingSkillsPage() {
   const [skillOpen, setSkillOpen] = React.useState(false);
   const [assignOpen, setAssignOpen] = React.useState(false);
   const [programOpen, setProgramOpen] = React.useState(false);
+  const [editingProgram, setEditingProgram] = React.useState<TrainingProgramItem | null>(null);
+  const [viewingProgram, setViewingProgram] = React.useState<TrainingProgramItem | null>(null);
+  const [viewingEnroll, setViewingEnroll] = React.useState<TrainingEnrollmentItem | null>(null);
   const [enrollOpen, setEnrollOpen] = React.useState(false);
+  const handleRecordDownload = useRecordDownload();
+  const deleteProgramState = useConfirmDeleteState<TrainingProgramItem>({
+    buildUrl: (r) => `/hr/training/programs/${r.id}`,
+    invalidateKeys: [['hr', 'training']],
+    successTitle: 'Training program deleted',
+  });
 
   const skillsQuery = useQuery({
     queryKey: ['hr', 'skills'],
@@ -116,10 +128,14 @@ export function TrainingSkillsPage() {
   });
 
   const createProgramMut = useMutation({
-    mutationFn: (v: CreateTrainingProgramInput) => apiPost('/hr/training/programs', v),
+    mutationFn: (v: CreateTrainingProgramInput) =>
+      editingProgram
+        ? apiPatch(`/hr/training/programs/${editingProgram.id}`, v)
+        : apiPost('/hr/training/programs', v),
     onSuccess: () => {
-      toast.success('Training program scheduled');
+      toast.success(editingProgram ? 'Training program updated' : 'Training program scheduled');
       setProgramOpen(false);
+      setEditingProgram(null);
       programForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['hr', 'training'] });
     },
@@ -176,14 +192,6 @@ export function TrainingSkillsPage() {
     { key: 'assessedDate', header: 'Assessed', exportValue: (r) => r.assessedDate, render: (r) => r.assessedDate },
   ];
 
-  const enrollActions: DataTableRowAction<TrainingEnrollmentItem>[] = [
-    {
-      label: 'Mark Attended & Passed',
-      disabled: (r) => r.assessmentResult === 'passed' || !hasPermission('training.update'),
-      onClick: (r) => markPassedMut.mutate(r.id),
-    },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -221,10 +229,58 @@ export function TrainingSkillsPage() {
         </TabsList>
 
         <TabsContent value="programs">
-          <DataTable data={programsQuery.data?.data ?? []} columns={progCols} isLoading={programsQuery.isLoading} exportFilename="revotek-training-programs" />
+          <DataTable
+            data={programsQuery.data?.data ?? []}
+            columns={progCols}
+            isLoading={programsQuery.isLoading}
+            crudActions={{
+              onView: (r) => setViewingProgram(r),
+              onEdit: (r) => {
+                setEditingProgram(r);
+                programForm.reset({
+                  title: r.title,
+                  skillId: r.skillId ?? null,
+                  trainerName: r.trainerName,
+                  scheduledDate: r.scheduledDate,
+                  durationHours: Number(r.durationHours),
+                  location: r.location ?? '',
+                  status: (r.status as 'scheduled' | 'completed' | 'cancelled') || 'scheduled',
+                  description: '',
+                });
+                setProgramOpen(true);
+              },
+              canEdit: hasPermission('training.update') || hasPermission('training.create'),
+              onDelete: (r) => deleteProgramState.setTarget(r),
+              canDelete: hasPermission('training.update') || hasPermission('training.create'),
+              onDownload: (r, format) =>
+                handleRecordDownload('training_program', r.id, format, `${r.code}_Training_Program`),
+              canDownload: hasPermission('training.read'),
+            }}
+            exportFilename="revotek-training-programs"
+          />
         </TabsContent>
         <TabsContent value="enrollments">
-          <DataTable data={enrollmentsQuery.data?.data ?? []} columns={enrollCols} isLoading={enrollmentsQuery.isLoading} rowActions={enrollActions} exportFilename="revotek-training-enrollments" />
+          <DataTable
+            data={enrollmentsQuery.data?.data ?? []}
+            columns={enrollCols}
+            isLoading={enrollmentsQuery.isLoading}
+            crudActions={{
+              onView: (r) => setViewingEnroll(r),
+              onEdit: (r) => markPassedMut.mutate(r.id),
+              canEdit: hasPermission('training.update'),
+              editTooltip: 'Mark Attended & Passed',
+              editDisabled: (r) => r.assessmentResult === 'passed',
+              onDownload: (r, format) =>
+                handleRecordDownload(
+                  'training_enrollment',
+                  r.id,
+                  format,
+                  `${r.employeeCode}_Training_Cert`,
+                ),
+              canDownload: hasPermission('training.read'),
+            }}
+            exportFilename="revotek-training-enrollments"
+          />
         </TabsContent>
         <TabsContent value="skills">
           <DataTable data={empSkillsQuery.data?.data ?? []} columns={empSkillCols} isLoading={empSkillsQuery.isLoading} exportFilename="revotek-employee-skills" />
@@ -261,9 +317,19 @@ export function TrainingSkillsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={programOpen} onOpenChange={setProgramOpen}>
+      <Dialog
+        open={programOpen}
+        onOpenChange={(open) => {
+          setProgramOpen(open);
+          if (!open) setEditingProgram(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader><DialogTitle>Schedule Training Program</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>
+              {editingProgram ? `Edit ${editingProgram.code}` : 'Schedule Training Program'}
+            </DialogTitle>
+          </DialogHeader>
           <form onSubmit={programForm.handleSubmit((v) => createProgramMut.mutate(v))} className="space-y-4">
             <TextInputField control={programForm.control} name="title" label="Program Title" required />
             <DatePickerField control={programForm.control} name="scheduledDate" label="Scheduled Date" required />
@@ -294,6 +360,64 @@ export function TrainingSkillsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingProgram)}
+        onOpenChange={(o) => !o && setViewingProgram(null)}
+        title={viewingProgram?.title ?? 'Training Program'}
+        subtitle={viewingProgram ? `Code: ${viewingProgram.code}` : undefined}
+        sections={
+          viewingProgram
+            ? [
+                {
+                  title: 'Program Details',
+                  fields: [
+                    { label: 'Code', value: viewingProgram.code },
+                    { label: 'Trainer', value: viewingProgram.trainerName },
+                    { label: 'Scheduled Date', value: viewingProgram.scheduledDate },
+                    { label: 'Duration (Hours)', value: String(viewingProgram.durationHours) },
+                    { label: 'Location', value: viewingProgram.location },
+                    { label: 'Skill', value: viewingProgram.skillName ?? 'General' },
+                    { label: 'Enrollments', value: String(viewingProgram.enrollmentCount) },
+                    { label: 'Status', value: viewingProgram.status },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingEnroll)}
+        onOpenChange={(o) => !o && setViewingEnroll(null)}
+        title={viewingEnroll ? `${viewingEnroll.employeeCode} — ${viewingEnroll.programTitle}` : 'Enrollment Details'}
+        sections={
+          viewingEnroll
+            ? [
+                {
+                  title: 'Certification & Assessment',
+                  fields: [
+                    { label: 'Employee', value: `${viewingEnroll.employeeName} (${viewingEnroll.employeeCode})` },
+                    { label: 'Program', value: viewingEnroll.programTitle },
+                    { label: 'Attendance', value: viewingEnroll.attendanceStatus },
+                    { label: 'Result', value: viewingEnroll.assessmentResult },
+                    { label: 'Score', value: viewingEnroll.assessmentScore !== null ? String(viewingEnroll.assessmentScore) : '—' },
+                    { label: 'Cert Expiry', value: viewingEnroll.certificateExpiryDate },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteProgramState.target)}
+        onOpenChange={(o) => !o && deleteProgramState.setTarget(null)}
+        entityName="training program"
+        recordLabel={deleteProgramState.target?.title}
+        isLoading={deleteProgramState.isDeleting}
+        onConfirm={deleteProgramState.confirm}
+      />
     </div>
   );
 }

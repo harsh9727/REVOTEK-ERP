@@ -17,8 +17,10 @@ import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,6 +39,9 @@ export function SupplierInvoicesReturnsPage({ mode }: { mode: 'invoices' | 'retu
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [viewingInv, setViewingInv] = React.useState<SupplierInvoiceItem | null>(null);
+  const [viewingRet, setViewingRet] = React.useState<PurchaseReturnItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const invoicesQuery = useQuery({
     queryKey: ['purchases', 'invoices'],
@@ -176,6 +181,12 @@ export function SupplierInvoicesReturnsPage({ mode }: { mode: 'invoices' | 'retu
           errorMessage={invoicesQuery.error?.message}
           onRetry={() => void invoicesQuery.refetch()}
           onRefresh={() => void invoicesQuery.refetch()}
+          crudActions={{
+            onView: (r) => setViewingInv(r),
+            onDownload: (r, format) =>
+              handleRecordDownload('supplier_invoice', r.id, format, `${r.invoiceNumber}_Supplier_Invoice`),
+            canDownload: hasPermission('purchases.read'),
+          }}
           exportFilename="revotek-supplier-invoices"
           emptyTitle="No supplier invoices recorded"
         />
@@ -188,6 +199,9 @@ export function SupplierInvoicesReturnsPage({ mode }: { mode: 'invoices' | 'retu
           errorMessage={returnsQuery.error?.message}
           onRetry={() => void returnsQuery.refetch()}
           onRefresh={() => void returnsQuery.refetch()}
+          crudActions={{
+            onView: (r) => setViewingRet(r),
+          }}
           exportFilename="revotek-purchase-returns"
           emptyTitle="No purchase returns recorded"
         />
@@ -272,6 +286,53 @@ export function SupplierInvoicesReturnsPage({ mode }: { mode: 'invoices' | 'retu
           )}
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewingInv)}
+        onOpenChange={(o) => !o && setViewingInv(null)}
+        title={viewingInv ? `Invoice ${viewingInv.invoiceNumber}` : 'Supplier Invoice'}
+        subtitle={viewingInv?.supplierName}
+        sections={
+          viewingInv
+            ? [
+                {
+                  title: 'Invoice Details',
+                  fields: [
+                    { label: 'Supplier Bill No', value: viewingInv.supplierBillNo },
+                    { label: 'Invoice Date', value: viewingInv.invoiceDate },
+                    { label: 'Due Date', value: viewingInv.dueDate },
+                    { label: 'Total Amount', value: `INR ${Number(viewingInv.totalAmount).toFixed(2)}` },
+                    { label: 'Paid Amount', value: `INR ${Number(viewingInv.paidAmount).toFixed(2)}` },
+                    { label: 'Status', value: viewingInv.status },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewingRet)}
+        onOpenChange={(o) => !o && setViewingRet(null)}
+        title={viewingRet ? `Return ${viewingRet.returnNumber}` : 'Purchase Return'}
+        subtitle={viewingRet?.supplierName}
+        sections={
+          viewingRet
+            ? [
+                {
+                  title: 'Return Details',
+                  fields: [
+                    { label: 'Item', value: viewingRet.itemName },
+                    { label: 'Return Date', value: viewingRet.returnDate },
+                    { label: 'Quantity', value: String(viewingRet.quantity) },
+                    { label: 'Return Amount', value: `INR ${Number(viewingRet.returnAmount).toFixed(2)}` },
+                    { label: 'Reason', value: viewingRet.reason, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
     </div>
   );
 }

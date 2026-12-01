@@ -9,10 +9,13 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,7 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function CustomerContactsPage() {
@@ -31,6 +34,13 @@ export function CustomerContactsPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<CustomerContactItem | null>(null);
+  const [viewing, setViewing] = React.useState<CustomerContactItem | null>(null);
+  const deleteState = useConfirmDeleteState<CustomerContactItem>({
+    buildUrl: (r) => `/customers/contacts/${r.id}`,
+    invalidateKeys: [['customers', 'contacts']],
+    successTitle: 'Contact deleted',
+  });
 
   const contactsQuery = useQuery({
     queryKey: ['customers', 'contacts'],
@@ -55,14 +65,18 @@ export function CustomerContactsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateCustomerContactInput) => apiPost('/customers/contacts', payload),
+    mutationFn: (payload: CreateCustomerContactInput) =>
+      editing
+        ? apiPatch(`/customers/contacts/${editing.id}`, payload)
+        : apiPost('/customers/contacts', payload),
     onSuccess: () => {
-      toast.success('Contact added');
+      toast.success(editing ? 'Contact updated' : 'Contact added');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['customers', 'contacts'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const columns: DataTableColumn<CustomerContactItem>[] = [
@@ -95,15 +109,39 @@ export function CustomerContactsPage() {
         isError={contactsQuery.isError}
         errorMessage={contactsQuery.error?.message}
         onRetry={() => void contactsQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              customerId: r.customerId,
+              fullName: r.fullName,
+              designation: r.designation ?? '',
+              phone: r.phone,
+              email: r.email ?? '',
+              isPrimary: r.isPrimary,
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('customers.create'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('customers.create'),
+        }}
         exportFilename="revotek-customer-contacts"
         emptyTitle="No customer contacts"
         emptyDescription="Add points of contact for customer billing and site coordination."
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Customer Contact</DialogTitle>
+            <DialogTitle>{editing ? 'Edit Customer Contact' : 'Add Customer Contact'}</DialogTitle>
             <DialogDescription>Associate a contact person with a customer account.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -131,6 +169,39 @@ export function CustomerContactsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.fullName ?? 'Contact Details'}
+        subtitle={viewing?.customerName}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Contact Information',
+                  fields: [
+                    { label: 'Full Name', value: viewing.fullName },
+                    { label: 'Customer', value: viewing.customerName },
+                    { label: 'Designation', value: viewing.designation },
+                    { label: 'Phone', value: viewing.phone },
+                    { label: 'Email', value: viewing.email },
+                    { label: 'Primary Contact', value: viewing.isPrimary ? 'Yes' : 'No' },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="customer contact"
+        recordLabel={deleteState.target?.fullName}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

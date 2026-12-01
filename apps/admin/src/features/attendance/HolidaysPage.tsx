@@ -10,6 +10,7 @@ import {
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import {
   CheckboxField,
@@ -17,8 +18,10 @@ import {
   SelectField,
   TextInputField,
 } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,7 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function HolidaysPage() {
@@ -37,6 +40,14 @@ export function HolidaysPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<HolidayItem | null>(null);
+  const [viewing, setViewing] = React.useState<HolidayItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<HolidayItem>({
+    buildUrl: (r) => `/attendance/holidays/${r.id}`,
+    invalidateKeys: [['attendance', 'holidays']],
+    successTitle: 'Holiday deleted',
+  });
 
   const holidaysQuery = useQuery({
     queryKey: ['attendance', 'holidays'],
@@ -61,14 +72,18 @@ export function HolidaysPage() {
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateHolidayInput) =>
-      apiPost<HolidayItem, CreateHolidayInput>('/attendance/holidays', payload),
+    editing
+    ? apiPatch<HolidayItem>(`/attendance/holidays/${editing.id
+  }`, payload)
+        : apiPost<HolidayItem, CreateHolidayInput>('/attendance/holidays', payload),
     onSuccess: () => {
-      toast.success('Holiday added');
+      toast.success(editing ? 'Holiday updated' : 'Holiday added');
       setDialogOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['attendance', 'holidays'] });
     },
-    onError: (err) => toast.error('Failed to add holiday', err.message),
+    onError: (err) => toast.error('Failed to save holiday', err.message),
   });
 
   const columns: DataTableColumn<HolidayItem>[] = [
@@ -86,7 +101,20 @@ export function HolidaysPage() {
         description="Configure public and department-specific holidays recognized by Attendance and Payroll proration."
         actions={
           hasPermission('holidays.create') ? (
-            <Button type="button" onClick={() => setDialogOpen(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                form.reset({
+                  name: '',
+                  holidayDate: new Date().toISOString().slice(0, 10),
+                  departmentId: null,
+                  holidayType: 'national',
+                  isOptional: false,
+                });
+                setDialogOpen(true);
+              }}
+            >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Add Holiday
             </Button>
@@ -102,13 +130,39 @@ export function HolidaysPage() {
         errorMessage={holidaysQuery.error?.message}
         onRetry={() => void holidaysQuery.refetch()}
         onRefresh={() => void holidaysQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              name: r.name,
+              holidayDate: r.holidayDate,
+              departmentId: r.departmentId ?? null,
+              holidayType: r.holidayType,
+              isOptional: r.isOptional,
+            });
+            setDialogOpen(true);
+          },
+          canEdit: hasPermission('holidays.create'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('holidays.create'),
+          onDownload: (r, format) =>
+            handleRecordDownload('holiday', r.id, format, `Holiday_${ r.holidayDate }`),
+          canDownload: hasPermission('holidays.read'),
+        }}
         exportFilename="revotek-holidays"
       />
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) setEditing(null);
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Add Holiday</DialogTitle>
+            <DialogTitle>{editing ? 'Edit Holiday' : 'Add Holiday'}</DialogTitle>
             <DialogDescription>Register a company-wide or department holiday.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((v) => createMutation.mutate(v))} className="space-y-4">
@@ -137,6 +191,38 @@ export function HolidaysPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.name ?? 'Holiday Details'}
+        subtitle={viewing?.holidayDate}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Holiday Configuration',
+                  fields: [
+                    { label: 'Name', value: viewing.name },
+                    { label: 'Date', value: viewing.holidayDate },
+                    { label: 'Scope', value: viewing.departmentName ?? 'Company-wide' },
+                    { label: 'Category', value: viewing.holidayType },
+                    { label: 'Type', value: viewing.isOptional ? 'Optional' : 'Mandatory' },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="holiday"
+        recordLabel={deleteState.target?.name}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

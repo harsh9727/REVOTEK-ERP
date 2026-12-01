@@ -1,8 +1,11 @@
+import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AmcVisitItem, AmcVisitStatus } from '@revotek/shared';
 import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { apiGet, apiPatch } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
@@ -18,6 +21,8 @@ export function AmcVisitsPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { hasPermission } = useAuth();
+  const [viewing, setViewing] = React.useState<AmcVisitItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
 
   const visitsQuery = useQuery({
     queryKey: ['amc', 'visits'],
@@ -74,9 +79,49 @@ export function AmcVisitsPage() {
         onRetry={() => void visitsQuery.refetch()}
         onRefresh={() => void visitsQuery.refetch()}
         exportFilename="revotek-amc-visits"
-        rowActions={rowActions}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => updateMutation.mutate({ id: r.id, status: 'completed' }),
+          canEdit: hasPermission('amc.update'),
+          editDisabled: (r) => r.status === 'completed',
+          editTooltip: 'Mark Completed',
+          onDownload: (r, format) =>
+            handleRecordDownload('amc_visit', r.id, format, `${r.contractNumber}_Visit_${r.scheduledDate}`),
+          canDownload: hasPermission('amc.read'),
+          extraActions: rowActions,
+        }}
         emptyTitle="No AMC visits scheduled"
         emptyDescription="Create an AMC contract to automatically generate preventive visit dates."
+      />
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing ? `AMC Visit — ${viewing.contractNumber}` : 'AMC Visit Details'}
+        subtitle={viewing ? `${viewing.siteName} • ${viewing.scheduledDate}` : undefined}
+        badge={
+          viewing ? (
+            <Badge variant={VISIT_BADGE[viewing.status]}>{viewing.status.toUpperCase()}</Badge>
+          ) : null
+        }
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Preventive Visit Schedule',
+                  fields: [
+                    { label: 'AMC Contract #', value: viewing.contractNumber },
+                    { label: 'Site', value: viewing.siteName },
+                    { label: 'Elevator Code', value: viewing.elevatorCode },
+                    { label: 'Scheduled Date', value: viewing.scheduledDate },
+                    { label: 'Completed Date', value: viewing.completedDate },
+                    { label: 'Technician', value: viewing.assignedEmployeeName },
+                    { label: 'Remarks', value: viewing.remarks, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
       />
     </div>
   );

@@ -4,10 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createSiteSchema, type CreateSiteInput, type CustomerItem, type SiteItem } from '@revotek/shared';
 import { Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
+import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
+import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function SitesPage() {
@@ -26,6 +29,14 @@ export function SitesPage() {
   const { toast } = useToast();
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<SiteItem | null>(null);
+  const [viewing, setViewing] = React.useState<SiteItem | null>(null);
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<SiteItem>({
+    buildUrl: (r) => `/customers/sites/${r.id}`,
+    invalidateKeys: [['customers', 'sites']],
+    successTitle: 'Site deleted',
+  });
 
   const sitesQuery = useQuery({
     queryKey: ['customers', 'sites'],
@@ -52,14 +63,18 @@ export function SitesPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateSiteInput) => apiPost('/customers/sites', payload),
+    mutationFn: (payload: CreateSiteInput) =>
+      editing
+        ? apiPatch(`/customers/sites/${editing.id}`, payload)
+        : apiPost('/customers/sites', payload),
     onSuccess: () => {
-      toast.success('Site added');
+      toast.success(editing ? 'Site updated' : 'Site added');
       setOpen(false);
+      setEditing(null);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['customers', 'sites'] });
     },
-    onError: (err) => toast.error('Creation failed', err.message),
+    onError: (err) => toast.error('Save failed', err.message),
   });
 
   const columns: DataTableColumn<SiteItem>[] = [
@@ -93,15 +108,44 @@ export function SitesPage() {
         isError={sitesQuery.isError}
         errorMessage={sitesQuery.error?.message}
         onRetry={() => void sitesQuery.refetch()}
+        crudActions={{
+          onView: (r) => setViewing(r),
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              customerId: r.customerId,
+              siteName: r.siteName,
+              address: r.address,
+              city: r.city,
+              state: '',
+              postalCode: '',
+              floorsCount: r.floorsCount,
+              isActive: r.isActive,
+            });
+            setOpen(true);
+          },
+          canEdit: hasPermission('sites.create'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('sites.create'),
+          onDownload: (r, format) =>
+            handleRecordDownload('site', r.id, format, `${r.siteCode}_Site_Profile`),
+          canDownload: hasPermission('sites.read'),
+        }}
         exportFilename="revotek-sites"
         emptyTitle="No sites registered"
         emptyDescription="Add customer buildings/sites before registering individual elevator assets."
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Add Building Site</DialogTitle>
+            <DialogTitle>{editing ? `Edit ${editing.siteCode}` : 'Add Building Site'}</DialogTitle>
             <DialogDescription>Site code (SITE-XXXX) is generated automatically.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
@@ -130,6 +174,40 @@ export function SitesPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RecordDetailDialog
+        open={Boolean(viewing)}
+        onOpenChange={(o) => !o && setViewing(null)}
+        title={viewing?.siteName ?? 'Site Details'}
+        subtitle={viewing ? `${viewing.siteCode} • ${viewing.customerName}` : undefined}
+        sections={
+          viewing
+            ? [
+                {
+                  title: 'Building Information',
+                  fields: [
+                    { label: 'Site Code', value: viewing.siteCode },
+                    { label: 'Customer', value: viewing.customerName },
+                    { label: 'City', value: viewing.city },
+                    { label: 'Floors', value: String(viewing.floorsCount) },
+                    { label: 'Elevators', value: String(viewing.elevatorsCount) },
+                    { label: 'Status', value: viewing.isActive ? 'Active' : 'Inactive' },
+                    { label: 'Address', value: viewing.address, span: 2 },
+                  ],
+                },
+              ]
+            : []
+        }
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(o) => !o && deleteState.setTarget(null)}
+        entityName="site"
+        recordLabel={deleteState.target?.siteName}
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
+      />
     </div>
   );
 }

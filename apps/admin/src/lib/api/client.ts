@@ -110,6 +110,53 @@ export async function apiPatch<TResponse, TBody = unknown>(
   }
 }
 
+export async function apiDelete<TResponse = { deleted?: boolean }>(
+  url: string,
+): Promise<ApiSuccessResponse<TResponse>> {
+  try {
+    const response = await apiClient.delete<ApiSuccessResponse<TResponse>>(url);
+    return response.data;
+  } catch (error) {
+    throw extractApiError(error);
+  }
+}
+
+export async function apiGetBlob(
+  url: string,
+): Promise<{ blob: Blob; filename?: string; contentType?: string }> {
+  try {
+    const response = await apiClient.get<Blob>(url, { responseType: 'blob' });
+    const disposition = String(response.headers['content-disposition'] ?? '');
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    return {
+      blob: response.data,
+      filename: match?.[1],
+      contentType: String(response.headers['content-type'] ?? ''),
+    };
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'response' in error &&
+      (error as { response?: { data?: unknown } }).response?.data instanceof Blob
+    ) {
+      try {
+        const text = await (error as { response: { data: Blob } }).response.data.text();
+        const parsed = JSON.parse(text) as { error?: { message?: string }; message?: string };
+        const msg = parsed?.error?.message ?? parsed?.message;
+        if (msg) {
+          throw new Error(msg);
+        }
+      } catch (inner) {
+        if (inner instanceof Error && inner.message && inner.message !== '[object Object]') {
+          throw inner;
+        }
+      }
+    }
+    throw extractApiError(error);
+  }
+}
+
 export async function apiPut<TResponse, TBody = unknown>(
   url: string,
   body: TBody,
