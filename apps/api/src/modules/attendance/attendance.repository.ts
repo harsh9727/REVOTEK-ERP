@@ -59,8 +59,22 @@ function parseHhMmToMinutes(hhmm: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
-function computeShiftMetrics(
-  shift: typeof shifts.$inferSelect | null,
+const DEFAULT_SHIFT_TIMEZONE_OFFSET = '+05:30';
+
+function toShiftIsoTimestamp(attendanceDate: string, timeStr: string): Date {
+  const normalizedTime = timeStr.length === 5 ? `${timeStr}:00` : timeStr;
+  return new Date(`${attendanceDate}T${normalizedTime}${DEFAULT_SHIFT_TIMEZONE_OFFSET}`);
+}
+
+/**
+ * Evaluates late arrival, early departure, overtime, and net worked minutes against
+ * an assigned shift in IST (+05:30 office local time), supporting overnight shifts.
+ */
+export function computeShiftMetrics(
+  shift: Pick<
+    typeof shifts.$inferSelect,
+    'startTime' | 'endTime' | 'graceMinutes' | 'breakMinutes' | 'overtimeEnabled'
+  > | null,
   attendanceDate: string,
   checkInAt: Date,
   checkOutAt: Date | null,
@@ -75,10 +89,10 @@ function computeShiftMetrics(
     const endMins = parseHhMmToMinutes(shift.endTime);
     const isOvernight = endMins <= startMins;
 
-    const scheduledStart = new Date(`${attendanceDate}T${shift.startTime}:00.000Z`);
-    const scheduledEnd = new Date(`${attendanceDate}T${shift.endTime}:00.000Z`);
+    const scheduledStart = toShiftIsoTimestamp(attendanceDate, shift.startTime);
+    let scheduledEnd = toShiftIsoTimestamp(attendanceDate, shift.endTime);
     if (isOvernight) {
-      scheduledEnd.setUTCDate(scheduledEnd.getUTCDate() + 1);
+      scheduledEnd = new Date(scheduledEnd.getTime() + 86_400_000);
     }
 
     const diffStart = Math.floor((checkInAt.getTime() - scheduledStart.getTime()) / 60_000);

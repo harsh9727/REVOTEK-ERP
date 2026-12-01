@@ -291,6 +291,28 @@ export function computeStatutoryDeductions(params: {
   };
 }
 
+/**
+ * Resolves the overtime rate multiplier for an employee: prefers their assigned
+ * OT-enabled shift multiplier and falls back to the organization payroll policy.
+ */
+export function resolveEffectiveOvertimeMultiplier(params: {
+  shiftMultiplier?: string | number | null;
+  shiftOvertimeEnabled?: boolean | null;
+  policyDefaultMultiplier: number;
+}): number {
+  const { shiftMultiplier, shiftOvertimeEnabled, policyDefaultMultiplier } = params;
+  if (shiftOvertimeEnabled === false) {
+    return policyDefaultMultiplier;
+  }
+  if (shiftMultiplier !== null && shiftMultiplier !== undefined && shiftMultiplier !== '') {
+    const parsed = Number(shiftMultiplier);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      return parsed;
+    }
+  }
+  return policyDefaultMultiplier;
+}
+
 export function computeOvertimePay(params: {
   baseGrossPay: number;
   basisDays: number;

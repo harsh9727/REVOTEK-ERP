@@ -569,24 +569,24 @@ export const hrRepository = {
       conds.push(inArray(employees.status, effectiveStatuses));
     }
 
-    const effectiveDepts =
+    const effectiveDepartments =
       query.departmentIds && query.departmentIds.length > 0
         ? query.departmentIds
         : query.departmentId
           ? [query.departmentId]
           : [];
-    if (effectiveDepts.length > 0) {
-      conds.push(inArray(employees.departmentId, effectiveDepts));
+    if (effectiveDepartments.length > 0) {
+      conds.push(inArray(employees.departmentId, effectiveDepartments));
     }
 
-    const effectiveDesigs =
+    const effectiveDesignations =
       query.designationIds && query.designationIds.length > 0
         ? query.designationIds
         : query.designationId
           ? [query.designationId]
           : [];
-    if (effectiveDesigs.length > 0) {
-      conds.push(inArray(employees.designationId, effectiveDesigs));
+    if (effectiveDesignations.length > 0) {
+      conds.push(inArray(employees.designationId, effectiveDesignations));
     }
 
     const effectiveTypes =

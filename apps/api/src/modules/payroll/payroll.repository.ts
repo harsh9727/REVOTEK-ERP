@@ -29,6 +29,7 @@ import {
   payrollRuns,
   salaryAdvances,
   salaryStructures,
+  shifts,
 } from '../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import { adminRepository } from '../admin/admin.repository.js';
@@ -40,6 +41,7 @@ import {
   computeStatutoryDeductions,
   DEFAULT_PAYROLL_POLICY,
   getMonthDateRange,
+  resolveEffectiveOvertimeMultiplier,
   roundCurrency,
 } from './payroll-attendance.js';
 
@@ -285,9 +287,12 @@ export const payrollRepository = {
         structure: salaryStructures,
         employeeCode: employees.employeeCode,
         employeeName: employees.fullName,
+        shiftOvertimeEnabled: shifts.overtimeEnabled,
+        shiftOvertimeMultiplier: shifts.overtimeRateMultiplier,
       })
       .from(salaryStructures)
       .innerJoin(employees, eq(salaryStructures.employeeId, employees.id))
+      .leftJoin(shifts, eq(employees.assignedShiftId, shifts.id))
       .where(and(eq(salaryStructures.isActive, true), isNull(employees.deletedAt)))
       .orderBy(employees.employeeCode);
 
@@ -363,7 +368,7 @@ export const payrollRepository = {
     const processedEmpSet = new Set(existingItems.map((i) => i.employeeId));
 
     const items: AttendancePayrollPreviewItem[] = activeStructs.map(
-      ({ structure, employeeCode, employeeName }) => {
+      ({ structure, employeeCode, employeeName, shiftOvertimeEnabled, shiftOvertimeMultiplier }) => {
         const empRecords = attRows.filter((a) => a.employeeId === structure.employeeId);
         const empLeaves = leaveRows.filter((l) => l.employeeId === structure.employeeId);
 
@@ -403,11 +408,16 @@ export const payrollRepository = {
           });
 
         const basisDays = policy.prorationBasis === 'fixed_30' ? 30 : calendarDays;
+        const overtimeMultiplier = resolveEffectiveOvertimeMultiplier({
+          shiftMultiplier: shiftOvertimeMultiplier,
+          shiftOvertimeEnabled,
+          policyDefaultMultiplier: policy.defaultOvertimeRateMultiplier,
+        });
         const overtimePay = computeOvertimePay({
           baseGrossPay,
           basisDays,
           overtimeMinutes: computed.approvedOvertimeMinutes ?? 0,
-          multiplier: policy.defaultOvertimeRateMultiplier,
+          multiplier: overtimeMultiplier,
         });
         const totalEarnedGross = roundCurrency(earnedGrossPay + overtimePay);
 
@@ -639,9 +649,12 @@ export const payrollRepository = {
       .select({
         structure: salaryStructures,
         employeeCode: employees.employeeCode,
+        shiftOvertimeEnabled: shifts.overtimeEnabled,
+        shiftOvertimeMultiplier: shifts.overtimeRateMultiplier,
       })
       .from(salaryStructures)
       .innerJoin(employees, eq(salaryStructures.employeeId, employees.id))
+      .leftJoin(shifts, eq(employees.assignedShiftId, shifts.id))
       .where(and(eq(salaryStructures.isActive, true), isNull(employees.deletedAt)));
 
     if (activeStructs.length === 0) {
@@ -711,50 +724,56 @@ export const payrollRepository = {
     let totalDeductions = 0;
     let totalNet = 0;
 
-    const computedItems = activeStructs.map(({ structure, employeeCode }) => {
-      const empRecords = attRows.filter((a) => a.employeeId === structure.employeeId);
-      const empLeaves = leaveRows.filter((l) => l.employeeId === structure.employeeId);
-      const computed = aggregateEmployeeMonthAttendance({
-        payrollMonth,
-        policy,
-        records: empRecords,
-        approvedLeaves: empLeaves,
-        holidays: holidayRows,
-      });
-
-      const review = reviewByEmp.get(structure.employeeId);
-      const breakdown = review
-        ? {
-            calendarDays,
-            presentDays: Number(review.presentDays),
-            absentDays: Number(review.absentDays),
-            halfDays: Number(review.halfDays),
-            paidLeaves: Number(review.paidLeaves),
-            unpaidLeaves: Number(review.unpaidLeaves),
-            weeklyOffs: Number(review.weeklyOffs),
-            publicHolidays: Number(review.publicHolidays),
-            lateDays: computed.lateDays,
-          }
-        : computed;
-
-      const baseGrossPay = roundCurrency(
-        Number(structure.basicPay) + Number(structure.hra) + Number(structure.allowances),
-      );
-      const { payableDays, attendanceDeduction, earnedGrossPay } =
-        computeProratedSalaryFromAttendance({
-          breakdown,
-          baseGrossPay,
+    const computedItems = activeStructs.map(
+      ({ structure, employeeCode, shiftOvertimeEnabled, shiftOvertimeMultiplier }) => {
+        const empRecords = attRows.filter((a) => a.employeeId === structure.employeeId);
+        const empLeaves = leaveRows.filter((l) => l.employeeId === structure.employeeId);
+        const computed = aggregateEmployeeMonthAttendance({
+          payrollMonth,
           policy,
+          records: empRecords,
+          approvedLeaves: empLeaves,
+          holidays: holidayRows,
         });
 
-      const basisDays = policy.prorationBasis === 'fixed_30' ? 30 : calendarDays;
-      const overtimeMinutes = computed.approvedOvertimeMinutes ?? 0;
-      const overtimePay = computeOvertimePay({
-        baseGrossPay,
-        basisDays,
-        overtimeMinutes,
-        multiplier: policy.defaultOvertimeRateMultiplier,
-      });
+        const review = reviewByEmp.get(structure.employeeId);
+        const breakdown = review
+          ? {
+              calendarDays,
+              presentDays: Number(review.presentDays),
+              absentDays: Number(review.absentDays),
+              halfDays: Number(review.halfDays),
+              paidLeaves: Number(review.paidLeaves),
+              unpaidLeaves: Number(review.unpaidLeaves),
+              weeklyOffs: Number(review.weeklyOffs),
+              publicHolidays: Number(review.publicHolidays),
+              lateDays: computed.lateDays,
+            }
+          : computed;
+
+        const baseGrossPay = roundCurrency(
+          Number(structure.basicPay) + Number(structure.hra) + Number(structure.allowances),
+        );
+        const { payableDays, attendanceDeduction, earnedGrossPay } =
+          computeProratedSalaryFromAttendance({
+            breakdown,
+            baseGrossPay,
+            policy,
+          });
+
+        const basisDays = policy.prorationBasis === 'fixed_30' ? 30 : calendarDays;
+        const overtimeMinutes = computed.approvedOvertimeMinutes ?? 0;
+        const overtimeMultiplier = resolveEffectiveOvertimeMultiplier({
+          shiftMultiplier: shiftOvertimeMultiplier,
+          shiftOvertimeEnabled,
+          policyDefaultMultiplier: policy.defaultOvertimeRateMultiplier,
+        });
+        const overtimePay = computeOvertimePay({
+          baseGrossPay,
+          basisDays,
+          overtimeMinutes,
+          multiplier: overtimeMultiplier,
+        });
       const totalEarnedGross = roundCurrency(earnedGrossPay + overtimePay);
 
       const stat = computeStatutoryDeductions({
