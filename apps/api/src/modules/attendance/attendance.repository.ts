@@ -458,6 +458,9 @@ export const attendanceRepository = {
     if (query.toDate) conds.push(lte(attendanceRecords.attendanceDate, query.toDate));
     if (query.employeeId) conds.push(eq(attendanceRecords.employeeId, query.employeeId));
     if (query.departmentId) conds.push(eq(employees.departmentId, query.departmentId));
+    if (query.shiftId) conds.push(eq(attendanceRecords.shiftId, query.shiftId));
+    if (query.isFieldVisit === 'true') conds.push(eq(attendanceRecords.isFieldVisit, true));
+    if (query.isFieldVisit === 'false') conds.push(eq(attendanceRecords.isFieldVisit, false));
     if (query.status !== 'all') conds.push(eq(attendanceRecords.status, query.status));
     if (scopedIds) conds.push(inArray(attendanceRecords.employeeId, scopedIds));
     if (query.search?.trim()) {

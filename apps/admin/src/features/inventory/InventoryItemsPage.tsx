@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createInventoryItemSchema,
   type CreateInventoryItemInput,
@@ -11,7 +11,12 @@ import {
 import { AlertTriangle, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
-import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
+import {
+  DataTable,
+  type DataTableColumn,
+  type FilterFieldConfig,
+  type FilterValuesMap,
+} from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
 import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
@@ -44,11 +49,30 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
     successTitle: 'Item deleted',
   });
 
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    categoryId: 'all',
+    isActive: 'all',
+    lowStockOnly: lowStockOnly ? 'true' : 'all',
+  });
+
   const itemsQuery = useQuery({
-    queryKey: ['inventory', 'items', { lowStockOnly }],
-    queryFn: () =>
+    queryKey: ['inventory', 'items', { lowStockOnly }, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
       apiGet<InventoryItemRecord[]>(
-        lowStockOnly ? '/inventory/items?lowStockOnly=true' : '/inventory/items',
+        '/inventory/items',
+        {
+          categoryId:
+            typeof filterValues.categoryId === 'string' && filterValues.categoryId !== 'all'
+              ? filterValues.categoryId
+              : undefined,
+          isActive:
+            typeof filterValues.isActive === 'string' && filterValues.isActive !== 'all'
+              ? filterValues.isActive
+              : undefined,
+          lowStockOnly: lowStockOnly || filterValues.lowStockOnly === 'true' ? true : undefined,
+        },
+        { signal },
       ),
   });
 
@@ -179,10 +203,41 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
         data={itemsQuery.data?.data ?? []}
         columns={columns}
         isLoading={itemsQuery.isLoading}
+        isFetching={itemsQuery.isFetching}
         isError={itemsQuery.isError}
         errorMessage={itemsQuery.error?.message}
         onRetry={() => void itemsQuery.refetch()}
         onRefresh={() => void itemsQuery.refetch()}
+        searchPlaceholder="Search SKU, item name, or category..."
+        filterConfig={
+          [
+            {
+              key: 'categoryId',
+              label: 'Category',
+              type: 'select',
+              allLabel: 'All Categories',
+              options: categories.map((c) => ({ value: c.id, label: c.name })),
+            },
+            {
+              key: 'isActive',
+              label: 'Active Item',
+              type: 'boolean',
+              allLabel: 'All Items',
+            },
+            ...(!lowStockOnly
+              ? ([
+                  {
+                    key: 'lowStockOnly',
+                    label: 'Low Stock Only',
+                    type: 'boolean',
+                    allLabel: 'All Stock Levels',
+                  },
+                ] satisfies FilterFieldConfig[])
+              : []),
+          ] satisfies FilterFieldConfig[]
+        }
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
         crudActions={{
           onView: (r) => setViewing(r),
           onEdit: (r) => {

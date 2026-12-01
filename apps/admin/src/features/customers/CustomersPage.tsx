@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   APP_CONSTANTS,
   createCustomerSchema,
@@ -11,7 +11,13 @@ import {
 import { Building2, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
-import { DataTable, type DataTableColumn, type DataTableQueryState } from '@/components/shared/DataTable';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableQueryState,
+  type FilterFieldConfig,
+  type FilterValuesMap,
+} from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
 import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
@@ -55,14 +61,36 @@ export function CustomersPage() {
     successTitle: 'Customer deleted',
   });
 
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    customerType: 'all',
+    isActive: 'all',
+    city: '',
+  });
+
   const customersQuery = useQuery({
-    queryKey: ['customers', 'list', queryState],
-    queryFn: () =>
-      apiGet<CustomerItem[]>('/customers', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        search: queryState.search || undefined,
-      }),
+    queryKey: ['customers', 'list', queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      apiGet<CustomerItem[]>(
+        '/customers',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          search: queryState.search || undefined,
+          customerType:
+            typeof filterValues.customerType === 'string' && filterValues.customerType !== 'all'
+              ? filterValues.customerType
+              : undefined,
+          isActive:
+            typeof filterValues.isActive === 'string' && filterValues.isActive !== 'all'
+              ? filterValues.isActive
+              : undefined,
+          city: typeof filterValues.city === 'string' && filterValues.city.trim()
+            ? filterValues.city.trim()
+            : undefined,
+        },
+        { signal },
+      ),
   });
 
   const form = useForm<CreateCustomerInput>({
@@ -179,11 +207,37 @@ export function CustomersPage() {
         data={customersQuery.data?.data ?? []}
         columns={columns}
         isLoading={customersQuery.isLoading}
+        isFetching={customersQuery.isFetching}
         isError={customersQuery.isError}
         errorMessage={customersQuery.error?.message}
         onRetry={() => void customersQuery.refetch()}
         onRefresh={() => void customersQuery.refetch()}
-        searchPlaceholder="Search customer code, name, phone, or city..."
+        searchPlaceholder="Search code, company, phone, GSTIN, or city..."
+        filterConfig={
+          [
+            {
+              key: 'customerType',
+              label: 'Customer Type',
+              type: 'select',
+              allLabel: 'All Types',
+              options: CUSTOMER_TYPES.map((t) => ({ label: t.toUpperCase(), value: t })),
+            },
+            {
+              key: 'isActive',
+              label: 'Active Account',
+              type: 'boolean',
+              allLabel: 'All Customers',
+            },
+            {
+              key: 'city',
+              label: 'City',
+              type: 'text',
+              placeholder: 'Filter by city...',
+            },
+          ] satisfies FilterFieldConfig[]
+        }
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
         exportFilename="revotek-customers"
         totalItems={customersQuery.data?.meta.pagination?.totalItems ?? 0}
         queryState={queryState}

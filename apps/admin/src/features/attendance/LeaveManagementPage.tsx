@@ -305,6 +305,24 @@ export function LeaveManagementPage() {
               { value: 'rejected', label: 'Rejected' },
               { value: 'cancelled', label: 'Cancelled' },
             ]}
+            filterConfig={[
+              {
+                key: 'leaveTypeId',
+                label: 'Leave Type',
+                type: 'select',
+                allLabel: 'All Leave Types',
+                options: (typesQuery.data?.data ?? []).map((t) => ({
+                  value: t.id,
+                  label: t.name,
+                })),
+              },
+              {
+                key: 'startDate',
+                label: 'Leave Start Date',
+                type: 'date_range',
+              },
+            ]}
+            searchPlaceholder="Search employee or leave reason..."
             exportFilename="revotek-leave-requests"
           />
         </TabsContent>

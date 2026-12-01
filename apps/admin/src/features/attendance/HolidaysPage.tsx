@@ -130,6 +130,22 @@ export function HolidaysPage() {
         errorMessage={holidaysQuery.error?.message}
         onRetry={() => void holidaysQuery.refetch()}
         onRefresh={() => void holidaysQuery.refetch()}
+        searchPlaceholder="Search holiday name or date..."
+        filterConfig={[
+          {
+            key: 'holidayType',
+            label: 'Holiday Type',
+            type: 'select',
+            allLabel: 'All Holiday Types',
+            options: HOLIDAY_TYPES.map((t) => ({ value: t, label: t.toUpperCase() })),
+          },
+          {
+            key: 'isOptional',
+            label: 'Optional Holiday',
+            type: 'boolean',
+            allLabel: 'All Holidays',
+          },
+        ]}
         crudActions={{
           onView: (r) => setViewing(r),
           onEdit: (r) => {

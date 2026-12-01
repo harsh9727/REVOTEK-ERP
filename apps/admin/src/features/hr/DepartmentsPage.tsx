@@ -160,6 +160,15 @@ export function DepartmentsPage() {
         errorMessage={departmentsQuery.error?.message}
         onRetry={() => void departmentsQuery.refetch()}
         onRefresh={() => void departmentsQuery.refetch()}
+        searchPlaceholder="Search department name or code..."
+        filterConfig={[
+          {
+            key: 'isActive',
+            label: 'Status',
+            type: 'boolean',
+            allLabel: 'All Departments',
+          },
+        ]}
         crudActions={{
           onView: (r) => setViewing(r),
           onEdit: (r) => {

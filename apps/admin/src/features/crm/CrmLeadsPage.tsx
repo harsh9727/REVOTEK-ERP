@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   APP_CONSTANTS,
   createLeadSchema,
@@ -20,6 +20,8 @@ import {
   type DataTableColumn,
   type DataTableQueryState,
   type DataTableRowAction,
+  type FilterFieldConfig,
+  type FilterValuesMap,
 } from '@/components/shared/DataTable';
 import {
   DatePickerField,
@@ -101,15 +103,39 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
     successTitle: 'Lead deleted',
   });
 
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    requirementType: 'all',
+    sourceId: 'all',
+    assignedEmployeeId: 'all',
+  });
+
   const leadsQuery = useQuery({
-    queryKey: ['crm', 'leads', mode, queryState],
-    queryFn: () =>
-      apiGet<LeadItem[]>('/crm/leads', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        search: queryState.search || undefined,
-        stage: queryState.status,
-      }),
+    queryKey: ['crm', 'leads', mode, queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      apiGet<LeadItem[]>(
+        '/crm/leads',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          search: queryState.search || undefined,
+          stage: queryState.status,
+          requirementType:
+            typeof filterValues.requirementType === 'string' && filterValues.requirementType !== 'all'
+              ? filterValues.requirementType
+              : undefined,
+          sourceId:
+            typeof filterValues.sourceId === 'string' && filterValues.sourceId !== 'all'
+              ? filterValues.sourceId
+              : undefined,
+          assignedEmployeeId:
+            typeof filterValues.assignedEmployeeId === 'string' &&
+            filterValues.assignedEmployeeId !== 'all'
+              ? filterValues.assignedEmployeeId
+              : undefined,
+        },
+        { signal },
+      ),
   });
 
   const sourcesQuery = useQuery({
@@ -305,15 +331,52 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
         data={rows}
         columns={columns}
         isLoading={leadsQuery.isLoading}
+        isFetching={leadsQuery.isFetching}
         isError={leadsQuery.isError}
         errorMessage={leadsQuery.error?.message}
         onRetry={() => void leadsQuery.refetch()}
         onRefresh={() => void leadsQuery.refetch()}
-        searchPlaceholder="Search lead #, contact, building, or phone..."
+        searchPlaceholder="Search lead #, contact, company, phone, or city..."
         statusOptions={LEAD_STAGES.map((s) => ({
           label: s.replace(/_/g, ' ').toUpperCase(),
           value: s,
         }))}
+        filterConfig={
+          [
+            {
+              key: 'requirementType',
+              label: 'Requirement Type',
+              type: 'select',
+              allLabel: 'All Requirements',
+              options: LEAD_REQUIREMENT_TYPES.map((t) => ({
+                label: t.replace(/_/g, ' ').toUpperCase(),
+                value: t,
+              })),
+            },
+            {
+              key: 'sourceId',
+              label: 'Lead Source',
+              type: 'select',
+              allLabel: 'All Sources',
+              options: (sourcesQuery.data?.data ?? []).map((s) => ({
+                label: s.name,
+                value: s.id,
+              })),
+            },
+            {
+              key: 'assignedEmployeeId',
+              label: 'Assigned To',
+              type: 'select',
+              allLabel: 'All Owners',
+              options: (employeesQuery.data?.data ?? []).map((e) => ({
+                label: `${e.employeeCode} — ${e.fullName}`,
+                value: e.id,
+              })),
+            },
+          ] satisfies FilterFieldConfig[]
+        }
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
         exportFilename={`revotek-crm-${mode}`}
         canExport={hasPermission('crm.export') || hasPermission('leads.read')}
         crudActions={{

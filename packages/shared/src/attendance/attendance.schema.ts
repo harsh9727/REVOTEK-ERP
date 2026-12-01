@@ -124,14 +124,21 @@ export type ReviewAttendanceCorrectionRequestInput = z.infer<
   typeof reviewAttendanceCorrectionRequestSchema
 >;
 
-export const listAttendanceQuerySchema = paginationQuerySchema.extend({
-  status: z.enum(['all', ...ATTENDANCE_STATUSES]).default('all'),
-  attendanceDate: optionalIsoDateSchema,
-  fromDate: optionalIsoDateSchema,
-  toDate: optionalIsoDateSchema,
-  departmentId: z.string().uuid().optional(),
-  employeeId: z.string().uuid().optional(),
-});
+export const listAttendanceQuerySchema = paginationQuerySchema
+  .extend({
+    status: z.enum(['all', ...ATTENDANCE_STATUSES]).default('all'),
+    attendanceDate: optionalIsoDateSchema,
+    fromDate: optionalIsoDateSchema,
+    toDate: optionalIsoDateSchema,
+    departmentId: z.string().uuid().optional(),
+    employeeId: z.string().uuid().optional(),
+    shiftId: z.string().uuid().optional(),
+    isFieldVisit: z.enum(['all', 'true', 'false']).default('all'),
+  })
+  .refine((data) => !data.fromDate || !data.toDate || data.fromDate <= data.toDate, {
+    message: 'From date cannot be after to date',
+    path: ['fromDate'],
+  });
 export type ListAttendanceQuery = z.infer<typeof listAttendanceQuerySchema>;
 
 export const createLeaveTypeSchema = z.object({

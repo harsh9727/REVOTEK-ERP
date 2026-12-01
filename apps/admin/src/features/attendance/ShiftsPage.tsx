@@ -212,6 +212,21 @@ export function ShiftsPage() {
             isLoading={shiftsQuery.isLoading}
             isError={shiftsQuery.isError}
             errorMessage={shiftsQuery.error?.message}
+            searchPlaceholder="Search shift name or code..."
+            filterConfig={[
+              {
+                key: 'overtimeEnabled',
+                label: 'Overtime Eligible',
+                type: 'boolean',
+                allLabel: 'All Shifts',
+              },
+              {
+                key: 'isActive',
+                label: 'Status',
+                type: 'boolean',
+                allLabel: 'All Shifts',
+              },
+            ]}
             crudActions={{
               onView: (r) => setViewing(r),
               onEdit: (r) => {

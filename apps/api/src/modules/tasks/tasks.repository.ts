@@ -3,10 +3,12 @@ import {
   asc,
   desc,
   eq,
+  gte,
   ilike,
   inArray,
   isNull,
   lt,
+  lte,
   notInArray,
   or,
   sql,
@@ -57,6 +59,9 @@ export const tasksRepository = {
 
     if (query.status !== 'all') conditions.push(eq(tasks.status, query.status));
     if (query.priority !== 'all') conditions.push(eq(tasks.priority, query.priority));
+    if (query.taskType && query.taskType !== 'all') conditions.push(eq(tasks.taskType, query.taskType));
+    if (query.dueFrom) conditions.push(gte(tasks.dueDate, query.dueFrom));
+    if (query.dueTo) conditions.push(lte(tasks.dueDate, query.dueTo));
     if (query.overdueOnly) {
       conditions.push(lt(tasks.dueDate, todayStr));
       conditions.push(notInArray(tasks.status, ['completed', 'verified', 'cancelled']));

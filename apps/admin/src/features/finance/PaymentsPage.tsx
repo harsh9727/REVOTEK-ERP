@@ -160,6 +160,24 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
           errorMessage={custPayQuery.error?.message}
           onRetry={() => void custPayQuery.refetch()}
           onRefresh={() => void custPayQuery.refetch()}
+          searchPlaceholder="Search receipt #, customer, or invoice #..."
+          filterConfig={[
+            {
+              key: 'paymentMode',
+              label: 'Payment Mode',
+              type: 'select',
+              allLabel: 'All Modes',
+              options: PAYMENT_MODES.map((m) => ({
+                value: m,
+                label: m.replace(/_/g, ' ').toUpperCase(),
+              })),
+            },
+            {
+              key: 'paymentDate',
+              label: 'Payment Date',
+              type: 'date_range',
+            },
+          ]}
           crudActions={{
             onView: (r) => setViewingCust(r),
             onDownload: (r, format) =>
@@ -178,6 +196,24 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
           errorMessage={supPayQuery.error?.message}
           onRetry={() => void supPayQuery.refetch()}
           onRefresh={() => void supPayQuery.refetch()}
+          searchPlaceholder="Search voucher #, supplier, or invoice #..."
+          filterConfig={[
+            {
+              key: 'paymentMode',
+              label: 'Payment Mode',
+              type: 'select',
+              allLabel: 'All Modes',
+              options: PAYMENT_MODES.map((m) => ({
+                value: m,
+                label: m.replace(/_/g, ' ').toUpperCase(),
+              })),
+            },
+            {
+              key: 'paymentDate',
+              label: 'Payment Date',
+              type: 'date_range',
+            },
+          ]}
           crudActions={{
             onView: (r) => setViewingSup(r),
             onDownload: (r, format) =>

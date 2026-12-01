@@ -65,6 +65,38 @@ export type PerformanceReviewStatus = (typeof PERFORMANCE_REVIEW_STATUSES)[numbe
 export const EMPLOYEE_GENDERS = ['male', 'female', 'other'] as const;
 export type EmployeeGender = (typeof EMPLOYEE_GENDERS)[number];
 
+export const PROBATION_FILTER_STATUSES = [
+  'on_probation',
+  'completed',
+  'confirmed',
+  'not_applicable',
+] as const;
+export type ProbationFilterStatus = (typeof PROBATION_FILTER_STATUSES)[number];
+
+const csvUuidArray = z.preprocess((val) => {
+  if (Array.isArray(val)) return val.filter(Boolean);
+  if (typeof val === 'string') {
+    return val
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return undefined;
+}, z.array(z.string().uuid()).optional());
+
+function csvEnumArray<T extends readonly [string, ...string[]]>(values: T) {
+  return z.preprocess((val) => {
+    if (Array.isArray(val)) return val.filter(Boolean);
+    if (typeof val === 'string') {
+      return val
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return undefined;
+  }, z.array(z.enum(values)).optional());
+}
+
 export const createDepartmentSchema = z.object({
   code: z
     .string()
@@ -147,11 +179,31 @@ export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>;
 export const updateEmployeeSchema = createEmployeeSchema.partial();
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
 
-export const listEmployeesQuerySchema = paginationQuerySchema.extend({
-  status: z.enum(['all', ...EMPLOYEE_STATUSES]).default('all'),
-  departmentId: z.string().uuid().optional(),
-  employmentType: z.enum(['all', ...EMPLOYMENT_TYPES]).default('all'),
-});
+export const listEmployeesQuerySchema = paginationQuerySchema
+  .extend({
+    status: z.enum(['all', ...EMPLOYEE_STATUSES]).default('all'),
+    statuses: csvEnumArray(EMPLOYEE_STATUSES),
+    departmentId: z.string().uuid().optional(),
+    departmentIds: csvUuidArray,
+    designationId: z.string().uuid().optional(),
+    designationIds: csvUuidArray,
+    employmentType: z.enum(['all', ...EMPLOYMENT_TYPES]).default('all'),
+    employmentTypes: csvEnumArray(EMPLOYMENT_TYPES),
+    joiningFrom: optionalIsoDateSchema,
+    joiningTo: optionalIsoDateSchema,
+    gender: z.enum(['all', ...EMPLOYEE_GENDERS]).default('all'),
+    probationStatus: z.enum(['all', ...PROBATION_FILTER_STATUSES]).default('all'),
+    shiftId: z.string().uuid().optional(),
+    shiftIds: csvUuidArray,
+    workLocation: z.string().trim().max(120).optional(),
+  })
+  .refine(
+    (data) => !data.joiningFrom || !data.joiningTo || data.joiningFrom <= data.joiningTo,
+    {
+      message: 'Joining from date cannot be after joining to date',
+      path: ['joiningFrom'],
+    },
+  );
 export type ListEmployeesQuery = z.infer<typeof listEmployeesQuerySchema>;
 
 export const hrDashboardQuerySchema = z.object({

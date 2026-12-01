@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type {
   AmcContractItem,
   AmcVisitFrequency,
@@ -60,14 +60,29 @@ export const amcRepository = {
       );
     }
 
+    if (query.planType && query.planType !== 'all') {
+      conditions.push(eq(amcContracts.planType, query.planType));
+    }
+    if (query.billingFrequency && query.billingFrequency !== 'all') {
+      conditions.push(eq(amcContracts.billingFrequency, query.billingFrequency));
+    }
+
     if (query.search) {
-      conditions.push(ilike(amcContracts.contractNumber, `%${query.search}%`));
+      const pattern = `%${query.search}%`;
+      const cond = or(
+        ilike(amcContracts.contractNumber, pattern),
+        ilike(customers.companyName, pattern),
+        ilike(sites.siteName, pattern),
+      );
+      if (cond) conditions.push(cond);
     }
 
     const whereClause = and(...conditions);
     const [countRow] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(amcContracts)
+      .innerJoin(customers, eq(amcContracts.customerId, customers.id))
+      .innerJoin(sites, eq(amcContracts.siteId, sites.id))
       .where(whereClause);
 
     const totalItems = countRow?.count ?? 0;

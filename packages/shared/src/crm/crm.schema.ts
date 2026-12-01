@@ -84,7 +84,9 @@ export type UpdateFollowUpInput = z.infer<typeof updateFollowUpSchema>;
 
 export const listLeadsQuerySchema = paginationQuerySchema.extend({
   stage: z.enum(['all', ...LEAD_STAGES]).default('all'),
+  requirementType: z.enum(['all', ...LEAD_REQUIREMENT_TYPES]).default('all'),
   sourceId: z.string().uuid().optional(),
+  assignedEmployeeId: z.string().uuid().optional(),
 });
 export type ListLeadsQuery = z.infer<typeof listLeadsQuerySchema>;
 

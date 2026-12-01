@@ -236,6 +236,11 @@ export const hrService = {
     };
   },
 
+  async listWorkLocations(auth?: AuthContext) {
+    const scope = auth ? await resolveHrAccessScope(auth) : undefined;
+    return hrRepository.listWorkLocations(scope);
+  },
+
   async getEmployee(employeeId: string, auth?: AuthContext) {
     const emp = await hrRepository.findEmployeeById(employeeId);
     if (!emp) {

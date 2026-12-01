@@ -50,10 +50,25 @@ export type UpdateCommercialDocumentStatusInput = z.infer<
   typeof updateCommercialDocumentStatusSchema
 >;
 
-export const listCommercialDocumentsQuerySchema = paginationQuerySchema.extend({
-  documentType: z.enum(['all', ...COMMERCIAL_DOCUMENT_TYPES]).default('all'),
-  status: z.enum(['all', ...COMMERCIAL_DOCUMENT_STATUSES]).default('all'),
-});
+const optionalDocDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format')
+  .optional()
+  .or(z.literal(''));
+
+export const listCommercialDocumentsQuerySchema = paginationQuerySchema
+  .extend({
+    documentType: z.enum(['all', ...COMMERCIAL_DOCUMENT_TYPES]).default('all'),
+    status: z.enum(['all', ...COMMERCIAL_DOCUMENT_STATUSES]).default('all'),
+    customerId: z.string().uuid().optional(),
+    issueFrom: optionalDocDateSchema,
+    issueTo: optionalDocDateSchema,
+  })
+  .refine((data) => !data.issueFrom || !data.issueTo || data.issueFrom <= data.issueTo, {
+    message: 'Issue from date cannot be after issue to date',
+    path: ['issueFrom'],
+  });
 export type ListCommercialDocumentsQuery = z.infer<typeof listCommercialDocumentsQuerySchema>;
 
 export interface CommercialDocumentLineItem {

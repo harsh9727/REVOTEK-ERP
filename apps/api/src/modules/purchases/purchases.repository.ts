@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type {
   CreateGoodsReceiptInput,
   CreatePurchaseOrderInput,
@@ -155,6 +155,9 @@ export const purchasesRepository = {
     const db = getDb();
     const conds = [isNull(purchaseOrders.deletedAt)];
     if (query.status) conds.push(eq(purchaseOrders.status, query.status));
+    if (query.supplierId) conds.push(eq(purchaseOrders.supplierId, query.supplierId));
+    if (query.orderFrom) conds.push(gte(purchaseOrders.orderDate, query.orderFrom));
+    if (query.orderTo) conds.push(lte(purchaseOrders.orderDate, query.orderTo));
     if (query.search) {
       const pat = `%${query.search.toLowerCase()}%`;
       conds.push(

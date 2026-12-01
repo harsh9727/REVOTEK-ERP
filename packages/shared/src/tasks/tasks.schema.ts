@@ -81,11 +81,26 @@ export const addTaskAttachmentSchema = z.object({
 });
 export type AddTaskAttachmentInput = z.infer<typeof addTaskAttachmentSchema>;
 
-export const listTasksQuerySchema = paginationQuerySchema.extend({
-  status: z.enum(['all', ...TASK_STATUSES]).default('all'),
-  priority: z.enum(['all', ...TASK_PRIORITIES]).default('all'),
-  overdueOnly: z.coerce.boolean().default(false),
-});
+const optionalTaskDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format')
+  .optional()
+  .or(z.literal(''));
+
+export const listTasksQuerySchema = paginationQuerySchema
+  .extend({
+    status: z.enum(['all', ...TASK_STATUSES]).default('all'),
+    priority: z.enum(['all', ...TASK_PRIORITIES]).default('all'),
+    taskType: z.enum(['all', ...TASK_TYPES]).default('all'),
+    dueFrom: optionalTaskDateSchema,
+    dueTo: optionalTaskDateSchema,
+    overdueOnly: z.coerce.boolean().default(false),
+  })
+  .refine((data) => !data.dueFrom || !data.dueTo || data.dueFrom <= data.dueTo, {
+    message: 'Due from date cannot be after due to date',
+    path: ['dueFrom'],
+  });
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;
 
 export interface TaskAssigneeSummary {

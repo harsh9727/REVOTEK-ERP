@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   APP_CONSTANTS,
   ATTENDANCE_STATUSES,
@@ -23,6 +23,8 @@ import {
   DataTable,
   type DataTableColumn,
   type DataTableQueryState,
+  type FilterFieldConfig,
+  type FilterValuesMap,
 } from '@/components/shared/DataTable';
 import {
   CheckboxField,
@@ -45,13 +47,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
@@ -83,7 +78,11 @@ export function AttendancePage() {
     sortBy: 'attendanceDate',
     sortOrder: 'desc',
   });
-  const [departmentFilter, setDepartmentFilter] = React.useState('all');
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    departmentId: 'all',
+    shiftId: 'all',
+    isFieldVisit: 'all',
+  });
 
   const [checkInOpen, setCheckInOpen] = React.useState(false);
   const [corrReqOpen, setCorrReqOpen] = React.useState(false);
@@ -92,17 +91,33 @@ export function AttendancePage() {
   const handleRecordDownload = useRecordDownload();
 
   const recordsQuery = useQuery({
-    queryKey: ['attendance', 'records', queryState, departmentFilter],
-    queryFn: () =>
-      apiGet<AttendanceRecordItem[]>('/attendance/records', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        search: queryState.search || undefined,
-        status: queryState.status,
-        fromDate: queryState.fromDate || undefined,
-        toDate: queryState.toDate || undefined,
-        departmentId: departmentFilter !== 'all' ? departmentFilter : undefined,
-      }),
+    queryKey: ['attendance', 'records', queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      apiGet<AttendanceRecordItem[]>(
+        '/attendance/records',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          search: queryState.search || undefined,
+          status: queryState.status,
+          fromDate: queryState.fromDate || undefined,
+          toDate: queryState.toDate || undefined,
+          departmentId:
+            typeof filterValues.departmentId === 'string' && filterValues.departmentId !== 'all'
+              ? filterValues.departmentId
+              : undefined,
+          shiftId:
+            typeof filterValues.shiftId === 'string' && filterValues.shiftId !== 'all'
+              ? filterValues.shiftId
+              : undefined,
+          isFieldVisit:
+            typeof filterValues.isFieldVisit === 'string' && filterValues.isFieldVisit !== 'all'
+              ? filterValues.isFieldVisit
+              : undefined,
+        },
+        { signal },
+      ),
   });
 
   const correctionReqsQuery = useQuery({
@@ -316,30 +331,11 @@ export function AttendancePage() {
         </TabsList>
 
         <TabsContent value="register" className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Select
-              value={departmentFilter}
-              onValueChange={(v) => {
-                setDepartmentFilter(v);
-                setQueryState((p) => ({ ...p, page: 1 }));
-              }}
-            >
-              <SelectTrigger className="w-52" aria-label="Filter by department">
-                <SelectValue placeholder="All Departments" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {(departmentsQuery.data?.data ?? []).map((d) => (
-                  <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
           <DataTable
             data={recordsQuery.data?.data ?? []}
             columns={columns}
             isLoading={recordsQuery.isLoading}
+            isFetching={recordsQuery.isFetching}
             isError={recordsQuery.isError}
             errorMessage={recordsQuery.error?.message}
             totalItems={recordsQuery.data?.meta.pagination?.totalItems}
@@ -347,6 +343,38 @@ export function AttendancePage() {
             onQueryChange={setQueryState}
             enableDateRange
             searchPlaceholder="Search employee name or code..."
+            filterConfig={
+              [
+                {
+                  key: 'departmentId',
+                  label: 'Department',
+                  type: 'select',
+                  allLabel: 'All Departments',
+                  options: (departmentsQuery.data?.data ?? []).map((d) => ({
+                    value: d.id,
+                    label: d.name,
+                  })),
+                },
+                {
+                  key: 'shiftId',
+                  label: 'Shift',
+                  type: 'select',
+                  allLabel: 'All Shifts',
+                  options: (shiftsQuery.data?.data ?? []).map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                  })),
+                },
+                {
+                  key: 'isFieldVisit',
+                  label: 'Field Visit',
+                  type: 'boolean',
+                  allLabel: 'All Attendance Modes',
+                },
+              ] satisfies FilterFieldConfig[]
+            }
+            filterValues={filterValues}
+            onFilterValuesChange={setFilterValues}
             onRetry={() => void recordsQuery.refetch()}
             onRefresh={() => void recordsQuery.refetch()}
             statusOptions={ATTENDANCE_STATUSES.map((s) => ({

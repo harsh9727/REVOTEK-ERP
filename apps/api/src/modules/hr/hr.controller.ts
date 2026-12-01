@@ -177,6 +177,15 @@ export async function listEmployeesController(req: Request, res: Response, next:
   }
 }
 
+export async function listWorkLocationsController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const locations = await hrService.listWorkLocations(getRequiredAuth(req));
+    sendSuccess(req, res, locations);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getEmployeeController(req: Request, res: Response, next: NextFunction) {
   try {
     const { employeeId } = z.object({ employeeId: z.string().uuid() }).parse(req.params);

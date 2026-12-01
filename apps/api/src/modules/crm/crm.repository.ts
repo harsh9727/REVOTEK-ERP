@@ -54,7 +54,11 @@ export const crmRepository = {
     const db = getDb();
     const conditions: SQL[] = [isNull(leads.deletedAt)];
     if (query.stage !== 'all') conditions.push(eq(leads.stage, query.stage));
+    if (query.requirementType && query.requirementType !== 'all') {
+      conditions.push(eq(leads.requirementType, query.requirementType));
+    }
     if (query.sourceId) conditions.push(eq(leads.sourceId, query.sourceId));
+    if (query.assignedEmployeeId) conditions.push(eq(leads.assignedEmployeeId, query.assignedEmployeeId));
     if (query.search) {
       const pattern = `%${query.search}%`;
       const cond = or(
@@ -62,6 +66,8 @@ export const crmRepository = {
         ilike(leads.contactName, pattern),
         ilike(leads.companyName, pattern),
         ilike(leads.phone, pattern),
+        ilike(leads.email, pattern),
+        ilike(leads.city, pattern),
         ilike(leads.buildingName, pattern),
       );
       if (cond) conditions.push(cond);

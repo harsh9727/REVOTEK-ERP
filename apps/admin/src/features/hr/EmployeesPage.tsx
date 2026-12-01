@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   APP_CONSTANTS,
   createEmployeeSchema,
   EMPLOYEE_GENDERS,
   EMPLOYEE_STATUSES,
   EMPLOYMENT_TYPES,
+  PROBATION_FILTER_STATUSES,
   type CreateEmployeeInput,
   type DepartmentItem,
   type DesignationItem,
@@ -24,7 +25,10 @@ import {
   DataTable,
   type DataTableColumn,
   type DataTableQueryState,
+  type FilterFieldConfig,
+  type FilterValuesMap,
 } from '@/components/shared/DataTable';
+import { isDateRangeValue } from '@/components/shared/filter-types';
 import { useRecordDownload } from '@/components/shared/useCrudHelpers';
 import {
   DatePickerField,
@@ -46,13 +50,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
@@ -93,8 +90,17 @@ export function EmployeesPage() {
     sortBy: 'createdAt',
     sortOrder: 'desc',
   });
-  const [departmentFilter, setDepartmentFilter] = React.useState('all');
-  const [employmentTypeFilter, setEmploymentTypeFilter] = React.useState('all');
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    departmentIds: [],
+    employmentTypes: [],
+    statuses: [],
+    designationIds: [],
+    joiningDate: { from: '', to: '' },
+    gender: 'all',
+    probationStatus: 'all',
+    shiftIds: [],
+    workLocation: 'all',
+  });
 
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<EmployeeItem | null>(null);
@@ -103,19 +109,52 @@ export function EmployeesPage() {
   const [photoFile, setPhotoFile] = React.useState<File | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = React.useState(false);
 
+  const buildEmployeeFilterParams = React.useCallback(() => {
+    const deptIds = Array.isArray(filterValues.departmentIds) ? filterValues.departmentIds : [];
+    const desigIds = Array.isArray(filterValues.designationIds) ? filterValues.designationIds : [];
+    const empTypes = Array.isArray(filterValues.employmentTypes) ? filterValues.employmentTypes : [];
+    const statuses = Array.isArray(filterValues.statuses) ? filterValues.statuses : [];
+    const shiftIds = Array.isArray(filterValues.shiftIds) ? filterValues.shiftIds : [];
+    const joiningRange = isDateRangeValue(filterValues.joiningDate)
+      ? filterValues.joiningDate
+      : { from: '', to: '' };
+    const genderVal = typeof filterValues.gender === 'string' ? filterValues.gender : 'all';
+    const probVal = typeof filterValues.probationStatus === 'string' ? filterValues.probationStatus : 'all';
+    const workLoc = typeof filterValues.workLocation === 'string' ? filterValues.workLocation : 'all';
+
+    return {
+      search: queryState.search || undefined,
+      status: statuses.length === 1 ? statuses[0] : 'all',
+      statuses: statuses.length > 0 ? statuses.join(',') : undefined,
+      departmentId: deptIds.length === 1 ? deptIds[0] : undefined,
+      departmentIds: deptIds.length > 0 ? deptIds.join(',') : undefined,
+      designationIds: desigIds.length > 0 ? desigIds.join(',') : undefined,
+      employmentType: empTypes.length === 1 ? empTypes[0] : 'all',
+      employmentTypes: empTypes.length > 0 ? empTypes.join(',') : undefined,
+      joiningFrom: joiningRange.from || undefined,
+      joiningTo: joiningRange.to || undefined,
+      gender: genderVal !== 'all' ? genderVal : undefined,
+      probationStatus: probVal !== 'all' ? probVal : undefined,
+      shiftIds: shiftIds.length > 0 ? shiftIds.join(',') : undefined,
+      workLocation: workLoc !== 'all' ? workLoc : undefined,
+    };
+  }, [queryState.search, filterValues]);
+
   const employeesQuery = useQuery({
-    queryKey: ['hr', 'employees', queryState, departmentFilter, employmentTypeFilter],
-    queryFn: () =>
-      apiGet<EmployeeItem[]>('/hr/employees', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        search: queryState.search || undefined,
-        status: queryState.status,
-        departmentId: departmentFilter !== 'all' ? departmentFilter : undefined,
-        employmentType: employmentTypeFilter,
-        sortBy: queryState.sortBy,
-        sortOrder: queryState.sortOrder,
-      }),
+    queryKey: ['hr', 'employees', queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      apiGet<EmployeeItem[]>(
+        '/hr/employees',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          sortBy: queryState.sortBy,
+          sortOrder: queryState.sortOrder,
+          ...buildEmployeeFilterParams(),
+        },
+        { signal },
+      ),
   });
 
   const profileQuery = useQuery({
@@ -136,10 +175,18 @@ export function EmployeesPage() {
     queryKey: ['attendance', 'shifts'],
     queryFn: () => apiGet<ShiftItem[]>('/attendance/shifts'),
   });
+  const workLocationsQuery = useQuery({
+    queryKey: ['hr', 'employees', 'work-locations'],
+    queryFn: () => apiGet<string[]>('/hr/employees/work-locations'),
+  });
 
   const departments = React.useMemo(() => departmentsQuery.data?.data ?? [], [departmentsQuery.data]);
   const designations = React.useMemo(() => designationsQuery.data?.data ?? [], [designationsQuery.data]);
   const shiftsList = React.useMemo(() => shiftsQuery.data?.data ?? [], [shiftsQuery.data]);
+  const workLocations = React.useMemo(
+    () => workLocationsQuery.data?.data ?? [],
+    [workLocationsQuery.data],
+  );
   const today = new Date().toISOString().slice(0, 10);
 
   const form = useForm<CreateEmployeeInput>({
@@ -416,6 +463,91 @@ export function EmployeesPage() {
 
   const handleRecordDownload = useRecordDownload();
 
+  const employeeFilterConfig = React.useMemo<FilterFieldConfig[]>(() => {
+    const locationSet = new Set<string>(workLocations);
+    for (const row of rows) {
+      if (row.workLocation?.trim()) {
+        locationSet.add(row.workLocation.trim());
+      }
+    }
+
+    return [
+      {
+        key: 'departmentIds',
+        label: 'Department',
+        type: 'multi_select',
+        options: departments.map((d) => ({ value: d.id, label: d.name })),
+      },
+      {
+        key: 'employmentTypes',
+        label: 'Employment Type',
+        type: 'multi_select',
+        options: EMPLOYMENT_TYPES.map((t) => ({
+          value: t,
+          label: t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        })),
+      },
+      {
+        key: 'statuses',
+        label: 'Employment Status',
+        type: 'multi_select',
+        options: EMPLOYEE_STATUSES.map((s) => ({
+          value: s,
+          label: s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        })),
+      },
+      {
+        key: 'designationIds',
+        label: 'Designation',
+        type: 'multi_select',
+        options: designations.map((d) => ({ value: d.id, label: d.name })),
+      },
+      {
+        key: 'joiningDate',
+        label: 'Joining Date',
+        type: 'date_range',
+      },
+      {
+        key: 'gender',
+        label: 'Gender',
+        type: 'select',
+        allLabel: 'All Genders',
+        options: EMPLOYEE_GENDERS.map((g) => ({
+          value: g,
+          label: g.charAt(0).toUpperCase() + g.slice(1),
+        })),
+      },
+      {
+        key: 'probationStatus',
+        label: 'Probation Status',
+        type: 'select',
+        allLabel: 'All Probation States',
+        options: PROBATION_FILTER_STATUSES.map((p) => ({
+          value: p,
+          label: p.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        })),
+      },
+      {
+        key: 'shiftIds',
+        label: 'Shift',
+        type: 'multi_select',
+        options: shiftsList.map((s) => ({
+          value: s.id,
+          label: `${s.name} (${s.startTime}–${s.endTime})`,
+        })),
+      },
+      {
+        key: 'workLocation',
+        label: 'Work Location',
+        type: 'select',
+        allLabel: 'All Work Locations',
+        options: Array.from(locationSet)
+          .sort((a, b) => a.localeCompare(b))
+          .map((loc) => ({ value: loc, label: loc })),
+      },
+    ];
+  }, [departments, designations, shiftsList, workLocations, rows]);
+
   const bundle = profileQuery.data?.data;
 
   return (
@@ -440,53 +572,11 @@ export function EmployeesPage() {
         }
       />
 
-      {/* Extra Department & Employment Type Filters */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Select
-          value={departmentFilter}
-          onValueChange={(v) => {
-            setDepartmentFilter(v);
-            setQueryState((p) => ({ ...p, page: 1 }));
-          }}
-        >
-          <SelectTrigger className="w-52" aria-label="Filter by department">
-            <SelectValue placeholder="All Departments" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Departments</SelectItem>
-            {departments.map((d) => (
-              <SelectItem key={d.id} value={d.id}>
-                {d.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select
-          value={employmentTypeFilter}
-          onValueChange={(v) => {
-            setEmploymentTypeFilter(v);
-            setQueryState((p) => ({ ...p, page: 1 }));
-          }}
-        >
-          <SelectTrigger className="w-48" aria-label="Filter by employment type">
-            <SelectValue placeholder="All Types" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Employment Types</SelectItem>
-            {EMPLOYMENT_TYPES.map((t) => (
-              <SelectItem key={t} value={t}>
-                {t.replace(/_/g, ' ').toUpperCase()}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
       <DataTable
         data={rows}
         columns={columns}
         isLoading={employeesQuery.isLoading}
+        isFetching={employeesQuery.isFetching}
         isError={employeesQuery.isError}
         errorMessage={employeesQuery.error?.message}
         totalItems={employeesQuery.data?.meta.pagination?.totalItems}
@@ -498,19 +588,18 @@ export function EmployeesPage() {
           const allRes = await apiGet<EmployeeItem[]>('/hr/employees', {
             page: 1,
             pageSize: 100,
-            search: queryState.search || undefined,
-            status: queryState.status,
-            departmentId: departmentFilter !== 'all' ? departmentFilter : undefined,
-            employmentType: employmentTypeFilter,
+            sortBy: queryState.sortBy,
+            sortOrder: queryState.sortOrder,
+            ...buildEmployeeFilterParams(),
           });
           return allRes.data;
         }}
         canExport={hasPermission('employees.export') || hasPermission('employees.read')}
         searchPlaceholder="Search by name, code, email, phone..."
-        statusOptions={EMPLOYEE_STATUSES.map((s) => ({
-          value: s,
-          label: s.replace(/_/g, ' ').toUpperCase(),
-        }))}
+        filterConfig={employeeFilterConfig}
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
+        syncUrlParams
         crudActions={{
           onView: (r) => setViewingId(r.id),
           onEdit: (r) => {

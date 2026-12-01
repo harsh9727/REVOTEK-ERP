@@ -156,6 +156,9 @@ export const employees = pgTable(
     index('idx_employees_department_id').on(table.departmentId),
     index('idx_employees_designation_id').on(table.designationId),
     index('idx_employees_status').on(table.status),
+    index('idx_employees_employment_type').on(table.employmentType),
+    index('idx_employees_joining_date').on(table.joiningDate),
+    index('idx_employees_assigned_shift_id').on(table.assignedShiftId),
     index('idx_employees_deleted_at').on(table.deletedAt),
   ],
 );

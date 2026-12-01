@@ -317,58 +317,58 @@ export function TrainingSkillsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={programOpen}
-        onOpenChange={(open) => {
-          setProgramOpen(open);
-          if (!open) setEditingProgram(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              {editingProgram ? `Edit ${editingProgram.code}` : 'Schedule Training Program'}
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={programForm.handleSubmit((v) => createProgramMut.mutate(v))} className="space-y-4">
-            <TextInputField control={programForm.control} name="title" label="Program Title" required />
-            <DatePickerField control={programForm.control} name="scheduledDate" label="Scheduled Date" required />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInputField control={programForm.control} name="trainerName" label="Trainer Name" required />
-              <TextInputField control={programForm.control} name="durationHours" label="Duration (Hours)" type="number" required />
-            </div>
-            <SelectField control={programForm.control} name="skillId" label="Linked Skill" options={[{ value: '', label: 'None' }, ...(skillsQuery.data?.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
-            <TextareaField control={programForm.control} name="description" label="Curriculum Notes" />
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setProgramOpen(false)}>Cancel</Button>
-              <Button type="submit">Create Program</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+        <Dialog
+          open={programOpen}
+          onOpenChange={(open) => {
+            setProgramOpen(open);
+            if (!open) setEditingProgram(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>
+                {editingProgram ? `Edit ${editingProgram.code}` : 'Schedule Training Program'}
+              </DialogTitle>
+            </DialogHeader>
+            <form onSubmit={programForm.handleSubmit((v) => createProgramMut.mutate(v))} className="space-y-4">
+              <TextInputField control={programForm.control} name="title" label="Program Title" required />
+              <DatePickerField control={programForm.control} name="scheduledDate" label="Scheduled Date" required />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextInputField control={programForm.control} name="trainerName" label="Trainer Name" required />
+                <TextInputField control={programForm.control} name="durationHours" label="Duration (Hours)" type="number" required />
+              </div>
+              <SelectField control={programForm.control} name="skillId" label="Linked Skill" options={[{ value: '', label: 'None' }, ...(skillsQuery.data?.data ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
+              <TextareaField control={programForm.control} name="description" label="Curriculum Notes" />
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setProgramOpen(false)}>Cancel</Button>
+                <Button type="submit">Create Program</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
 
-      <Dialog open={enrollOpen} onOpenChange={setEnrollOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Enroll Employee in Training</DialogTitle></DialogHeader>
-          <form onSubmit={enrollForm.handleSubmit((v) => enrollMut.mutate(v))} className="space-y-4">
-            <SelectField control={enrollForm.control} name="programId" label="Training Program" required options={(programsQuery.data?.data ?? []).map((p) => ({ value: p.id, label: `${p.code} - ${p.title}` }))} />
-            <SelectField control={enrollForm.control} name="employeeId" label="Employee" required options={(employeesQuery.data?.data ?? []).map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))} />
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEnrollOpen(false)}>Cancel</Button>
-              <Button type="submit">Enroll</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+        <Dialog open={enrollOpen} onOpenChange={setEnrollOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader><DialogTitle>Enroll Employee in Training</DialogTitle></DialogHeader>
+            <form onSubmit={enrollForm.handleSubmit((v) => enrollMut.mutate(v))} className="space-y-4">
+              <SelectField control={enrollForm.control} name="programId" label="Training Program" required options={(programsQuery.data?.data ?? []).map((p) => ({ value: p.id, label: `${p.code} - ${p.title}` }))} />
+              <SelectField control={enrollForm.control} name="employeeId" label="Employee" required options={(employeesQuery.data?.data ?? []).map((e) => ({ value: e.id, label: `${e.employeeCode} - ${e.fullName}` }))} />
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setEnrollOpen(false)}>Cancel</Button>
+                <Button type="submit">Enroll</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
 
-      <RecordDetailDialog
-        open={Boolean(viewingProgram)}
-        onOpenChange={(o) => !o && setViewingProgram(null)}
-        title={viewingProgram?.title ?? 'Training Program'}
-        subtitle={viewingProgram ? `Code: ${viewingProgram.code}` : undefined}
-        sections={
-          viewingProgram
-            ? [
+        <RecordDetailDialog
+          open={Boolean(viewingProgram)}
+          onOpenChange={(o) => !o && setViewingProgram(null)}
+          title={viewingProgram?.title ?? 'Training Program'}
+          subtitle={viewingProgram ? `Code: ${viewingProgram.code}` : undefined}
+          sections={
+            viewingProgram
+              ? [
                 {
                   title: 'Program Details',
                   fields: [
@@ -383,17 +383,17 @@ export function TrainingSkillsPage() {
                   ],
                 },
               ]
-            : []
-        }
-      />
+              : []
+          }
+        />
 
-      <RecordDetailDialog
-        open={Boolean(viewingEnroll)}
-        onOpenChange={(o) => !o && setViewingEnroll(null)}
-        title={viewingEnroll ? `${viewingEnroll.employeeCode} — ${viewingEnroll.programTitle}` : 'Enrollment Details'}
-        sections={
-          viewingEnroll
-            ? [
+        <RecordDetailDialog
+          open={Boolean(viewingEnroll)}
+          onOpenChange={(o) => !o && setViewingEnroll(null)}
+          title={viewingEnroll ? `${viewingEnroll.employeeCode} — ${viewingEnroll.programTitle}` : 'Enrollment Details'}
+          sections={
+            viewingEnroll
+              ? [
                 {
                   title: 'Certification & Assessment',
                   fields: [
@@ -406,18 +406,18 @@ export function TrainingSkillsPage() {
                   ],
                 },
               ]
-            : []
-        }
-      />
+              : []
+          }
+        />
 
-      <ConfirmDeleteDialog
-        open={Boolean(deleteProgramState.target)}
-        onOpenChange={(o) => !o && deleteProgramState.setTarget(null)}
-        entityName="training program"
-        recordLabel={deleteProgramState.target?.title}
-        isLoading={deleteProgramState.isDeleting}
-        onConfirm={deleteProgramState.confirm}
-      />
+        <ConfirmDeleteDialog
+          open={Boolean(deleteProgramState.target)}
+          onOpenChange={(o) => !o && deleteProgramState.setTarget(null)}
+          entityName="training program"
+          recordLabel={deleteProgramState.target?.title}
+          isLoading={deleteProgramState.isDeleting}
+          onConfirm={deleteProgramState.confirm}
+        />
     </div>
   );
 }

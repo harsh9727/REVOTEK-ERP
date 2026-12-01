@@ -108,6 +108,26 @@ export function SitesPage() {
         isError={sitesQuery.isError}
         errorMessage={sitesQuery.error?.message}
         onRetry={() => void sitesQuery.refetch()}
+        onRefresh={() => void sitesQuery.refetch()}
+        searchPlaceholder="Search site code, name, or city..."
+        filterConfig={[
+          {
+            key: 'customerId',
+            label: 'Customer',
+            type: 'select',
+            allLabel: 'All Customers',
+            options: (customersQuery.data?.data ?? []).map((c) => ({
+              value: c.id,
+              label: c.companyName,
+            })),
+          },
+          {
+            key: 'isActive',
+            label: 'Status',
+            type: 'boolean',
+            allLabel: 'All Sites',
+          },
+        ]}
         crudActions={{
           onView: (r) => setViewing(r),
           onEdit: (r) => {

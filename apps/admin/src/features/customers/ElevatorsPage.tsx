@@ -147,6 +147,28 @@ export function ElevatorsPage() {
         isError={elevatorsQuery.isError}
         errorMessage={elevatorsQuery.error?.message}
         onRetry={() => void elevatorsQuery.refetch()}
+        onRefresh={() => void elevatorsQuery.refetch()}
+        searchPlaceholder="Search elevator code, name, model, or site..."
+        filterConfig={[
+          {
+            key: 'elevatorType',
+            label: 'Elevator Type',
+            type: 'select',
+            allLabel: 'All Types',
+            options: ELEVATOR_TYPES.map((t) => ({ value: t, label: t.toUpperCase() })),
+          },
+          {
+            key: 'driveType',
+            label: 'Drive Type',
+            type: 'select',
+            allLabel: 'All Drives',
+            options: ELEVATOR_DRIVE_TYPES.map((d) => ({ value: d, label: d.toUpperCase() })),
+          },
+        ]}
+        statusOptions={ELEVATOR_STATUSES.map((s) => ({
+          value: s,
+          label: s.replace(/_/g, ' ').toUpperCase(),
+        }))}
         crudActions={{
           onView: (r) => setViewing(r),
           onEdit: (r) => {

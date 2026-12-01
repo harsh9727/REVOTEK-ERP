@@ -189,6 +189,25 @@ export function DesignationsPage() {
         errorMessage={designationsQuery.error?.message}
         onRetry={() => void designationsQuery.refetch()}
         onRefresh={() => void designationsQuery.refetch()}
+        searchPlaceholder="Search designation title or code..."
+        filterConfig={[
+          {
+            key: 'departmentId',
+            label: 'Department',
+            type: 'select',
+            allLabel: 'All Departments',
+            options: (departmentsQuery.data?.data ?? []).map((d) => ({
+              value: d.id,
+              label: d.name,
+            })),
+          },
+          {
+            key: 'isActive',
+            label: 'Status',
+            type: 'boolean',
+            allLabel: 'All Designations',
+          },
+        ]}
         crudActions={{
           onView: (r) => setViewing(r),
           onEdit: (r) => {

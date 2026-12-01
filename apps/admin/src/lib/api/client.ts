@@ -77,9 +77,13 @@ export function extractApiError(error: unknown): ApiClientError {
 export async function apiGet<T>(
   url: string,
   params?: Record<string, string | number | boolean | undefined>,
+  config?: { signal?: AbortSignal },
 ): Promise<ApiSuccessResponse<T>> {
   try {
-    const response = await apiClient.get<ApiSuccessResponse<T>>(url, { params });
+    const response = await apiClient.get<ApiSuccessResponse<T>>(url, {
+      params,
+      signal: config?.signal,
+    });
     return response.data;
   } catch (error) {
     throw extractApiError(error);

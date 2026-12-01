@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -152,7 +153,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     expect(ids).not.toContain('payroll');
   });
 
-  it('supports DataTable search, sorting, and pagination', () => {
+  it('supports DataTable search, sorting, and pagination', async () => {
     interface Row {
       id: string;
       code: string;
@@ -177,8 +178,13 @@ describe('Admin App Phase 2 & Phase 3', () => {
     const searchInput = screen.getByLabelText('Search table');
     fireEvent.change(searchInput, { target: { value: 'Metro' } });
 
-    expect(screen.queryByText('Skyline Tower')).toBeNull();
-    expect(screen.getByText('Metro Plaza')).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(screen.queryByText('Skyline Tower')).toBeNull();
+        expect(screen.getByText('Metro Plaza')).toBeTruthy();
+      },
+      { timeout: 1500 },
+    );
   });
 
   it('displays toast notifications and confirm dialog', async () => {
@@ -1223,9 +1229,9 @@ describe('Admin App Phase 2 & Phase 3', () => {
     expect(downloadButtons).toHaveLength(2);
     expect((deleteButtons[1] as HTMLButtonElement).disabled).toBe(true);
 
-    fireEvent.click(viewButtons[0]);
-    fireEvent.click(editButtons[0]);
-    fireEvent.click(deleteButtons[0]);
+    fireEvent.click(viewButtons[0]!);
+    fireEvent.click(editButtons[0]!);
+    fireEvent.click(deleteButtons[0]!);
 
     expect(onView).toHaveBeenCalledWith(rows[0]);
     expect(onEdit).toHaveBeenCalledWith(rows[0]);
@@ -1246,7 +1252,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Confirm Delete' })).toBeTruthy();
-    expect(screen.getByText(/Are you sure you want to delete this employee/i)).toBeTruthy();
+    expect(screen.getByText(/Are you sure you want to delete employee \(REV001 — Employee A\)\?/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onConfirm).not.toHaveBeenCalled();
@@ -1286,27 +1292,24 @@ describe('Admin App Phase 2 & Phase 3', () => {
       />,
     );
     expect(screen.getByText('Employee Information')).toBeTruthy();
-    expect(screen.getByText('REV001')).toBeTruthy();
+    expect(screen.getAllByText('REV001')).toHaveLength(2);
+  });
 
-    const buffer = await generateWorkbookFromRecordExport({
+  it('generates multi-sheet Excel workbooks for an individual record export', async () => {
+    const blob = await generateWorkbookFromRecordExport({
       entityType: 'employee',
       entityId: '11111111-1111-4111-8111-111111111111',
       filenameBase: 'REV001_Employee_Profile',
       title: 'Employee Profile Report',
       subtitle: 'REV001 — Employee A',
       generatedAt: '2026-12-01T10:00:00.000Z',
-      generatedBy: 'hr@revotek.in',
       company: {
         name: 'Revotek Elevators',
         legalName: 'Revotek Elevators Pvt Ltd',
         email: 'info@revotek.in',
         phone: '+91-79-12345678',
-        addressLine1: 'Ahmedabad',
-        city: 'Ahmedabad',
-        state: 'Gujarat',
-        country: 'India',
+        address: 'Ahmedabad, Gujarat, India',
         gstin: '24AAAAA0000A1Z5',
-        website: 'https://revotek.in',
       },
       sections: [
         {
@@ -1320,17 +1323,341 @@ describe('Admin App Phase 2 & Phase 3', () => {
       tables: [
         {
           title: 'Leave Summary',
-          columns: ['Leave Type', 'Allocated', 'Used', 'Remaining'],
-          rows: [['Casual Leave', '12', '2', '10']],
+          sheetName: 'Leave Summary',
+          columns: [
+            { header: 'Leave Type', key: 'leaveType' },
+            { header: 'Allocated', key: 'allocated' },
+            { header: 'Used', key: 'used' },
+            { header: 'Remaining', key: 'remaining' },
+          ],
+          rows: [{ leaveType: 'Casual Leave', allocated: 12, used: 2, remaining: 10 }],
         },
       ],
-      confidentialityNotice: 'Confidential Revotek Elevators internal record.',
+      securityNotice: 'Confidential Revotek Elevators internal record.',
     });
 
+    expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(blob.size).toBeGreaterThan(500);
+    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
     const bytes = new Uint8Array(buffer);
     expect(bytes.length).toBeGreaterThan(500);
     // XLSX is a ZIP archive starting with 'PK' (0x50, 0x4b)
     expect(bytes[0]).toBe(0x50);
     expect(bytes[1]).toBe(0x4b);
+  }, 15000);
+
+  it('renders dark navy table header, right-side filter drawer, active filter chips, and debounced search', async () => {
+    const onQueryChange = vi.fn();
+    const onFilterValuesChange = vi.fn();
+    const rows = [
+      { id: '1', employeeCode: 'REV-0001', fullName: 'Dilip Bhai', department: 'Technical', status: 'active' },
+      { id: '2', employeeCode: 'REV-0002', fullName: 'Asha Patel', department: 'HR', status: 'probation' },
+    ];
+    const cols: DataTableColumn<(typeof rows)[number]>[] = [
+      { key: 'employeeCode', header: 'Emp Code', sortable: true, exportValue: (r) => r.employeeCode, render: (r) => r.employeeCode },
+      { key: 'fullName', header: 'Employee Name', exportValue: (r) => r.fullName, render: (r) => r.fullName },
+      { key: 'department', header: 'Department', exportValue: (r) => r.department, render: (r) => r.department },
+      { key: 'status', header: 'Status', exportValue: (r) => r.status, render: (r) => r.status },
+    ];
+
+    function ControlledTable() {
+      const [q, setQ] = useState({
+        page: 2,
+        pageSize: 25,
+        search: '',
+        status: 'all',
+        fromDate: '',
+        toDate: '',
+        sortOrder: 'desc' as const,
+      });
+
+      return (
+        <DataTable
+          data={rows}
+          columns={cols}
+          searchDebounceMs={150}
+          queryState={q}
+          onQueryChange={(next) => {
+            onQueryChange(next);
+            setQ({ ...next, sortOrder: next.sortOrder as 'desc' });
+          }}
+          filterConfig={[
+            {
+              key: 'department',
+              label: 'Department',
+              type: 'select',
+              allLabel: 'All Departments',
+              options: [
+                { value: 'Technical', label: 'Technical' },
+                { value: 'HR', label: 'HR' },
+              ],
+            },
+            {
+              key: 'status',
+              label: 'Status',
+              type: 'multi_select',
+              options: [
+                { value: 'active', label: 'Active' },
+                { value: 'probation', label: 'Probation' },
+              ],
+            },
+            {
+              key: 'joiningDate',
+              label: 'Joining Date',
+              type: 'date_range',
+            },
+          ]}
+          onFilterValuesChange={onFilterValuesChange}
+        />
+      );
+    }
+
+    const { container } = renderWithProviders(<ControlledTable />);
+
+    const thead = container.querySelector('thead');
+    expect(thead).toBeTruthy();
+    expect(thead?.className).toContain('bg-primary');
+    expect(thead?.className).toContain('text-primary-foreground');
+
+    // Rapid typing should not emit immediately; should emit once after debounce and reset page to 1
+    const searchInput = screen.getByLabelText('Search table') as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: 'Dil' } });
+    fireEvent.change(searchInput, { target: { value: 'Dilip' } });
+    expect(onQueryChange).not.toHaveBeenCalled();
+
+    await waitFor(
+      () => {
+        expect(onQueryChange).toHaveBeenCalledTimes(1);
+        expect(onQueryChange).toHaveBeenCalledWith(
+          expect.objectContaining({ page: 1, search: 'Dilip' }),
+        );
+      },
+      { timeout: 1000 },
+    );
+
+    // Clear icon immediately restores empty search
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(searchInput.value).toBe('');
+    expect(onQueryChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, search: '' }),
+    );
+
+    // Open right-side filter drawer, test pending vs applied + invalid date range check + apply + chips
+    fireEvent.click(screen.getByRole('button', { name: /Filters/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Advanced Filters' })).toBeTruthy();
+    });
+
+    // Invalid date range blocks Apply
+    const fromInput = screen.getByLabelText('Joining Date from date');
+    const toInput = screen.getByLabelText('Joining Date to date');
+    fireEvent.change(fromInput, { target: { value: '2026-12-10' } });
+    fireEvent.change(toInput, { target: { value: '2026-12-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy();
+    });
+    expect(onFilterValuesChange).not.toHaveBeenCalled();
+
+    // Fix date range, pick multi-select Active, apply
+    fireEvent.change(toInput, { target: { value: '2026-12-20' } });
+    fireEvent.click(screen.getByText('Active'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }));
+
+    await waitFor(() => {
+      expect(onFilterValuesChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: ['active'],
+          joiningDate: { from: '2026-12-10', to: '2026-12-20' },
+        }),
+      );
+      expect(screen.getByRole('button', { name: /Filters \(2 active\)/i })).toBeTruthy();
+      expect(screen.getByLabelText('Active filters')).toBeTruthy();
+    });
+
+    // Individual chip removal leaves the remaining chip
+    fireEvent.click(screen.getByRole('button', { name: /Remove Status: Active filter/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Filters \(1 active\)/i })).toBeTruthy();
+    });
+
+    // Clear All removes remaining chips
+    fireEvent.click(screen.getByRole('button', { name: 'Clear All' }));
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Active filters')).toBeNull();
+    });
+  });
+
+  it('loads Employee Directory advanced filters dynamically and submits combined AND filters', async () => {
+    const apiSpy = vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/hr/employees') {
+        return {
+          success: true,
+          data: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              employeeCode: 'REV-0001',
+              userId: null,
+              fullName: 'Dilip Bhai',
+              firstName: 'Dilip',
+              middleName: null,
+              lastName: 'Bhai',
+              email: 'dilip@revotek.in',
+              personalEmail: null,
+              phone: '9265999898',
+              alternatePhone: null,
+              departmentId: '22222222-2222-4222-8222-222222222222',
+              departmentName: 'Technical',
+              designationId: '33333333-3333-4333-8333-333333333333',
+              designationName: 'Senior Technician',
+              reportingManagerId: null,
+              reportingManagerName: null,
+              employmentType: 'permanent',
+              status: 'active',
+              joiningDate: '2023-01-01',
+              probationStartDate: null,
+              probationEndDate: null,
+              confirmationDate: null,
+              exitDate: null,
+              workLocation: 'Ahmedabad HQ',
+              assignedShiftId: '44444444-4444-4444-8444-444444444444',
+              assignedShiftName: 'Day Shift',
+              dateOfBirth: null,
+              gender: 'male',
+              bloodGroup: null,
+              address: null,
+              permanentAddress: null,
+              country: 'India',
+              city: 'Ahmedabad',
+              state: 'Gujarat',
+              postalCode: null,
+              emergencyContactName: null,
+              emergencyContactPhone: null,
+              emergencyContactRelationship: null,
+              profileMediaId: null,
+              profilePhotoUrl: null,
+              notes: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-emp-adv',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/hr/departments') {
+        return {
+          success: true,
+          data: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              code: 'TECH',
+              name: 'Technical',
+              headEmployeeId: null,
+              headEmployeeName: null,
+              description: null,
+              isActive: true,
+              employeeCount: 1,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-d' },
+        };
+      }
+      if (url === '/hr/designations') {
+        return {
+          success: true,
+          data: [
+            {
+              id: '33333333-3333-4333-8333-333333333333',
+              code: 'TECH-SR',
+              name: 'Senior Technician',
+              departmentId: '22222222-2222-4222-8222-222222222222',
+              departmentName: 'Technical',
+              reportingManagerDesignationId: null,
+              reportingManagerDesignationName: null,
+              level: 2,
+              description: null,
+              isActive: true,
+              employeeCount: 1,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-des' },
+        };
+      }
+      if (url === '/attendance/shifts') {
+        return {
+          success: true,
+          data: [
+            {
+              id: '44444444-4444-4444-8444-444444444444',
+              code: 'DAY',
+              name: 'Day Shift',
+              startTime: '09:00',
+              endTime: '18:00',
+              graceMinutes: 15,
+              breakMinutes: 60,
+              weeklyOffDays: [0],
+              overtimeEnabled: true,
+              overtimeRateMultiplier: '1.50',
+              isActive: true,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-sh' },
+        };
+      }
+      if (url === '/hr/employees/work-locations') {
+        return {
+          success: true,
+          data: ['Ahmedabad HQ', 'Surat Site'],
+          meta: { requestId: 'req-loc' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-other' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/hr/employees'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('Dilip Bhai')).toBeTruthy();
+    });
+
+    // No permanent inline department dropdown clutter outside drawer
+    expect(screen.queryByRole('combobox', { name: 'Filter by department' })).toBeNull();
+
+    // Open Advanced Filters drawer
+    fireEvent.click(screen.getByRole('button', { name: /^Filters$/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Department')).toBeTruthy();
+      expect(screen.getByText('Employment Type')).toBeTruthy();
+      expect(screen.getByText('Employment Status')).toBeTruthy();
+      expect(screen.getByText('Designation')).toBeTruthy();
+      expect(screen.getByText('Joining Date')).toBeTruthy();
+      expect(screen.getByText('Probation Status')).toBeTruthy();
+      expect(screen.getByText('Work Location')).toBeTruthy();
+      expect(screen.getByText('Day Shift (09:00–18:00)')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('Permanent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }));
+
+    await waitFor(() => {
+      expect(apiSpy).toHaveBeenCalledWith(
+        '/hr/employees',
+        expect.objectContaining({
+          employmentTypes: 'permanent',
+        }),
+        expect.objectContaining({ signal: expect.anything() }),
+      );
+      expect(screen.getByRole('button', { name: /Filters \(1 active\)/i })).toBeTruthy();
+    });
   });
 });

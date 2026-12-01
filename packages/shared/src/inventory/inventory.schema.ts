@@ -71,6 +71,8 @@ export type UpdateInventoryItemInput = z.infer<typeof updateInventoryItemSchema>
 
 export const listInventoryItemsQuerySchema = paginationQuerySchema.extend({
   lowStockOnly: z.coerce.boolean().default(false),
+  categoryId: z.string().uuid().optional(),
+  isActive: z.enum(['all', 'true', 'false']).default('all'),
 });
 export type ListInventoryItemsQuery = z.infer<typeof listInventoryItemsQuerySchema>;
 

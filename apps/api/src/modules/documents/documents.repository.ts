@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type {
   CommercialDocumentItem,
   CommercialDocumentStatus,
@@ -85,11 +85,21 @@ export const documentsRepository = {
     if (query.status !== 'all') {
       conditions.push(eq(commercialDocuments.status, query.status));
     }
+    if (query.customerId) {
+      conditions.push(eq(commercialDocuments.customerId, query.customerId));
+    }
+    if (query.issueFrom) {
+      conditions.push(gte(commercialDocuments.issueDate, query.issueFrom));
+    }
+    if (query.issueTo) {
+      conditions.push(lte(commercialDocuments.issueDate, query.issueTo));
+    }
     if (query.search) {
       const pattern = `%${query.search}%`;
       const cond = or(
         ilike(commercialDocuments.documentNumber, pattern),
         ilike(commercialDocuments.subject, pattern),
+        ilike(customers.companyName, pattern),
       );
       if (cond) conditions.push(cond);
     }
@@ -98,6 +108,7 @@ export const documentsRepository = {
     const [countRow] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(commercialDocuments)
+      .innerJoin(customers, eq(commercialDocuments.customerId, customers.id))
       .where(whereClause);
 
     const totalItems = countRow?.count ?? 0;

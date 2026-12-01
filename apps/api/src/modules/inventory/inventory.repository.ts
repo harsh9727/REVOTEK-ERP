@@ -89,6 +89,9 @@ export const inventoryRepository = {
   ): Promise<{ items: InventoryItemRecord[]; totalItems: number }> {
     const db = getDb();
     const conditions: SQL[] = [isNull(items.deletedAt)];
+    if (query.categoryId) conditions.push(eq(items.categoryId, query.categoryId));
+    if (query.isActive === 'true') conditions.push(eq(items.isActive, true));
+    if (query.isActive === 'false') conditions.push(eq(items.isActive, false));
     if (query.search) {
       const pattern = `%${query.search}%`;
       const cond = or(ilike(items.sku, pattern), ilike(items.name, pattern));

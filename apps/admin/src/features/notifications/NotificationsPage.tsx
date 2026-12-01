@@ -195,6 +195,26 @@ export function NotificationsPage({ mode }: { mode: 'all' | 'history' | 'setting
         errorMessage={feedQuery.error?.message}
         onRetry={() => void feedQuery.refetch()}
         onRefresh={() => void feedQuery.refetch()}
+        searchPlaceholder="Search alerts, modules, or messages..."
+        filterConfig={[
+          {
+            key: 'severity',
+            label: 'Severity',
+            type: 'select',
+            allLabel: 'All Severities',
+            options: [
+              { value: 'info', label: 'Info' },
+              { value: 'warning', label: 'Warning' },
+              { value: 'critical', label: 'Critical' },
+            ],
+          },
+          {
+            key: 'isRead',
+            label: 'Read Status',
+            type: 'boolean',
+            allLabel: 'All Alerts',
+          },
+        ]}
         rowActions={rowActions}
         exportFilename="revotek-notifications"
         emptyTitle="All caught up — no alerts"

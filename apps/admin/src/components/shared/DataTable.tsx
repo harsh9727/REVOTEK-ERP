@@ -1,39 +1,15 @@
 import * as React from 'react';
 import { APP_CONSTANTS } from '@revotek/shared';
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
-  Columns3,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  MoreHorizontal,
-  Printer,
-  RefreshCw,
-  Search,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
   TableBody,
@@ -42,10 +18,23 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useDataTableFilters } from '@/hooks/useDataTableFilters';
 import { exportRowsToCsv, exportRowsToExcel } from '@/lib/export/table-export';
 import { DataTableActions, type DataTableActionsConfig } from './DataTableActions';
+import { DataTableFilterDrawer } from './DataTableFilterDrawer';
+import { DataTablePagination } from './DataTablePagination';
+import { DataTableToolbar } from './DataTableToolbar';
+import {
+  buildEmptyFilterValues,
+  isDateRangeValue,
+  type FilterFieldConfig,
+  type FilterValue,
+  type FilterValuesMap,
+} from './filter-types';
 import { EmptyState, ErrorState, PageLoadingState } from './StateViews';
 import { useToast } from './ToastProvider';
+
+export type { FilterFieldConfig, FilterOption, FilterValue, FilterValuesMap } from './filter-types';
 
 export interface DataTableColumn<T> {
   key: string;
@@ -85,14 +74,21 @@ export interface DataTableProps<T extends { id: string }> {
   data: T[];
   columns: DataTableColumn<T>[];
   isLoading?: boolean;
+  isFetching?: boolean;
   isError?: boolean;
   errorMessage?: string;
   requestId?: string;
   onRetry?: () => void;
   onRefresh?: () => void;
   searchPlaceholder?: string;
+  searchDebounceMs?: number;
   statusOptions?: Array<{ label: string; value: string }>;
   enableDateRange?: boolean;
+  filterConfig?: FilterFieldConfig[];
+  filterValues?: FilterValuesMap;
+  onFilterValuesChange?: (next: FilterValuesMap) => void;
+  syncUrlParams?: boolean;
+  toolbarActions?: React.ReactNode;
   exportFilename?: string;
   canExport?: boolean;
   crudActions?: DataTableActionsConfig<T>;
@@ -108,18 +104,72 @@ export interface DataTableProps<T extends { id: string }> {
   onExportAll?: () => Promise<T[]>;
 }
 
+function matchesFilterValue<T extends Record<string, unknown>>(
+  row: T,
+  field: FilterFieldConfig,
+  rawVal: FilterValue,
+): boolean {
+  if (rawVal === undefined || rawVal === null || rawVal === '' || rawVal === 'all') {
+    return true;
+  }
+  if (field.matchRow) {
+    return field.matchRow(row, rawVal);
+  }
+
+  const rowVal = row[field.key];
+  if (field.type === 'multi_select' && Array.isArray(rawVal)) {
+    if (rawVal.length === 0) return true;
+    if (rowVal === null || rowVal === undefined) return false;
+    return rawVal.includes(String(rowVal));
+  }
+
+  if (field.type === 'date_range' && isDateRangeValue(rawVal)) {
+    const { from, to } = rawVal;
+    if (!from && !to) return true;
+    const dateRaw =
+      (row[field.key] as string | undefined) ??
+      (row.createdAt as string | undefined) ??
+      (row.date as string | undefined);
+    if (!dateRaw) return false;
+    const normalized = String(dateRaw).slice(0, 10);
+    if (from && normalized < from) return false;
+    if (to && normalized > to) return false;
+    return true;
+  }
+
+  if (field.type === 'boolean') {
+    const targetBool = rawVal === true || rawVal === 'true';
+    return Boolean(rowVal) === targetBool;
+  }
+
+  if (field.type === 'select') {
+    return String(rowVal ?? '') === String(rawVal);
+  }
+
+  return String(rowVal ?? '')
+    .toLowerCase()
+    .includes(String(rawVal).trim().toLowerCase());
+}
+
 export function DataTable<T extends { id: string }>({
   data,
   columns,
   isLoading = false,
+  isFetching = false,
   isError = false,
   errorMessage = 'Failed to load table records.',
   requestId,
   onRetry,
   onRefresh,
   searchPlaceholder = 'Search records...',
+  searchDebounceMs = 400,
   statusOptions,
   enableDateRange = false,
+  filterConfig,
+  filterValues,
+  onFilterValuesChange,
+  syncUrlParams = false,
+  toolbarActions,
   exportFilename = 'revotek-export',
   canExport = true,
   crudActions,
@@ -135,6 +185,11 @@ export function DataTable<T extends { id: string }>({
   onExportAll,
 }: DataTableProps<T>) {
   const { toast } = useToast();
+  const hasLoadedOnceRef = React.useRef(false);
+  if (!isLoading) {
+    hasLoadedOnceRef.current = true;
+  }
+
   const [internalQuery, setInternalQuery] = React.useState<DataTableQueryState>({
     page: 1,
     pageSize: APP_CONSTANTS.defaultPageSize,
@@ -158,6 +213,96 @@ export function DataTable<T extends { id: string }>({
     [onQueryChange, queryState],
   );
 
+  // Merge explicit filterConfig with legacy statusOptions & enableDateRange into a single Filter Drawer model
+  const mergedFilterConfigs = React.useMemo<FilterFieldConfig[]>(() => {
+    const configs: FilterFieldConfig[] = [...(filterConfig ?? [])];
+    const existingKeys = new Set(configs.map((c) => c.key));
+
+    if (statusOptions && statusOptions.length > 0 && !existingKeys.has('status')) {
+      configs.push({
+        key: 'status',
+        label: 'Status',
+        type: 'select',
+        allLabel: 'All Statuses',
+        options: statusOptions,
+      });
+    }
+
+    if (enableDateRange && !existingKeys.has('dateRange')) {
+      configs.push({
+        key: 'dateRange',
+        label: 'Date Range',
+        type: 'date_range',
+      });
+    }
+
+    return configs;
+  }, [filterConfig, statusOptions, enableDateRange]);
+
+  const usesLegacyStatus = Boolean(
+    statusOptions && statusOptions.length > 0 && !(filterConfig ?? []).some((c) => c.key === 'status'),
+  );
+  const usesLegacyDateRange = Boolean(
+    enableDateRange && !(filterConfig ?? []).some((c) => c.key === 'dateRange'),
+  );
+
+  const [internalModuleFilters, setInternalModuleFilters] = React.useState<FilterValuesMap>(() =>
+    buildEmptyFilterValues(mergedFilterConfigs),
+  );
+
+  const combinedControlledValues = React.useMemo<FilterValuesMap | undefined>(() => {
+    if (mergedFilterConfigs.length === 0) {
+      return undefined;
+    }
+    const base: FilterValuesMap = {
+      ...(filterValues ?? internalModuleFilters),
+    };
+    if (usesLegacyStatus) {
+      base.status = query.status || 'all';
+    }
+    if (usesLegacyDateRange) {
+      base.dateRange = { from: query.fromDate || '', to: query.toDate || '' };
+    }
+    return base;
+  }, [mergedFilterConfigs.length, filterValues, internalModuleFilters, usesLegacyStatus, usesLegacyDateRange, query.status, query.fromDate, query.toDate]);
+
+  const handleCombinedFiltersChange = React.useCallback(
+    (next: FilterValuesMap) => {
+      if (usesLegacyStatus || usesLegacyDateRange) {
+        setQuery((prev) => ({
+          ...prev,
+          page: 1,
+          status: usesLegacyStatus ? String(next.status || 'all') : prev.status,
+          fromDate:
+            usesLegacyDateRange && isDateRangeValue(next.dateRange)
+              ? next.dateRange.from
+              : prev.fromDate,
+          toDate:
+            usesLegacyDateRange && isDateRangeValue(next.dateRange)
+              ? next.dateRange.to
+              : prev.toDate,
+        }));
+      } else {
+        setQuery((prev) => ({ ...prev, page: 1 }));
+      }
+
+      if (!filterValues) {
+        setInternalModuleFilters(next);
+      }
+      onFilterValuesChange?.(next);
+    },
+    [usesLegacyStatus, usesLegacyDateRange, filterValues, onFilterValuesChange, setQuery],
+  );
+
+  const filterState = useDataTableFilters({
+    configs: mergedFilterConfigs,
+    controlledValues: combinedControlledValues,
+    onControlledChange: handleCombinedFiltersChange,
+    syncUrlParams,
+  });
+
+  const [filterDrawerOpen, setFilterDrawerOpen] = React.useState(false);
+
   const [visibleColumns, setVisibleColumns] = React.useState<Record<string, boolean>>(() =>
     Object.fromEntries(columns.map((col) => [col.key, col.defaultVisible ?? true])),
   );
@@ -174,6 +319,28 @@ export function DataTable<T extends { id: string }>({
     }
 
     let result = [...data];
+
+    // Apply client-side filters with AND logic when backend query is not externally controlled
+    if (mergedFilterConfigs.length > 0) {
+      result = result.filter((row) =>
+        mergedFilterConfigs.every((field) => {
+          const val = filterState.appliedValues[field.key];
+          if (field.key === 'dateRange' && isDateRangeValue(val) && !field.matchRow) {
+            const { from, to } = val;
+            if (!from && !to) return true;
+            const rec = row as Record<string, unknown>;
+            const rawDate = (rec.createdAt ?? rec.attendanceDate ?? rec.joiningDate ?? rec.date ?? '') as string;
+            if (!rawDate) return false;
+            const iso = String(rawDate).slice(0, 10);
+            if (from && iso < from) return false;
+            if (to && iso > to) return false;
+            return true;
+          }
+          return matchesFilterValue(row as Record<string, unknown>, field, val);
+        }),
+      );
+    }
+
     const searchLower = query.search.trim().toLowerCase();
     if (searchLower) {
       result = result.filter((row) =>
@@ -197,7 +364,7 @@ export function DataTable<T extends { id: string }>({
     }
 
     return result;
-  }, [data, columns, query.search, query.sortBy, query.sortOrder, onQueryChange]);
+  }, [data, columns, query.search, query.sortBy, query.sortOrder, onQueryChange, mergedFilterConfigs, filterState.appliedValues]);
 
   const effectiveTotal = totalItems ?? processedRows.length;
   const totalPages = Math.max(1, Math.ceil(effectiveTotal / query.pageSize));
@@ -233,6 +400,13 @@ export function DataTable<T extends { id: string }>({
     }));
   };
 
+  const handleSearchChange = React.useCallback(
+    (nextSearch: string) => {
+      setQuery((prev) => ({ ...prev, page: 1, search: nextSearch }));
+    },
+    [setQuery],
+  );
+
   const handleExportCsv = async () => {
     try {
       const exportRows = onExportAll ? await onExportAll() : processedRows;
@@ -263,7 +437,7 @@ export function DataTable<T extends { id: string }>({
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !hasLoadedOnceRef.current && data.length === 0) {
     return <PageLoadingState rows={6} />;
   }
 
@@ -271,160 +445,62 @@ export function DataTable<T extends { id: string }>({
     return <ErrorState message={errorMessage} requestId={requestId} onRetry={onRetry} />;
   }
 
+  const showTableBusy = isLoading || isFetching;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-1 flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-64">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                value={query.search}
-                onChange={(e) =>
-                  setQuery((prev) => ({ ...prev, page: 1, search: e.target.value }))
-                }
-                placeholder={searchPlaceholder}
-                aria-label="Search table"
-                className="pl-9"
-              />
-            </div>
+      <DataTableToolbar
+        search={query.search}
+        searchPlaceholder={searchPlaceholder}
+        debounceMs={searchDebounceMs}
+        isFetching={showTableBusy}
+        onSearchChange={handleSearchChange}
+        hasFilters={mergedFilterConfigs.length > 0}
+        activeFilterCount={filterState.activeCount}
+        onOpenFilters={() => setFilterDrawerOpen(true)}
+        activeChips={filterState.activeChips}
+        onRemoveChip={filterState.removeChip}
+        onClearAllFilters={filterState.clearAll}
+        onRefresh={onRefresh}
+        columns={columns.map((c) => ({ key: c.key, header: c.header }))}
+        visibleColumns={visibleColumns}
+        onToggleColumn={(key, visible) =>
+          setVisibleColumns((prev) => ({ ...prev, [key]: visible }))
+        }
+        canExport={canExport}
+        onExportExcel={handleExportExcel}
+        onExportCsv={handleExportCsv}
+        toolbarActions={toolbarActions}
+        selectedCount={selectedRows.length}
+        bulkActions={bulkActions?.map((action) => ({
+          label: action.label,
+          destructive: action.destructive,
+          onClick: () => action.onClick(selectedRows),
+        }))}
+      />
 
-            {statusOptions && statusOptions.length > 0 ? (
-              <Select
-                value={query.status}
-                onValueChange={(value) =>
-                  setQuery((prev) => ({ ...prev, page: 1, status: value }))
-                }
-              >
-                <SelectTrigger className="w-40" aria-label="Filter by status">
-                  <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  {statusOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
+      {mergedFilterConfigs.length > 0 ? (
+        <DataTableFilterDrawer
+          open={filterDrawerOpen}
+          onOpenChange={setFilterDrawerOpen}
+          configs={mergedFilterConfigs}
+          appliedValues={filterState.appliedValues}
+          onApply={filterState.setAppliedValues}
+        />
+      ) : null}
 
-            {enableDateRange ? (
-              <div className="flex items-center gap-2">
-                <Input
-                  type="date"
-                  value={query.fromDate}
-                  aria-label="From date"
-                  onChange={(e) =>
-                    setQuery((prev) => ({ ...prev, page: 1, fromDate: e.target.value }))
-                  }
-                  className="w-36"
-                />
-                <span className="text-xs text-muted-foreground">to</span>
-                <Input
-                  type="date"
-                  value={query.toDate}
-                  aria-label="To date"
-                  onChange={(e) =>
-                    setQuery((prev) => ({ ...prev, page: 1, toDate: e.target.value }))
-                  }
-                  className="w-36"
-                />
-              </div>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {onRefresh ? (
-              <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                Refresh
-              </Button>
-            ) : null}
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" size="sm">
-                  <Columns3 className="h-4 w-4" aria-hidden="true" />
-                  Columns
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuLabel>Toggle Columns</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {columns.map((col) => (
-                  <DropdownMenuCheckboxItem
-                    key={col.key}
-                    checked={visibleColumns[col.key] !== false}
-                    onCheckedChange={(checked) =>
-                      setVisibleColumns((prev) => ({ ...prev, [col.key]: Boolean(checked) }))
-                    }
-                  >
-                    {col.header}
-                  </DropdownMenuCheckboxItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {canExport ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="sm">
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    Export
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
-                  <DropdownMenuItem onClick={() => void handleExportExcel()}>
-                    <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-                    Excel (.xlsx)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleExportCsv}>
-                    <FileText className="h-4 w-4" aria-hidden="true" />
-                    CSV (.csv)
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => window.print()}>
-                    <Printer className="h-4 w-4" aria-hidden="true" />
-                    Print View
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-          </div>
+      {isLoading && pagedRows.length === 0 ? (
+        <div className="rounded-lg border border-border bg-card p-4 space-y-2.5" aria-busy="true">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
         </div>
-
-        {bulkActions && bulkActions.length > 0 && selectedRows.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/60 px-3 py-2 text-sm">
-            <span className="font-medium text-foreground">
-              {selectedRows.length} item{selectedRows.length === 1 ? '' : 's'} selected
-            </span>
-            <div className="flex items-center gap-2">
-              {bulkActions.map((action) => (
-                <Button
-                  key={action.label}
-                  type="button"
-                  size="sm"
-                  variant={action.destructive ? 'destructive' : 'outline'}
-                  onClick={() => action.onClick(selectedRows)}
-                >
-                  {action.label}
-                </Button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </div>
-
-      {pagedRows.length === 0 ? (
+      ) : pagedRows.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} />
       ) : (
-        <div className="rounded-lg border border-border bg-card">
-          <Table>
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+          <Table aria-busy={showTableBusy}>
             <TableHeader>
               <TableRow>
                 {bulkActions && bulkActions.length > 0 ? (
@@ -433,6 +509,7 @@ export function DataTable<T extends { id: string }>({
                       checked={allSelected}
                       onCheckedChange={(checked) => toggleAllRows(Boolean(checked))}
                       aria-label="Select all rows"
+                      className="border-primary-foreground/70 data-[state=checked]:border-primary-foreground data-[state=checked]:bg-primary-foreground data-[state=checked]:text-primary"
                     />
                   </TableHead>
                 ) : null}
@@ -443,17 +520,17 @@ export function DataTable<T extends { id: string }>({
                       <button
                         type="button"
                         onClick={() => handleSort(col.key)}
-                        className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+                        className="-mx-1.5 inline-flex items-center gap-1.5 rounded px-1.5 py-1 text-[12px] font-semibold uppercase tracking-wider text-primary-foreground/95 transition-colors hover:bg-primary-foreground/10 hover:text-primary-foreground"
                       >
                         {col.header}
                         {query.sortBy === col.key ? (
                           query.sortOrder === 'asc' ? (
-                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            <ArrowUp className="h-3.5 w-3.5 text-primary-foreground" aria-hidden="true" />
                           ) : (
-                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            <ArrowDown className="h-3.5 w-3.5 text-primary-foreground" aria-hidden="true" />
                           )
                         ) : (
-                          <ArrowUpDown className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />
+                          <ArrowUpDown className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
                         )}
                       </button>
                     ) : (
@@ -468,7 +545,7 @@ export function DataTable<T extends { id: string }>({
               </TableRow>
             </TableHeader>
 
-            <TableBody>
+            <TableBody className={showTableBusy ? 'opacity-65 transition-opacity' : undefined}>
               {pagedRows.map((row) => (
                 <TableRow
                   key={row.id}
@@ -538,57 +615,16 @@ export function DataTable<T extends { id: string }>({
             </TableBody>
           </Table>
 
-          <div className="flex flex-col gap-3 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span>Rows per page:</span>
-              <Select
-                value={String(query.pageSize)}
-                onValueChange={(val) =>
-                  setQuery((prev) => ({ ...prev, page: 1, pageSize: Number(val) }))
-                }
-              >
-                <SelectTrigger className="h-8 w-20" aria-label="Rows per page">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {APP_CONSTANTS.pageSizeOptions.map((size) => (
-                    <SelectItem key={size} value={String(size)}>
-                      {size}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <span>
-                Total: <strong className="text-foreground">{effectiveTotal}</strong>
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                Page {currentPage} of {totalPages}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage <= 1}
-                onClick={() => setQuery((prev) => ({ ...prev, page: currentPage - 1 }))}
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={currentPage >= totalPages}
-                onClick={() => setQuery((prev) => ({ ...prev, page: currentPage + 1 }))}
-              >
-                Next
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
+          <DataTablePagination
+            page={currentPage}
+            pageSize={query.pageSize}
+            totalPages={totalPages}
+            totalItems={effectiveTotal}
+            onPageChange={(nextPage) => setQuery((prev) => ({ ...prev, page: nextPage }))}
+            onPageSizeChange={(nextSize) =>
+              setQuery((prev) => ({ ...prev, page: 1, pageSize: nextSize }))
+            }
+          />
         </div>
       )}
     </div>

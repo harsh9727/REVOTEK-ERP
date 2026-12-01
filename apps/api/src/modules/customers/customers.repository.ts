@@ -32,12 +32,17 @@ export const customersRepository = {
     if (query.customerType !== 'all') {
       conditions.push(eq(customers.customerType, query.customerType));
     }
+    if (query.isActive === 'true') conditions.push(eq(customers.isActive, true));
+    if (query.isActive === 'false') conditions.push(eq(customers.isActive, false));
+    if (query.city?.trim()) conditions.push(ilike(customers.city, `%${query.city.trim()}%`));
     if (query.search) {
       const pattern = `%${query.search}%`;
       const cond = or(
         ilike(customers.customerCode, pattern),
         ilike(customers.companyName, pattern),
         ilike(customers.primaryPhone, pattern),
+        ilike(customers.email, pattern),
+        ilike(customers.gstin, pattern),
         ilike(customers.city, pattern),
       );
       if (cond) conditions.push(cond);

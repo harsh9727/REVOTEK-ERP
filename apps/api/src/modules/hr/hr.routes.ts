@@ -53,6 +53,7 @@ import {
   listEmployeesController,
   listPerformanceGoalsController,
   listPerformanceReviewsController,
+  listWorkLocationsController,
   updateDepartmentController,
   updateDesignationController,
   updateEmployeeController,
@@ -102,6 +103,7 @@ export function createHrRouter(): Router {
 
   // Employees
   router.get('/employees', requirePermission('employees.read'), listEmployeesController);
+  router.get('/employees/work-locations', requirePermission('employees.read'), listWorkLocationsController);
   router.post('/employees', requirePermission('employees.create'), createEmployeeController);
   router.get('/employees/:employeeId', requirePermission('employees.read'), getEmployeeController);
   router.get(

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type {
   CreateDepartmentInput,
@@ -556,18 +556,111 @@ export const hrRepository = {
     const mgrEmp = alias(employees, 'mgr_emp');
     const conds = [];
 
-    if (query.status !== 'archived') {
+    const effectiveStatuses =
+      query.statuses && query.statuses.length > 0
+        ? query.statuses
+        : query.status !== 'all'
+          ? [query.status]
+          : [];
+    if (!effectiveStatuses.includes('archived')) {
       conds.push(isNull(employees.deletedAt));
     }
-    if (query.status !== 'all') {
-      conds.push(eq(employees.status, query.status));
+    if (effectiveStatuses.length > 0) {
+      conds.push(inArray(employees.status, effectiveStatuses));
     }
-    if (query.departmentId) {
-      conds.push(eq(employees.departmentId, query.departmentId));
+
+    const effectiveDepts =
+      query.departmentIds && query.departmentIds.length > 0
+        ? query.departmentIds
+        : query.departmentId
+          ? [query.departmentId]
+          : [];
+    if (effectiveDepts.length > 0) {
+      conds.push(inArray(employees.departmentId, effectiveDepts));
     }
-    if (query.employmentType && query.employmentType !== 'all') {
-      conds.push(eq(employees.employmentType, query.employmentType));
+
+    const effectiveDesigs =
+      query.designationIds && query.designationIds.length > 0
+        ? query.designationIds
+        : query.designationId
+          ? [query.designationId]
+          : [];
+    if (effectiveDesigs.length > 0) {
+      conds.push(inArray(employees.designationId, effectiveDesigs));
     }
+
+    const effectiveTypes =
+      query.employmentTypes && query.employmentTypes.length > 0
+        ? query.employmentTypes
+        : query.employmentType && query.employmentType !== 'all'
+          ? [query.employmentType]
+          : [];
+    if (effectiveTypes.length > 0) {
+      conds.push(inArray(employees.employmentType, effectiveTypes));
+    }
+
+    if (query.joiningFrom) {
+      conds.push(gte(employees.joiningDate, query.joiningFrom));
+    }
+    if (query.joiningTo) {
+      conds.push(lte(employees.joiningDate, query.joiningTo));
+    }
+    if (query.gender && query.gender !== 'all') {
+      conds.push(eq(employees.gender, query.gender));
+    }
+
+    const effectiveShifts =
+      query.shiftIds && query.shiftIds.length > 0
+        ? query.shiftIds
+        : query.shiftId
+          ? [query.shiftId]
+          : [];
+    if (effectiveShifts.length > 0) {
+      conds.push(inArray(employees.assignedShiftId, effectiveShifts));
+    }
+
+    if (query.workLocation?.trim()) {
+      conds.push(ilike(employees.workLocation, query.workLocation.trim()));
+    }
+
+    if (query.probationStatus && query.probationStatus !== 'all') {
+      const today = todayIso();
+      if (query.probationStatus === 'on_probation') {
+        conds.push(
+          or(
+            eq(employees.status, 'probation'),
+            eq(employees.employmentType, 'probation'),
+            and(
+              isNotNull(employees.probationStartDate),
+              isNull(employees.confirmationDate),
+              gte(employees.probationEndDate, today),
+            ),
+          )!,
+        );
+      } else if (query.probationStatus === 'completed' || query.probationStatus === 'confirmed') {
+        conds.push(
+          or(
+            isNotNull(employees.confirmationDate),
+            and(
+              isNotNull(employees.probationEndDate),
+              lt(employees.probationEndDate, today),
+              ne(employees.status, 'probation'),
+            ),
+          )!,
+        );
+      } else if (query.probationStatus === 'not_applicable') {
+        conds.push(
+          and(
+            isNull(employees.probationStartDate),
+            isNull(employees.probationEndDate),
+            isNull(employees.confirmationDate),
+            ne(employees.employmentType, 'probation'),
+            ne(employees.status, 'probation'),
+          )!,
+        );
+      }
+    }
+
     if (scopedIds) {
       conds.push(inArray(employees.id, scopedIds));
     }
@@ -579,6 +672,8 @@ export const hrRepository = {
           ilike(employees.employeeCode, term),
           ilike(employees.email, term),
           ilike(employees.phone, term),
+          ilike(departments.name, term),
+          ilike(designations.name, term),
         )!,
       );
     }
@@ -621,6 +716,8 @@ export const hrRepository = {
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(employees)
+        .innerJoin(departments, eq(employees.departmentId, departments.id))
+        .innerJoin(designations, eq(employees.designationId, designations.id))
         .where(whereClause),
     ]);
 
@@ -672,6 +769,27 @@ export const hrRepository = {
       })),
       totalItems: countResult[0]?.count ?? 0,
     };
+  },
+
+  async listWorkLocations(scope?: HrAccessScope): Promise<string[]> {
+    const scopedIds = scope ? getScopedEmployeeIds(scope) : null;
+    if (scopedIds && scopedIds.length === 0) return [];
+
+    const db = getDb();
+    const conds = [isNull(employees.deletedAt), isNotNull(employees.workLocation)];
+    if (scopedIds) {
+      conds.push(inArray(employees.id, scopedIds));
+    }
+
+    const rows = await db
+      .selectDistinct({ workLocation: employees.workLocation })
+      .from(employees)
+      .where(and(...conds))
+      .orderBy(asc(employees.workLocation));
+
+    return rows
+      .map((r) => r.workLocation?.trim() ?? '')
+      .filter((loc) => loc.length > 0);
   },
 
   async findEmployeeById(id: string): Promise<EmployeeItem | null> {
@@ -897,11 +1015,11 @@ export const hrRepository = {
     const split =
       input.fullName !== undefined
         ? deriveSplitNames({
-            fullName: input.fullName,
-            firstName: input.firstName,
-            middleName: input.middleName,
-            lastName: input.lastName,
-          })
+          fullName: input.fullName,
+          firstName: input.firstName,
+          middleName: input.middleName,
+          lastName: input.lastName,
+        })
         : null;
 
     await db.transaction(async (tx) => {
@@ -910,11 +1028,11 @@ export const hrRepository = {
         .set({
           ...(input.fullName !== undefined
             ? {
-                fullName: input.fullName.trim(),
-                firstName: split?.firstName ?? undefined,
-                middleName: split?.middleName ?? undefined,
-                lastName: split?.lastName ?? undefined,
-              }
+              fullName: input.fullName.trim(),
+              firstName: split?.firstName ?? undefined,
+              middleName: split?.middleName ?? undefined,
+              lastName: split?.lastName ?? undefined,
+            }
             : {}),
           ...(input.firstName !== undefined && input.fullName === undefined
             ? { firstName: input.firstName.trim() || null }
@@ -1280,26 +1398,26 @@ export const hrRepository = {
           .limit(10),
         scope.isFullHrAdmin || scope.isManager
           ? db
-              .select({
-                interviewId: candidateInterviews.id,
-                candidateName: recruitmentCandidates.candidateName,
-                jobTitle: recruitmentJobs.title,
-                scheduledAt: candidateInterviews.scheduledAt,
-              })
-              .from(candidateInterviews)
-              .innerJoin(
-                recruitmentCandidates,
-                eq(candidateInterviews.candidateId, recruitmentCandidates.id),
-              )
-              .innerJoin(recruitmentJobs, eq(recruitmentCandidates.jobId, recruitmentJobs.id))
-              .where(
-                and(
-                  eq(candidateInterviews.status, 'scheduled'),
-                  gte(candidateInterviews.scheduledAt, new Date()),
-                ),
-              )
-              .orderBy(asc(candidateInterviews.scheduledAt))
-              .limit(10)
+            .select({
+              interviewId: candidateInterviews.id,
+              candidateName: recruitmentCandidates.candidateName,
+              jobTitle: recruitmentJobs.title,
+              scheduledAt: candidateInterviews.scheduledAt,
+            })
+            .from(candidateInterviews)
+            .innerJoin(
+              recruitmentCandidates,
+              eq(candidateInterviews.candidateId, recruitmentCandidates.id),
+            )
+            .innerJoin(recruitmentJobs, eq(recruitmentCandidates.jobId, recruitmentJobs.id))
+            .where(
+              and(
+                eq(candidateInterviews.status, 'scheduled'),
+                gte(candidateInterviews.scheduledAt, new Date()),
+              ),
+            )
+            .orderBy(asc(candidateInterviews.scheduledAt))
+            .limit(10)
           : Promise.resolve([]),
         db
           .select({ count: sql<number>`count(*)::int` })
@@ -1447,33 +1565,33 @@ export const hrRepository = {
         .limit(20),
       canSeeSalaryAndPayslips
         ? db
-            .select()
-            .from(salaryStructures)
-            .where(eq(salaryStructures.employeeId, employeeId))
-            .limit(1)
+          .select()
+          .from(salaryStructures)
+          .where(eq(salaryStructures.employeeId, employeeId))
+          .limit(1)
         : Promise.resolve([]),
       canSeeSalaryAndPayslips
         ? db
-            .select({
-              id: payrollItems.id,
-              payslipNumber: payrollItems.payslipNumber,
-              payrollMonth: payrollRuns.payrollMonth,
-              grossPay: payrollItems.grossPay,
-              netPay: payrollItems.netPay,
-              runStatus: payrollRuns.status,
-            })
-            .from(payrollItems)
-            .innerJoin(payrollRuns, eq(payrollItems.payrollRunId, payrollRuns.id))
-            .where(
-              scope.isPayrollAdmin
-                ? eq(payrollItems.employeeId, employeeId)
-                : and(
-                    eq(payrollItems.employeeId, employeeId),
-                    ne(payrollRuns.status, 'draft'),
-                  ),
-            )
-            .orderBy(desc(payrollRuns.payrollMonth))
-            .limit(12)
+          .select({
+            id: payrollItems.id,
+            payslipNumber: payrollItems.payslipNumber,
+            payrollMonth: payrollRuns.payrollMonth,
+            grossPay: payrollItems.grossPay,
+            netPay: payrollItems.netPay,
+            runStatus: payrollRuns.status,
+          })
+          .from(payrollItems)
+          .innerJoin(payrollRuns, eq(payrollItems.payrollRunId, payrollRuns.id))
+          .where(
+            scope.isPayrollAdmin
+              ? eq(payrollItems.employeeId, employeeId)
+              : and(
+                eq(payrollItems.employeeId, employeeId),
+                ne(payrollRuns.status, 'draft'),
+              ),
+          )
+          .orderBy(desc(payrollRuns.payrollMonth))
+          .limit(12)
         : Promise.resolve([]),
       this.listDocuments(
         { employeeId, verificationStatus: 'all', documentType: 'all' },
@@ -1536,17 +1654,17 @@ export const hrRepository = {
         .limit(25),
       canSeeAudit
         ? db
-            .select({
-              id: auditLogs.id,
-              action: auditLogs.action,
-              actorName: users.fullName,
-              createdAt: auditLogs.createdAt,
-            })
-            .from(auditLogs)
-            .leftJoin(users, eq(auditLogs.actorUserId, users.id))
-            .where(eq(auditLogs.entityId, employeeId))
-            .orderBy(desc(auditLogs.createdAt))
-            .limit(30)
+          .select({
+            id: auditLogs.id,
+            action: auditLogs.action,
+            actorName: users.fullName,
+            createdAt: auditLogs.createdAt,
+          })
+          .from(auditLogs)
+          .leftJoin(users, eq(auditLogs.actorUserId, users.id))
+          .where(eq(auditLogs.entityId, employeeId))
+          .orderBy(desc(auditLogs.createdAt))
+          .limit(30)
         : Promise.resolve([]),
     ]);
 
@@ -1568,23 +1686,23 @@ export const hrRepository = {
     const s = salaryRow[0];
     const salaryStructure = s
       ? {
-          basicPay: s.basicPay,
-          hra: s.hra,
-          allowances: s.allowances,
-          netMonthlyEstimate: Math.max(
-            0,
-            Math.round(
-              (Number(s.basicPay) +
-                Number(s.hra) +
-                Number(s.allowances) -
-                Number(s.pfDeduction) -
-                Number(s.esiDeduction) -
-                Number(s.professionalTax)) *
-                100,
-            ) / 100,
-          ),
-          effectiveFrom: s.effectiveFrom,
-        }
+        basicPay: s.basicPay,
+        hra: s.hra,
+        allowances: s.allowances,
+        netMonthlyEstimate: Math.max(
+          0,
+          Math.round(
+            (Number(s.basicPay) +
+              Number(s.hra) +
+              Number(s.allowances) -
+              Number(s.pfDeduction) -
+              Number(s.esiDeduction) -
+              Number(s.professionalTax)) *
+            100,
+          ) / 100,
+        ),
+        effectiveFrom: s.effectiveFrom,
+      }
       : null;
 
     return {
@@ -1837,40 +1955,40 @@ export const hrRepository = {
         ),
       employee.userId
         ? db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(commercialDocuments)
-            .where(
-              and(
-                eq(commercialDocuments.createdBy, employee.userId),
-                eq(commercialDocuments.documentType, 'service_report'),
-                isNull(commercialDocuments.deletedAt),
-              ),
-            )
+          .select({ count: sql<number>`count(*)::int` })
+          .from(commercialDocuments)
+          .where(
+            and(
+              eq(commercialDocuments.createdBy, employee.userId),
+              eq(commercialDocuments.documentType, 'service_report'),
+              isNull(commercialDocuments.deletedAt),
+            ),
+          )
         : Promise.resolve([{ count: 0 }]),
       employee.userId
         ? db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(commercialDocuments)
-            .where(
-              and(
-                eq(commercialDocuments.createdBy, employee.userId),
-                eq(commercialDocuments.documentType, 'estimate'),
-                isNull(commercialDocuments.deletedAt),
-              ),
-            )
+          .select({ count: sql<number>`count(*)::int` })
+          .from(commercialDocuments)
+          .where(
+            and(
+              eq(commercialDocuments.createdBy, employee.userId),
+              eq(commercialDocuments.documentType, 'estimate'),
+              isNull(commercialDocuments.deletedAt),
+            ),
+          )
         : Promise.resolve([{ count: 0 }]),
       employee.userId
         ? db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(commercialDocuments)
-            .where(
-              and(
-                eq(commercialDocuments.createdBy, employee.userId),
-                eq(commercialDocuments.documentType, 'contract'),
-                inArray(commercialDocuments.status, ['approved', 'issued', 'paid', 'partially_paid']),
-                isNull(commercialDocuments.deletedAt),
-              ),
-            )
+          .select({ count: sql<number>`count(*)::int` })
+          .from(commercialDocuments)
+          .where(
+            and(
+              eq(commercialDocuments.createdBy, employee.userId),
+              eq(commercialDocuments.documentType, 'contract'),
+              inArray(commercialDocuments.status, ['approved', 'issued', 'paid', 'partially_paid']),
+              isNull(commercialDocuments.deletedAt),
+            ),
+          )
         : Promise.resolve([{ count: 0 }]),
     ]);
 
@@ -1878,8 +1996,8 @@ export const hrRepository = {
     const roleFocus: VerifiedEmployeeMetrics['roleFocus'] = deptLower.includes('sales')
       ? 'sales'
       : deptLower.includes('service') ||
-          deptLower.includes('tech') ||
-          deptLower.includes('install')
+        deptLower.includes('tech') ||
+        deptLower.includes('install')
         ? 'technical'
         : 'general';
 

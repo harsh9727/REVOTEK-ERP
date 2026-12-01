@@ -61,6 +61,26 @@ export function AuditLogsPage() {
         errorMessage={logsQuery.error?.message}
         onRetry={() => void logsQuery.refetch()}
         onRefresh={() => void logsQuery.refetch()}
+        searchPlaceholder="Search action, actor, or entity..."
+        filterConfig={[
+          {
+            key: 'action',
+            label: 'Action',
+            type: 'text',
+            placeholder: 'e.g. hr., login, export',
+          },
+          {
+            key: 'entityType',
+            label: 'Entity Type',
+            type: 'text',
+            placeholder: 'e.g. employee, payroll_run',
+          },
+          {
+            key: 'createdAt',
+            label: 'Event Date',
+            type: 'date_range',
+          },
+        ]}
         crudActions={{
           onView: (r) => setViewing(r),
           onDownload: (r, format) =>

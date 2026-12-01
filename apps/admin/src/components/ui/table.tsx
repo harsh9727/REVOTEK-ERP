@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 
 export const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
+    <div className="relative w-full overflow-x-auto">
       <table ref={ref} className={cn('w-full caption-bottom text-sm', className)} {...props} />
     </div>
   ),
@@ -14,7 +14,14 @@ export const TableHeader = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => (
-  <thead ref={ref} className={cn('[&_tr]:border-b bg-muted/50', className)} {...props} />
+  <thead
+    ref={ref}
+    className={cn(
+      'bg-primary text-primary-foreground [&_tr]:border-b [&_tr]:border-primary-foreground/15 [&_tr:hover]:bg-primary',
+      className,
+    )}
+    {...props}
+  />
 ));
 TableHeader.displayName = 'TableHeader';
 
@@ -33,7 +40,7 @@ export const TableRow = React.forwardRef<
   <tr
     ref={ref}
     className={cn(
-      'border-b border-border transition-colors hover:bg-muted/40 data-[state=selected]:bg-accent/50',
+      'border-b border-border transition-colors hover:bg-accent/40 data-[state=selected]:bg-accent/60',
       className,
     )}
     {...props}
@@ -48,7 +55,7 @@ export const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      'h-11 px-4 text-left align-middle text-xs font-semibold uppercase tracking-wide text-muted-foreground [&:has([role=checkbox])]:pr-0',
+      'h-11 px-4 text-left align-middle text-[12px] font-semibold uppercase tracking-wider text-primary-foreground/95 [&:has([role=checkbox])]:pr-0',
       className,
     )}
     {...props}

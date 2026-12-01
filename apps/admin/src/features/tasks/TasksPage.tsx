@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ALLOWED_TASK_TRANSITIONS,
   APP_CONSTANTS,
@@ -22,7 +22,10 @@ import {
   DataTable,
   type DataTableColumn,
   type DataTableQueryState,
+  type FilterFieldConfig,
+  type FilterValuesMap,
 } from '@/components/shared/DataTable';
+import { isDateRangeValue } from '@/components/shared/filter-types';
 import {
   DatePickerField,
   FileUploadField,
@@ -164,18 +167,45 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
     }
   }, [mode]);
 
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    priority: 'all',
+    taskType: 'all',
+    dueDate: { from: '', to: '' },
+    overdueOnly: meta.overdueOnly ? 'true' : 'all',
+  });
+
   const tasksQuery = useQuery({
-    queryKey: ['tasks', mode, queryState],
-    queryFn: () =>
-      apiGet<TaskItem[]>('/tasks', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        search: queryState.search || undefined,
-        status: queryState.status,
-        overdueOnly: meta.overdueOnly ? true : undefined,
-        sortBy: queryState.sortBy,
-        sortOrder: queryState.sortOrder,
-      }),
+    queryKey: ['tasks', mode, queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      const dueRange = isDateRangeValue(filterValues.dueDate)
+        ? filterValues.dueDate
+        : { from: '', to: '' };
+      return apiGet<TaskItem[]>(
+        '/tasks',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          search: queryState.search || undefined,
+          status: queryState.status,
+          priority:
+            typeof filterValues.priority === 'string' && filterValues.priority !== 'all'
+              ? filterValues.priority
+              : undefined,
+          taskType:
+            typeof filterValues.taskType === 'string' && filterValues.taskType !== 'all'
+              ? filterValues.taskType
+              : undefined,
+          dueFrom: dueRange.from || undefined,
+          dueTo: dueRange.to || undefined,
+          overdueOnly:
+            meta.overdueOnly || filterValues.overdueOnly === 'true' ? true : undefined,
+          sortBy: queryState.sortBy,
+          sortOrder: queryState.sortOrder,
+        },
+        { signal },
+      );
+    },
   });
 
   const detailQuery = useQuery({
@@ -394,6 +424,7 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
         data={rows}
         columns={columns}
         isLoading={tasksQuery.isLoading}
+        isFetching={tasksQuery.isFetching}
         isError={tasksQuery.isError}
         errorMessage={tasksQuery.error?.message}
         onRetry={() => void tasksQuery.refetch()}
@@ -403,6 +434,43 @@ export function TasksPage({ mode = 'all' }: { mode?: TasksPageMode }) {
           label: s.replace(/_/g, ' ').toUpperCase(),
           value: s,
         }))}
+        filterConfig={
+          [
+            {
+              key: 'priority',
+              label: 'Priority',
+              type: 'select',
+              allLabel: 'All Priorities',
+              options: TASK_PRIORITIES.map((p) => ({
+                label: p.toUpperCase(),
+                value: p,
+              })),
+            },
+            {
+              key: 'taskType',
+              label: 'Task Type',
+              type: 'select',
+              allLabel: 'All Task Types',
+              options: TASK_TYPES.map((t) => ({
+                label: t.replace(/_/g, ' ').toUpperCase(),
+                value: t,
+              })),
+            },
+            {
+              key: 'dueDate',
+              label: 'Due Date',
+              type: 'date_range',
+            },
+            {
+              key: 'overdueOnly',
+              label: 'Overdue Only',
+              type: 'boolean',
+              allLabel: 'All Tasks',
+            },
+          ] satisfies FilterFieldConfig[]
+        }
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
         exportFilename={`revotek-tasks-${mode}`}
         canExport={hasPermission('tasks.export')}
         crudActions={{

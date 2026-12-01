@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createPurchaseOrderSchema,
+  PO_STATUSES,
   type CreatePurchaseOrderInput,
   type InventoryItemRecord,
   type PurchaseOrderItem,
@@ -13,7 +14,14 @@ import {
 import { Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
-import { DataTable, type DataTableColumn, type DataTableRowAction } from '@/components/shared/DataTable';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableRowAction,
+  type FilterFieldConfig,
+  type FilterValuesMap,
+} from '@/components/shared/DataTable';
+import { isDateRangeValue } from '@/components/shared/filter-types';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
 import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
@@ -67,9 +75,36 @@ export function PurchaseOrdersPage() {
     onError: (err) => toast.error('Update failed', err.message),
   });
 
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    status: 'all',
+    supplierId: 'all',
+    orderDate: { from: '', to: '' },
+  });
+
   const ordersQuery = useQuery({
-    queryKey: ['purchases', 'orders'],
-    queryFn: () => apiGet<PurchaseOrderItem[]>('/purchases/orders'),
+    queryKey: ['purchases', 'orders', filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      const range = isDateRangeValue(filterValues.orderDate)
+        ? filterValues.orderDate
+        : { from: '', to: '' };
+      return apiGet<PurchaseOrderItem[]>(
+        '/purchases/orders',
+        {
+          status:
+            typeof filterValues.status === 'string' && filterValues.status !== 'all'
+              ? filterValues.status
+              : undefined,
+          supplierId:
+            typeof filterValues.supplierId === 'string' && filterValues.supplierId !== 'all'
+              ? filterValues.supplierId
+              : undefined,
+          orderFrom: range.from || undefined,
+          orderTo: range.to || undefined,
+        },
+        { signal },
+      );
+    },
   });
 
   const suppliersQuery = useQuery({
@@ -170,10 +205,40 @@ export function PurchaseOrdersPage() {
         data={ordersQuery.data?.data ?? []}
         columns={columns}
         isLoading={ordersQuery.isLoading}
+        isFetching={ordersQuery.isFetching}
         isError={ordersQuery.isError}
         errorMessage={ordersQuery.error?.message}
         onRetry={() => void ordersQuery.refetch()}
         onRefresh={() => void ordersQuery.refetch()}
+        searchPlaceholder="Search PO # or supplier..."
+        filterConfig={
+          [
+            {
+              key: 'status',
+              label: 'PO Status',
+              type: 'select',
+              allLabel: 'All Statuses',
+              options: PO_STATUSES.map((s) => ({
+                value: s,
+                label: s.replace(/_/g, ' ').toUpperCase(),
+              })),
+            },
+            {
+              key: 'supplierId',
+              label: 'Supplier',
+              type: 'select',
+              allLabel: 'All Suppliers',
+              options: suppliers.map((s) => ({ value: s.id, label: s.name })),
+            },
+            {
+              key: 'orderDate',
+              label: 'Order Date',
+              type: 'date_range',
+            },
+          ] satisfies FilterFieldConfig[]
+        }
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
         exportFilename="revotek-purchase-orders"
         crudActions={{
           onView: (r) => setViewing(r),

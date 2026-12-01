@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  listAmcContractsQuerySchema,
+  listAttendanceQuerySchema,
+  listCommercialDocumentsQuerySchema,
+  listCustomersQuerySchema,
+  listEmployeesQuerySchema,
+  listInventoryItemsQuerySchema,
+  listLeadsQuerySchema,
+  listPurchaseOrdersQuerySchema,
+  listTasksQuerySchema,
   RECORD_EXPORT_ENTITIES,
   recordExportParamsSchema,
   type RecordExportDocument,
@@ -117,18 +126,13 @@ describe('Global CRUD Safety Guards & Export Security', () => {
       title: 'Employee Profile Report',
       subtitle: 'REV001 — Employee A',
       generatedAt: '2026-12-01T10:00:00.000Z',
-      generatedBy: 'hr@revotek.in',
       company: {
         name: 'Revotek Elevators',
         legalName: 'Revotek Elevators Pvt Ltd',
         email: 'info@revotek.in',
         phone: '+91-79-12345678',
-        addressLine1: 'Ahmedabad',
-        city: 'Ahmedabad',
-        state: 'Gujarat',
-        country: 'India',
+        address: 'Ahmedabad, Gujarat, India',
         gstin: '24AAAAA0000A1Z5',
-        website: 'https://revotek.in',
       },
       sections: [
         {
@@ -151,19 +155,127 @@ describe('Global CRUD Safety Guards & Export Security', () => {
       tables: [
         {
           title: 'Leave Summary',
-          columns: ['Leave Type', 'Allocated', 'Used', 'Remaining'],
+          sheetName: 'Leave Summary',
+          columns: [
+            { header: 'Leave Type', key: 'leaveType' },
+            { header: 'Allocated', key: 'allocated' },
+            { header: 'Used', key: 'used' },
+            { header: 'Remaining', key: 'remaining' },
+          ],
           rows: [
-            ['Casual Leave', '12', '2', '10'],
-            ['Sick Leave', '6', '1', '5'],
+            { leaveType: 'Casual Leave', allocated: 12, used: 2, remaining: 10 },
+            { leaveType: 'Sick Leave', allocated: 6, used: 1, remaining: 5 },
           ],
         },
       ],
-      confidentialityNotice: 'Confidential Revotek Elevators internal record.',
+      securityNotice: 'Confidential Revotek Elevators internal record.',
     };
 
     const buffer = await renderRecordExportPdf(doc);
     expect(Buffer.isBuffer(buffer)).toBe(true);
     expect(buffer.length).toBeGreaterThan(1000);
     expect(buffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  });
+
+  it('validates multi-filter backend query schemas and rejects invalid ranges or page sizes', () => {
+    const id1 = '11111111-1111-4111-8111-111111111111';
+    const id2 = '22222222-2222-4222-8222-222222222222';
+
+    const parsedEmp = listEmployeesQuerySchema.parse({
+      page: '1',
+      pageSize: '25',
+      search: 'Dilip',
+      departmentIds: `${id1},${id2}`,
+      employmentTypes: 'permanent,probation',
+      statuses: 'active,on_leave',
+      joiningFrom: '2025-01-01',
+      joiningTo: '2026-12-31',
+      gender: 'male',
+      probationStatus: 'completed',
+      workLocation: 'Ahmedabad HQ',
+    });
+    expect(parsedEmp.departmentIds).toEqual([id1, id2]);
+    expect(parsedEmp.employmentTypes).toEqual(['permanent', 'probation']);
+    expect(parsedEmp.statuses).toEqual(['active', 'on_leave']);
+
+    // Invalid date range rejected
+    expect(
+      listEmployeesQuerySchema.safeParse({
+        joiningFrom: '2026-12-31',
+        joiningTo: '2026-01-01',
+      }).success,
+    ).toBe(false);
+
+    // Oversized pageSize capped / rejected
+    expect(
+      listEmployeesQuerySchema.safeParse({
+        pageSize: '500',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      listAttendanceQuerySchema.safeParse({
+        shiftId: id1,
+        isFieldVisit: 'true',
+        fromDate: '2026-11-01',
+        toDate: '2026-11-30',
+      }).success,
+    ).toBe(true);
+    expect(
+      listAttendanceQuerySchema.safeParse({
+        fromDate: '2026-11-30',
+        toDate: '2026-11-01',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      listTasksQuerySchema.safeParse({
+        taskType: 'amc_service',
+        priority: 'high',
+        dueFrom: '2026-11-01',
+        dueTo: '2026-11-15',
+      }).success,
+    ).toBe(true);
+    expect(
+      listLeadsQuerySchema.safeParse({
+        requirementType: 'amc',
+        assignedEmployeeId: id1,
+      }).success,
+    ).toBe(true);
+    expect(
+      listCustomersQuerySchema.safeParse({
+        customerType: 'commercial',
+        isActive: 'true',
+        city: 'Ahmedabad',
+      }).success,
+    ).toBe(true);
+    expect(
+      listAmcContractsQuerySchema.safeParse({
+        planType: 'comprehensive',
+        billingFrequency: 'quarterly',
+      }).success,
+    ).toBe(true);
+    expect(
+      listInventoryItemsQuerySchema.safeParse({
+        categoryId: id1,
+        isActive: 'true',
+        lowStockOnly: 'true',
+      }).success,
+    ).toBe(true);
+    expect(
+      listPurchaseOrdersQuerySchema.safeParse({
+        supplierId: id1,
+        orderFrom: '2026-11-01',
+        orderTo: '2026-11-30',
+      }).success,
+    ).toBe(true);
+    expect(
+      listCommercialDocumentsQuerySchema.safeParse({
+        documentType: 'invoice',
+        customerId: id1,
+        issueFrom: '2026-11-01',
+        issueTo: '2026-11-30',
+      }).success,
+    ).toBe(true);
   });
 });

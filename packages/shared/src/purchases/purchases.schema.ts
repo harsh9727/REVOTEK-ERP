@@ -111,9 +111,24 @@ export const createPurchaseReturnSchema = z.object({
 });
 export type CreatePurchaseReturnInput = z.infer<typeof createPurchaseReturnSchema>;
 
-export const listPurchaseOrdersQuerySchema = paginationQuerySchema.extend({
-  status: z.enum(PO_STATUSES).optional(),
-});
+const optionalPoDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format')
+  .optional()
+  .or(z.literal(''));
+
+export const listPurchaseOrdersQuerySchema = paginationQuerySchema
+  .extend({
+    status: z.enum(PO_STATUSES).optional(),
+    supplierId: z.string().uuid().optional(),
+    orderFrom: optionalPoDateSchema,
+    orderTo: optionalPoDateSchema,
+  })
+  .refine((data) => !data.orderFrom || !data.orderTo || data.orderFrom <= data.orderTo, {
+    message: 'Order from date cannot be after order to date',
+    path: ['orderFrom'],
+  });
 export type ListPurchaseOrdersQuery = z.infer<typeof listPurchaseOrdersQuerySchema>;
 
 export interface SupplierItem {

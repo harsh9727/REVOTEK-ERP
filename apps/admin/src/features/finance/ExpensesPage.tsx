@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createExpenseCategorySchema,
   createExpenseSchema,
+  EXPENSE_STATUSES,
   type CreateExpenseCategoryInput,
   type CreateExpenseInput,
   type ExpenseCategoryItem,
@@ -183,6 +184,28 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
           errorMessage={expensesQuery.error?.message}
           onRetry={() => void expensesQuery.refetch()}
           onRefresh={() => void expensesQuery.refetch()}
+          searchPlaceholder="Search expense #, vendor, or category..."
+          filterConfig={[
+            {
+              key: 'categoryId',
+              label: 'Category',
+              type: 'select',
+              allLabel: 'All Categories',
+              options: categories.map((c) => ({ value: c.id, label: c.name })),
+            },
+            {
+              key: 'status',
+              label: 'Approval Status',
+              type: 'select',
+              allLabel: 'All Statuses',
+              options: EXPENSE_STATUSES.map((s) => ({ value: s, label: s.toUpperCase() })),
+            },
+            {
+              key: 'expenseDate',
+              label: 'Expense Date',
+              type: 'date_range',
+            },
+          ]}
           exportFilename="revotek-expenses"
           crudActions={{
             onView: (r) => setViewingExp(r),

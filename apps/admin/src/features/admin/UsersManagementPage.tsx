@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   adminResetPasswordSchema,
   APP_CONSTANTS,
@@ -72,15 +72,20 @@ export function UsersManagementPage() {
 
   const usersQuery = useQuery({
     queryKey: ['users', queryState],
-    queryFn: () =>
-      apiGet<UserListItem[]>('/users', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        search: queryState.search || undefined,
-        status: queryState.status,
-        sortBy: queryState.sortBy,
-        sortOrder: queryState.sortOrder,
-      }),
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      apiGet<UserListItem[]>(
+        '/users',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          search: queryState.search || undefined,
+          status: queryState.status,
+          sortBy: queryState.sortBy,
+          sortOrder: queryState.sortOrder,
+        },
+        { signal },
+      ),
   });
 
   const rolesQuery = useQuery({
@@ -276,6 +281,7 @@ export function UsersManagementPage() {
         data={usersQuery.data?.data ?? []}
         columns={columns}
         isLoading={usersQuery.isLoading}
+        isFetching={usersQuery.isFetching}
         isError={usersQuery.isError}
         errorMessage={usersQuery.error?.message}
         onRetry={() => void usersQuery.refetch()}

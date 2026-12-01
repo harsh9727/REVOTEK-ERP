@@ -460,6 +460,26 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
         errorMessage={runsQuery.error?.message}
         onRetry={() => void runsQuery.refetch()}
         onRefresh={() => void runsQuery.refetch()}
+        searchPlaceholder="Search run # or month..."
+        filterConfig={[
+          {
+            key: 'status',
+            label: 'Run Status',
+            type: 'select',
+            allLabel: 'All Statuses',
+            options: [
+              { value: 'draft', label: 'Draft' },
+              { value: 'approved', label: 'Approved' },
+              { value: 'paid', label: 'Paid' },
+            ],
+          },
+          {
+            key: 'payrollMonth',
+            label: 'Payroll Month (YYYY-MM)',
+            type: 'text',
+            placeholder: 'e.g. 2026-11',
+          },
+        ]}
         crudActions={{
           onView: (r) => setInspectRunId(r.id),
           onEdit: (r) => {

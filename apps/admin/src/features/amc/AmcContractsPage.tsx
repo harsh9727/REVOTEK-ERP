@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AMC_BILLING_FREQUENCIES,
   AMC_PLAN_TYPES,
@@ -24,6 +24,8 @@ import {
   type DataTableColumn,
   type DataTableQueryState,
   type DataTableRowAction,
+  type FilterFieldConfig,
+  type FilterValuesMap,
 } from '@/components/shared/DataTable';
 import {
   DatePickerField,
@@ -124,15 +126,34 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
     successTitle: 'Draft AMC contract deleted',
   });
 
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    planType: 'all',
+    billingFrequency: 'all',
+  });
+
   const contractsQuery = useQuery({
-    queryKey: ['amc', 'contracts', mode, queryState],
-    queryFn: () =>
-      apiGet<AmcContractItem[]>('/amc/contracts', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        filter: meta.filter,
-        search: queryState.search || undefined,
-      }),
+    queryKey: ['amc', 'contracts', mode, queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      apiGet<AmcContractItem[]>(
+        '/amc/contracts',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          filter: meta.filter,
+          planType:
+            typeof filterValues.planType === 'string' && filterValues.planType !== 'all'
+              ? filterValues.planType
+              : undefined,
+          billingFrequency:
+            typeof filterValues.billingFrequency === 'string' &&
+            filterValues.billingFrequency !== 'all'
+              ? filterValues.billingFrequency
+              : undefined,
+          search: queryState.search || undefined,
+        },
+        { signal },
+      ),
   });
 
   const customersQuery = useQuery({
@@ -290,11 +311,41 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
         data={contractsQuery.data?.data ?? []}
         columns={columns}
         isLoading={contractsQuery.isLoading}
+        isFetching={contractsQuery.isFetching}
         isError={contractsQuery.isError}
         errorMessage={contractsQuery.error?.message}
         onRetry={() => void contractsQuery.refetch()}
         onRefresh={() => void contractsQuery.refetch()}
-        searchPlaceholder="Search AMC #..."
+        searchPlaceholder="Search AMC #, customer, or site..."
+        filterConfig={
+          [
+            {
+              key: 'planType',
+              label: 'Plan Type',
+              type: 'select',
+              allLabel: 'All Plans',
+              options: AMC_PLAN_TYPES.map((p) => ({
+                value: p,
+                label: p.replace(/_/g, ' ').toUpperCase(),
+              })),
+            },
+            {
+              key: 'billingFrequency',
+              label: 'Billing Frequency',
+              type: 'select',
+              allLabel: 'All Billing Cycles',
+              options: AMC_BILLING_FREQUENCIES.map((b) => ({
+                value: b,
+                label: b.replace(/_/g, ' ').toUpperCase(),
+              })),
+            },
+          ] satisfies FilterFieldConfig[]
+        }
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
+        totalItems={contractsQuery.data?.meta.pagination?.totalItems ?? 0}
+        queryState={queryState}
+        onQueryChange={setQueryState}
         exportFilename={`revotek-amc-${mode}`}
         canExport={hasPermission('amc.export') || hasPermission('amc.read')}
         crudActions={{
@@ -323,9 +374,6 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
           canDownload: hasPermission('amc.read'),
           extraActions: rowActions,
         }}
-        totalItems={contractsQuery.data?.meta.pagination?.totalItems ?? 0}
-        queryState={queryState}
-        onQueryChange={setQueryState}
         emptyTitle="No AMC contracts found"
         emptyDescription="Create an AMC contract to automatically schedule preventive elevator maintenance visits."
         emptyAction={

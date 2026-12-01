@@ -67,6 +67,8 @@ export type UpdateAmcVisitInput = z.infer<typeof updateAmcVisitSchema>;
 
 export const listAmcContractsQuerySchema = paginationQuerySchema.extend({
   filter: z.enum(['all', 'active', 'expiring', 'expired']).default('all'),
+  planType: z.enum(['all', ...AMC_PLAN_TYPES]).default('all'),
+  billingFrequency: z.enum(['all', ...AMC_BILLING_FREQUENCIES]).default('all'),
 });
 export type ListAmcContractsQuery = z.infer<typeof listAmcContractsQuerySchema>;
 

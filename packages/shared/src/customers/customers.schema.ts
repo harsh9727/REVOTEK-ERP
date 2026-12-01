@@ -96,6 +96,8 @@ export type UpdateServiceHistoryInput = z.infer<typeof updateServiceHistorySchem
 
 export const listCustomersQuerySchema = paginationQuerySchema.extend({
   customerType: z.enum(['all', ...CUSTOMER_TYPES]).default('all'),
+  isActive: z.enum(['all', 'true', 'false']).default('all'),
+  city: z.string().trim().max(80).optional(),
 });
 export type ListCustomersQuery = z.infer<typeof listCustomersQuerySchema>;
 

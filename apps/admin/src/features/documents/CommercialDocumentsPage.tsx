@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   APP_CONSTANTS,
   COMMERCIAL_DOCUMENT_STATUSES,
@@ -19,7 +19,10 @@ import {
   type DataTableColumn,
   type DataTableQueryState,
   type DataTableRowAction,
+  type FilterFieldConfig,
+  type FilterValuesMap,
 } from '@/components/shared/DataTable';
+import { isDateRangeValue } from '@/components/shared/filter-types';
 import {
   DatePickerField,
   SelectField,
@@ -99,16 +102,36 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
     successTitle: 'Draft document deleted',
   });
 
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    customerId: 'all',
+    issueDate: { from: '', to: '' },
+  });
+
   const docsQuery = useQuery({
-    queryKey: ['documents', documentType, queryState],
-    queryFn: () =>
-      apiGet<CommercialDocumentItem[]>('/documents', {
-        page: queryState.page,
-        pageSize: queryState.pageSize,
-        documentType,
-        status: queryState.status,
-        search: queryState.search || undefined,
-      }),
+    queryKey: ['documents', documentType, queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      const range = isDateRangeValue(filterValues.issueDate)
+        ? filterValues.issueDate
+        : { from: '', to: '' };
+      return apiGet<CommercialDocumentItem[]>(
+        '/documents',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          documentType,
+          status: queryState.status,
+          customerId:
+            typeof filterValues.customerId === 'string' && filterValues.customerId !== 'all'
+              ? filterValues.customerId
+              : undefined,
+          issueFrom: range.from || undefined,
+          issueTo: range.to || undefined,
+          search: queryState.search || undefined,
+        },
+        { signal },
+      );
+    },
   });
 
   const customersQuery = useQuery({
@@ -265,15 +288,37 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
         data={docsQuery.data?.data ?? []}
         columns={columns}
         isLoading={docsQuery.isLoading}
+        isFetching={docsQuery.isFetching}
         isError={docsQuery.isError}
         errorMessage={docsQuery.error?.message}
         onRetry={() => void docsQuery.refetch()}
         onRefresh={() => void docsQuery.refetch()}
-        searchPlaceholder="Search document # or subject..."
+        searchPlaceholder="Search document #, subject, or customer..."
         statusOptions={COMMERCIAL_DOCUMENT_STATUSES.map((s) => ({
           label: s.replace(/_/g, ' ').toUpperCase(),
           value: s,
         }))}
+        filterConfig={
+          [
+            {
+              key: 'customerId',
+              label: 'Customer',
+              type: 'select',
+              allLabel: 'All Customers',
+              options: (customersQuery.data?.data ?? []).map((c) => ({
+                value: c.id,
+                label: c.companyName,
+              })),
+            },
+            {
+              key: 'issueDate',
+              label: 'Issue Date',
+              type: 'date_range',
+            },
+          ] satisfies FilterFieldConfig[]
+        }
+        filterValues={filterValues}
+        onFilterValuesChange={setFilterValues}
         exportFilename={`revotek-${documentType}s`}
         crudActions={{
           onView: (r) => setViewing(r),

@@ -78,6 +78,20 @@ export function AmcVisitsPage() {
         errorMessage={visitsQuery.error?.message}
         onRetry={() => void visitsQuery.refetch()}
         onRefresh={() => void visitsQuery.refetch()}
+        searchPlaceholder="Search AMC #, site, or technician..."
+        statusOptions={[
+          { value: 'scheduled', label: 'Scheduled' },
+          { value: 'completed', label: 'Completed' },
+          { value: 'missed', label: 'Missed' },
+          { value: 'rescheduled', label: 'Rescheduled' },
+        ]}
+        filterConfig={[
+          {
+            key: 'scheduledDate',
+            label: 'Scheduled Date',
+            type: 'date_range',
+          },
+        ]}
         exportFilename="revotek-amc-visits"
         crudActions={{
           onView: (r) => setViewing(r),
