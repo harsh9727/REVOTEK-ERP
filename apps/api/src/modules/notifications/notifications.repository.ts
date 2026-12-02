@@ -249,7 +249,7 @@ export const notificationsRepository = {
     }
 
     const taskUsers = recipientsForRoles(
-      ['super_admin', 'admin', 'service_manager'],
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'service_manager', 'service_coordinator'],
       (p) => p.overdueTaskAlerts,
     );
     const overdueTasks = await db
@@ -258,7 +258,7 @@ export const notificationsRepository = {
       .where(
         and(
           isNull(tasks.deletedAt),
-          sql`${tasks.status} NOT IN ('completed', 'cancelled')`,
+          sql`${tasks.status} NOT IN ('completed', 'submitted_for_review', 'approved', 'verified', 'cancelled')`,
           sql`${tasks.dueDate} < ${todayStr}`,
         ),
       )
@@ -504,5 +504,29 @@ export const notificationsRepository = {
     }
 
     return { createdCount: toInsert.length };
+  },
+
+  async emitForUsers(params: {
+    userIds: string[];
+    category: 'amc' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
+    severity: 'info' | 'warning' | 'critical';
+    title: string;
+    message: string;
+    actionPath: string;
+  }): Promise<void> {
+    const uniqueUserIds = Array.from(new Set(params.userIds.filter(Boolean)));
+    if (uniqueUserIds.length === 0) return;
+
+    const db = getDb();
+    await db.insert(notifications).values(
+      uniqueUserIds.map((recipientUserId) => ({
+        recipientUserId,
+        category: params.category,
+        severity: params.severity,
+        title: params.title.slice(0, 180),
+        message: params.message,
+        actionPath: params.actionPath.slice(0, 180),
+      })),
+    );
   },
 };

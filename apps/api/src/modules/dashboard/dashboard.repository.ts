@@ -152,13 +152,23 @@ export const dashboardRepository = {
           and(
             isNull(tasks.deletedAt),
             sql`${tasks.dueDate} < ${todayStr}`,
-            sql`${tasks.status} NOT IN ('completed', 'verified', 'cancelled')`,
+            sql`${tasks.status} NOT IN ('completed', 'submitted_for_review', 'approved', 'verified', 'cancelled')`,
           ),
         );
 
       return {
-        activeTasks: countFor(['assigned', 'in_progress', 'on_hold']),
-        pendingTasks: countFor(['pending']),
+        activeTasks: countFor([
+          'assigned',
+          'accepted',
+          'scheduled',
+          'dispatched',
+          'in_progress',
+          'on_hold',
+          'pending_material',
+          'pending_customer',
+          'reopened',
+        ]),
+        pendingTasks: countFor(['draft', 'new', 'pending']),
         overdueTasks: overdueRow?.count ?? 0,
         completionBreakdown: statusRows.map((r) => ({
           label: r.label.replace(/_/g, ' '),

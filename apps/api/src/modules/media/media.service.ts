@@ -27,6 +27,9 @@ const CONFIDENTIAL_CATEGORIES = new Set<string>([
   'candidate_resume',
   'training_certificate',
   'leave_supporting_doc',
+  'task_document',
+  'customer_signature',
+  'service_report_pdf',
 ]);
 
 const DOCUMENT_ALLOWED_MIMES = new Set([
@@ -290,6 +293,9 @@ export const mediaService = {
       if (row.relatedEntityType === 'candidate' && auth.permissions.includes('recruitment.read')) {
         return true;
       }
+      if (row.relatedEntityType === 'task' && auth.permissions.includes('tasks.read')) {
+        return true;
+      }
       return false;
     });
 
@@ -320,7 +326,11 @@ export const mediaService = {
         (asset.relatedEntityType === 'employee' &&
           (asset.relatedEntityId === scope.ownEmployeeId ||
             scope.teamEmployeeIds.includes(asset.relatedEntityId))) ||
-        (asset.relatedEntityType === 'candidate' && auth.permissions.includes('recruitment.read'));
+        (asset.relatedEntityType === 'candidate' && auth.permissions.includes('recruitment.read')) ||
+        (asset.relatedEntityType === 'task' &&
+          (auth.permissions.includes('tasks.assign') ||
+            auth.permissions.includes('tasks.approve') ||
+            auth.permissions.includes('tasks.read')));
 
       if (!allowed) {
         throw new ForbiddenError('You do not have permission to access this confidential asset.');

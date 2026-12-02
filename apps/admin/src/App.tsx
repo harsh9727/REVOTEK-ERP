@@ -82,12 +82,21 @@ export const IMPLEMENTED_PATHS = new Set([
   '/hr/holidays',
   '/hr/shifts',
   '/tasks',
+  '/tasks/dashboard',
+  '/tasks/my',
+  '/tasks/team',
+  '/tasks/field-work',
+  '/tasks/calendar',
   '/tasks/new',
   '/tasks/assignments',
+  '/tasks/approvals',
+  '/tasks/recurring',
+  '/tasks/checklists',
   '/tasks/in-progress',
   '/tasks/completed',
   '/tasks/overdue',
   '/tasks/reports',
+  '/tasks/settings',
   '/crm/leads',
   '/crm/sources',
   '/crm/follow-ups',
@@ -331,10 +340,50 @@ export function App() {
             }
           />
           <Route
+            path="/tasks/dashboard"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="dashboard" />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/tasks"
             element={
               <RequirePermission permission="tasks.read">
                 <TasksPage mode="all" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/my"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="my" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/team"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="team" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/field-work"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="field" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/calendar"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="calendar" />
               </RequirePermission>
             }
           />
@@ -351,6 +400,30 @@ export function App() {
             element={
               <RequirePermission permission="tasks.assign">
                 <TasksPage mode="assignments" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/approvals"
+            element={
+              <RequirePermission permission="tasks.approve">
+                <TasksPage mode="approvals" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/recurring"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="recurring" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/checklists"
+            element={
+              <RequirePermission permission="tasks.read">
+                <TasksPage mode="checklists" />
               </RequirePermission>
             }
           />
@@ -383,6 +456,14 @@ export function App() {
             element={
               <RequirePermission permission="tasks.export">
                 <TasksPage mode="reports" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/tasks/settings"
+            element={
+              <RequirePermission permission="tasks.checklists.manage">
+                <TasksPage mode="settings" />
               </RequirePermission>
             }
           />

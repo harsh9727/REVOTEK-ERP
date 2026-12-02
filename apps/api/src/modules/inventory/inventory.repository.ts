@@ -254,6 +254,7 @@ export async function applyStockMovementInTx(
         movementType: 'stock_in',
         itemId: input.itemId,
         warehouseId: input.warehouseId,
+        taskId: input.taskId ?? null,
         quantity: input.quantity.toFixed(2),
         balanceAfter: nextQty.toFixed(2),
         unitCost,

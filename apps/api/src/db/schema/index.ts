@@ -7,6 +7,7 @@ export * from './hr.js';
 export * from './hr-lifecycle.js';
 export * from './attendance.js';
 export * from './tasks.js';
+export * from './tasks-field.js';
 export * from './crm.js';
 export * from './customers.js';
 export * from './documents.js';

@@ -1349,4 +1349,85 @@ describe('Admin App Phase 2 & Phase 3', () => {
     expect(bytes[0]).toBe(0x50);
     expect(bytes[1]).toBe(0x4b);
   }, 15000);
+
+  it('exposes all 12 Task Management & Field Service sidebar entries and renders Task Dashboard', async () => {
+    const taskNav = NAV_MODULES.find((m) => m.id === 'tasks');
+    expect(taskNav?.items.map((i) => i.path)).toEqual([
+      '/tasks/dashboard',
+      '/tasks',
+      '/tasks/my',
+      '/tasks/team',
+      '/tasks/field-work',
+      '/tasks/calendar',
+      '/tasks/assignments',
+      '/tasks/approvals',
+      '/tasks/recurring',
+      '/tasks/checklists',
+      '/tasks/reports',
+      '/tasks/settings',
+    ]);
+
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/tasks/dashboard') {
+        return {
+          success: true,
+          data: {
+            main: {
+              totalTasks: 12,
+              newTasks: 2,
+              assignedTasks: 3,
+              acceptedTasks: 1,
+              inProgressTasks: 2,
+              pendingTasks: 1,
+              onHoldTasks: 0,
+              completedTasks: 2,
+              underReviewTasks: 1,
+              overdueTasks: 1,
+              cancelledTasks: 0,
+            },
+            employee: {
+              assignedToMe: 4,
+              completedToday: 1,
+              employeesOnFieldWork: 2,
+              employeesAvailable: 6,
+              workload: [],
+            },
+            department: [
+              {
+                departmentId: 'd1',
+                departmentName: 'Technical Service',
+                totalTasks: 8,
+                completedTasks: 2,
+                pendingTasks: 5,
+                overdueTasks: 1,
+                avgCompletionMinutes: 95,
+              },
+            ],
+            fieldWork: {
+              todaysSiteVisits: 3,
+              scheduledVisits: 2,
+              techniciansDispatched: 1,
+              techniciansCheckedIn: 2,
+              workInProgress: 2,
+              completedSiteVisits: 2,
+              pendingCustomerConfirmation: 0,
+              emergencyComplaints: 1,
+              amcVisitsDue: 4,
+              failedOrRescheduledVisits: 0,
+            },
+          },
+          meta: { requestId: 'req-task-dash' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    renderWithProviders(<App />, { initialEntries: ['/tasks/dashboard'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('Task & Field Service Dashboard')).toBeTruthy();
+      expect(screen.getByText('Field Service Operations Snapshot')).toBeTruthy();
+      expect(screen.getByText('Technical Service')).toBeTruthy();
+    });
+  });
 });

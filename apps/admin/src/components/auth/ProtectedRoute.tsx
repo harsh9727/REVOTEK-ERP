@@ -36,11 +36,13 @@ export function RequirePermission({
   if (!hasPermission(permission)) {
     const safeHome = hasPermission('dashboard.read')
       ? '/'
-      : hasPermission('employees.read')
-        ? '/hr/employees'
-        : hasPermission('attendance.read')
-          ? '/hr/attendance'
-          : '/notifications';
+      : hasPermission('tasks.read')
+        ? '/tasks/my'
+        : hasPermission('employees.read')
+          ? '/hr/employees'
+          : hasPermission('attendance.read')
+            ? '/hr/attendance'
+            : '/notifications';
 
     return (
       <EmptyState

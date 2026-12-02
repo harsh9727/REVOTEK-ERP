@@ -60,9 +60,6 @@ import {
   supplierInvoices,
   supplierPayments,
   suppliers,
-  taskAssignments,
-  tasks,
-  taskStatusHistory,
   trainingEnrollments,
   trainingPrograms,
   units,
@@ -80,6 +77,7 @@ import {
   resolveHrAccessScope,
   type HrAccessScope,
 } from '../hr/hr.scope.js';
+import { tasksService } from '../tasks/tasks.service.js';
 import { renderRecordExportPdf } from './record-export-pdf.js';
 
 const SENSITIVE_AUDIT_KEYS = new Set([
@@ -1540,64 +1538,155 @@ export const recordExportService = {
     }
 
     if (entityType === 'task') {
-      assertPerm(auth, ['tasks.read']);
-      const [row] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
-      if (!row || row.deletedAt) throw new NotFoundError('Task not found');
-      const assignees = await db
-        .select({
-          employeeCode: employees.employeeCode,
-          fullName: employees.fullName,
-          role: taskAssignments.role,
-          assignedAt: taskAssignments.assignedAt,
-        })
-        .from(taskAssignments)
-        .innerJoin(employees, eq(taskAssignments.employeeId, employees.id))
-        .where(eq(taskAssignments.taskId, id));
+      assertPerm(auth, ['tasks.read', 'tasks.export']);
+      const detail = await tasksService.getTaskDetail(id, auth);
+      const canSeeCustomerPhone =
+        auth.permissions.includes('customers.read') ||
+        auth.roles.some((r) => ['ceo_super_admin', 'service_manager', 'service_coordinator'].includes(r.code));
 
-      const history = await db
-        .select()
-        .from(taskStatusHistory)
-        .where(eq(taskStatusHistory.taskId, id))
-        .orderBy(desc(taskStatusHistory.createdAt));
+      const latestVisit = detail.siteVisits?.[0];
+      const latestConf = detail.customerConfirmations?.[0];
+      const latestApproval = detail.approvals?.[0];
 
       const doc = makeBaseDoc(
         'task',
-        row.id,
-        `${row.taskNumber}_Task_Details`,
-        `Task Report — ${row.taskNumber}`,
+        detail.id,
+        `${detail.taskNumber}_Field_Task_Report`,
+        `Task & Field Service Report — ${detail.taskNumber}`,
         company,
-        `${row.title} | Status: ${row.status.toUpperCase()}`,
+        `${detail.title} | Status: ${detail.status.toUpperCase()}`,
       );
       doc.sections = [
         buildCompanySection(company),
         {
-          title: 'Task Information',
+          title: 'Task Overview',
           fields: [
-            { label: 'Task Number', value: row.taskNumber },
-            { label: 'Title', value: row.title },
-            { label: 'Task Type', value: row.taskType },
-            { label: 'Priority', value: row.priority },
-            { label: 'Status', value: row.status },
-            { label: 'Due Date', value: row.dueDate },
-            { label: 'Site Name', value: str(row.siteName) },
-            { label: 'Estimated Minutes', value: str(row.estimatedMinutes) },
-            { label: 'Description', value: str(row.description) },
+            { label: 'Task ID', value: detail.taskNumber },
+            { label: 'Title', value: detail.title },
+            { label: 'Category', value: str(detail.taskCategory) },
+            { label: 'Task Type', value: detail.taskType },
+            { label: 'Priority', value: detail.priority.toUpperCase() },
+            { label: 'Status', value: detail.status.toUpperCase() },
+            { label: 'Department', value: str(detail.departmentName) },
+            { label: 'Due Date', value: detail.dueDate },
+            { label: 'Completion Date', value: detail.completedAt ? detail.completedAt.slice(0, 16) : '-' },
+            { label: 'Description', value: str(detail.description) },
+          ],
+        },
+        {
+          title: 'Customer, Site & Elevator Details',
+          fields: [
+            { label: 'Customer', value: str(detail.customerName) },
+            { label: 'Site Name', value: str(detail.siteName) },
+            { label: 'Site Address', value: str(detail.siteAddress) },
+            { label: 'Elevator', value: detail.elevatorCode ? `${detail.elevatorCode} — ${detail.elevatorName ?? ''}` : str(detail.elevatorName) },
+            { label: 'AMC Contract', value: str(detail.amcContractNumber) },
+            { label: 'Complaint #', value: str(detail.complaintNumber) },
+            { label: 'Contact Person', value: str(detail.contactPerson) },
+            {
+              label: 'Contact Phone',
+              value: canSeeCustomerPhone ? str(detail.contactPhone) : (detail.contactPhone ? '******' + detail.contactPhone.slice(-4) : '-'),
+            },
+          ],
+        },
+        {
+          title: 'Field Execution, Testing & Supervisor Sign-Off',
+          fields: [
+            { label: 'Scheduled Visit', value: detail.scheduledVisitDate ? `${detail.scheduledVisitDate} ${detail.expectedArrivalTime ?? ''}`.trim() : '-' },
+            { label: 'Check-In Time', value: latestVisit ? latestVisit.checkInAt.slice(0, 16) : '-' },
+            { label: 'Check-Out Time', value: latestVisit?.checkOutAt ? latestVisit.checkOutAt.slice(0, 16) : '-' },
+            { label: 'Site Duration (Min)', value: str(latestVisit?.siteDurationMinutes) },
+            { label: 'Work Performed', value: str(latestVisit?.workPerformed) },
+            { label: 'Testing Results', value: str(latestVisit?.testingResults) },
+            { label: 'Elevator Final Condition', value: str(latestVisit?.elevatorFinalCondition) },
+            { label: 'Technician Remarks', value: str(latestVisit?.completionRemarks ?? detail.internalRemarks) },
+            {
+              label: 'Customer Confirmation',
+              value: latestConf
+                ? `${latestConf.confirmed ? 'CONFIRMED' : 'UNAVAILABLE/DECLINED'} by ${latestConf.customerName}${latestConf.rating ? ` (${latestConf.rating}/5)` : ''}`
+                : '-',
+            },
+            { label: 'Customer Feedback / Reason', value: str(latestConf?.feedback ?? latestConf?.unavailableOrRefusedReason) },
+            {
+              label: 'Supervisor Approval',
+              value: latestApproval
+                ? `${latestApproval.action.toUpperCase()} by ${latestApproval.actorName ?? 'Supervisor'} (${latestApproval.createdAt.slice(0, 16)})`
+                : '-',
+            },
           ],
         },
       ];
       doc.tables = [
         {
-          title: 'Assignees',
+          title: 'Assigned Employees',
           sheetName: 'Assignees',
           columns: [
             { header: 'Employee ID', key: 'code' },
             { header: 'Name', key: 'name' },
             { header: 'Role', key: 'role' },
+            { header: 'Acceptance', key: 'acceptance' },
           ],
-          rows: assignees.map((a) => ({
+          rows: detail.assignees.map((a) => ({
             code: a.employeeCode,
             name: a.fullName,
             role: a.role,
+            acceptance: str(a.acceptanceStatus),
+          })),
+        },
+        {
+          title: 'Inspection Checklists',
+          sheetName: 'Checklists',
+          columns: [
+            { header: 'Checklist', key: 'checklist' },
+            { header: 'Item', key: 'item' },
+            { header: 'Status', key: 'status' },
+            { header: 'Remarks', key: 'remarks' },
+          ],
+          rows: (detail.checklists ?? []).flatMap((cl) =>
+            cl.items.map((ci) => ({
+              checklist: cl.title,
+              item: ci.title,
+              status: ci.status.toUpperCase(),
+              remarks: str(ci.remarks),
+            })),
+          ),
+        },
+        {
+          title: 'Materials Used & Returned',
+          sheetName: 'Materials',
+          columns: [
+            { header: 'SKU', key: 'sku' },
+            { header: 'Material', key: 'name' },
+            { header: 'Warehouse', key: 'warehouse' },
+            { header: 'Issued', key: 'issued' },
+            { header: 'Consumed', key: 'consumed' },
+            { header: 'Returned', key: 'returned' },
+            { header: 'Status', key: 'status' },
+          ],
+          rows: (detail.materialRequests ?? []).map((m) => ({
+            sku: m.itemSku,
+            name: m.itemName,
+            warehouse: m.warehouseName,
+            issued: str(m.issuedQty),
+            consumed: str(m.consumedQty),
+            returned: str(m.returnedQty),
+            status: m.status.toUpperCase(),
+          })),
+        },
+        {
+          title: 'Photos & Attachments',
+          sheetName: 'Attachments',
+          columns: [
+            { header: 'Category', key: 'category' },
+            { header: 'Filename', key: 'filename' },
+            { header: 'Caption', key: 'caption' },
+            { header: 'Uploaded At', key: 'at' },
+          ],
+          rows: detail.attachments.map((at) => ({
+            category: at.attachmentCategory,
+            filename: at.originalFilename,
+            caption: str(at.caption),
+            at: at.createdAt.slice(0, 16),
           })),
         },
         {
@@ -1606,14 +1695,16 @@ export const recordExportService = {
           columns: [
             { header: 'From', key: 'from' },
             { header: 'To', key: 'to' },
+            { header: 'Changed By', key: 'by' },
             { header: 'Remarks', key: 'remarks' },
             { header: 'Changed At', key: 'at' },
           ],
-          rows: history.map((h) => ({
+          rows: detail.history.map((h) => ({
             from: str(h.fromStatus),
             to: h.toStatus,
+            by: str(h.changedByName),
             remarks: str(h.remarks),
-            at: h.createdAt.toISOString().slice(0, 16),
+            at: h.createdAt.slice(0, 16),
           })),
         },
       ];
