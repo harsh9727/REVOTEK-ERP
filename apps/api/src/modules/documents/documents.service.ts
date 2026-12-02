@@ -1,9 +1,10 @@
-import type {
-  CommercialDocumentItem,
-  CreateCommercialDocumentInput,
-  ListCommercialDocumentsQuery,
-  PaginationMeta,
-  UpdateCommercialDocumentStatusInput,
+import {
+  ALLOWED_DOCUMENT_STATUS_TRANSITIONS,
+  type CommercialDocumentItem,
+  type CreateCommercialDocumentInput,
+  type ListCommercialDocumentsQuery,
+  type PaginationMeta,
+  type UpdateCommercialDocumentStatusInput,
 } from '@revotek/shared';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
@@ -73,6 +74,13 @@ export const documentsService = {
 
     if (existing.status === 'paid' && input.status !== 'paid') {
       throw new ConflictError('Paid invoices/documents cannot be modified');
+    }
+
+    const allowedNext = ALLOWED_DOCUMENT_STATUS_TRANSITIONS[existing.status] ?? [];
+    if (existing.status !== input.status && !allowedNext.includes(input.status)) {
+      throw new ConflictError(
+        `Invalid document status transition from '${existing.status}' to '${input.status}'`,
+      );
     }
 
     const isSuperAdmin = auth.roles.some((r) => r.code === 'ceo_super_admin');

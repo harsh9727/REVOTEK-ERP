@@ -97,12 +97,19 @@ export const IMPLEMENTED_PATHS = new Set([
   '/tasks/overdue',
   '/tasks/reports',
   '/tasks/settings',
+  '/crm/dashboard',
   '/crm/leads',
+  '/crm/enquiries',
   '/crm/sources',
   '/crm/follow-ups',
   '/crm/pipeline',
+  '/crm/opportunities',
+  '/crm/site-visits',
+  '/crm/amc-renewals',
+  '/crm/communications',
   '/crm/lost',
   '/crm/reports',
+  '/crm/settings',
   '/customers',
   '/customers/contacts',
   '/customers/sites',
@@ -468,10 +475,26 @@ export function App() {
             }
           />
           <Route
+            path="/crm/dashboard"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="dashboard" />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/crm/leads"
             element={
               <RequirePermission permission="leads.read">
                 <CrmLeadsPage mode="leads" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/enquiries"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="enquiries" />
               </RequirePermission>
             }
           />
@@ -500,6 +523,38 @@ export function App() {
             }
           />
           <Route
+            path="/crm/opportunities"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="opportunities" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/site-visits"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="site-visits" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/amc-renewals"
+            element={
+              <RequirePermission permission="amc.read">
+                <CrmLeadsPage mode="amc-renewals" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/communications"
+            element={
+              <RequirePermission permission="leads.read">
+                <CrmLeadsPage mode="communications" />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/crm/lost"
             element={
               <RequirePermission permission="leads.read">
@@ -512,6 +567,14 @@ export function App() {
             element={
               <RequirePermission permission="crm.export">
                 <CrmLeadsPage mode="reports" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/crm/settings"
+            element={
+              <RequirePermission permission="crm.settings.manage">
+                <CrmLeadsPage mode="settings" />
               </RequirePermission>
             }
           />

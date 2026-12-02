@@ -4,16 +4,19 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   APP_CONSTANTS,
   createLeadSchema,
+  CRM_CUSTOMER_TYPES,
+  CRM_PRIORITIES,
   LEAD_REQUIREMENT_TYPES,
   LEAD_STAGES,
   type CreateLeadInput,
+  type DepartmentItem,
   type EmployeeItem,
   type LeadItem,
   type LeadSourceItem,
   type LeadStage,
 } from '@revotek/shared';
 import { Plus, Target } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
@@ -24,18 +27,17 @@ import {
   type FilterValuesMap,
 } from '@/components/shared/DataTable';
 import {
+  CheckboxField,
   DatePickerField,
   SelectField,
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
-import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -48,26 +50,45 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
+import { CrmAmcRenewalsPage } from './CrmAmcRenewalsPage';
+import { formatLabel, INR_FORMATTER, STAGE_BADGE } from './CrmBadges';
+import { CrmCommunicationsPage } from './CrmCommunicationsPage';
+import { CrmDashboardView } from './CrmDashboardView';
+import { CrmEnquiriesPage } from './CrmEnquiriesPage';
+import { CrmPipelineBoard } from './CrmPipelineBoard';
+import { CrmReportsPage } from './CrmReportsPage';
+import { CrmSettingsPage } from './CrmSettingsPage';
+import { CrmSiteVisitsPage } from './CrmSiteVisitsPage';
+import { LeadDetailModal } from './LeadDetailModal';
 
-export type CrmLeadsMode = 'leads' | 'pipeline' | 'lost' | 'reports';
-
-const STAGE_BADGE: Record<LeadStage, 'secondary' | 'outline' | 'warning' | 'success' | 'destructive'> = {
-  new: 'outline',
-  contacted: 'secondary',
-  site_visit: 'warning',
-  proposal_sent: 'warning',
-  negotiation: 'warning',
-  won: 'success',
-  lost: 'destructive',
-};
-
-const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 0,
-});
+export type CrmLeadsMode =
+  | 'dashboard'
+  | 'leads'
+  | 'enquiries'
+  | 'pipeline'
+  | 'opportunities'
+  | 'site-visits'
+  | 'amc-renewals'
+  | 'communications'
+  | 'lost'
+  | 'reports'
+  | 'settings';
 
 export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
+  if (mode === 'dashboard') return <CrmDashboardView />;
+  if (mode === 'enquiries') return <CrmEnquiriesPage />;
+  if (mode === 'pipeline') return <CrmPipelineBoard defaultView="board" />;
+  if (mode === 'opportunities') return <CrmPipelineBoard defaultView="list" />;
+  if (mode === 'site-visits') return <CrmSiteVisitsPage />;
+  if (mode === 'amc-renewals') return <CrmAmcRenewalsPage />;
+  if (mode === 'communications') return <CrmCommunicationsPage />;
+  if (mode === 'reports') return <CrmReportsPage />;
+  if (mode === 'settings') return <CrmSettingsPage />;
+
+  return <CrmLeadsTableView mode={mode === 'lost' ? 'lost' : 'leads'} />;
+}
+
+function CrmLeadsTableView({ mode }: { mode: 'leads' | 'lost' }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { hasPermission } = useAuth();
@@ -105,6 +126,8 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
 
   const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
     requirementType: 'all',
+    customerType: 'all',
+    priority: 'all',
     sourceId: 'all',
     assignedEmployeeId: 'all',
   });
@@ -123,6 +146,14 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
           requirementType:
             typeof filterValues.requirementType === 'string' && filterValues.requirementType !== 'all'
               ? filterValues.requirementType
+              : undefined,
+          customerType:
+            typeof filterValues.customerType === 'string' && filterValues.customerType !== 'all'
+              ? filterValues.customerType
+              : undefined,
+          priority:
+            typeof filterValues.priority === 'string' && filterValues.priority !== 'all'
+              ? filterValues.priority
               : undefined,
           sourceId:
             typeof filterValues.sourceId === 'string' && filterValues.sourceId !== 'all'
@@ -148,23 +179,42 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
     queryFn: () => apiGet<EmployeeItem[]>('/hr/employees', { page: 1, pageSize: 100 }),
   });
 
+  const departmentsQuery = useQuery({
+    queryKey: ['hr', 'departments', 'lead-lookup'],
+    queryFn: () => apiGet<DepartmentItem[]>('/hr/departments'),
+  });
+
   const form = useForm<CreateLeadInput>({
-    resolver: zodResolver(createLeadSchema),
+    resolver: zodResolver(createLeadSchema) as unknown as Resolver<CreateLeadInput>,
     defaultValues: {
+      leadDate: new Date().toISOString().slice(0, 10),
+      leadName: '',
       contactName: '',
       companyName: '',
       email: '',
       phone: '',
+      alternatePhone: '',
+      whatsappNumber: '',
+      customerType: 'commercial_building',
+      address: '',
+      area: '',
       city: '',
+      state: '',
+      postalCode: '',
       buildingName: '',
       requirementType: 'new_installation',
       elevatorCount: 1,
       estimatedValue: 0,
+      expectedClosingDate: '',
       sourceId: null,
       assignedEmployeeId: null,
+      departmentId: null,
+      priority: 'normal',
       stage: 'new',
       nextFollowUpDate: '',
       notes: '',
+      internalRemarks: '',
+      ignoreDuplicateWarning: false,
     },
   });
 
@@ -260,6 +310,10 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
   const rowActions: DataTableRowAction<LeadItem>[] = hasPermission('leads.update')
     ? [
         {
+          label: 'Open Workspace (11 Tabs)',
+          onClick: (r) => setViewing(r),
+        },
+        {
           label: 'Move to Proposal Sent',
           disabled: (r) => r.stage === 'won' || r.stage === 'lost',
           onClick: (r) => stageMutation.mutate({ id: r.id, stage: 'proposal_sent' }),
@@ -287,17 +341,10 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
       ]
     : [];
 
-  const titleMap: Record<CrmLeadsMode, string> = {
-    leads: 'Leads & Inquiries',
-    pipeline: 'Sales Pipeline',
-    lost: 'Lost Leads',
-    reports: 'CRM Reports',
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
-        title={titleMap[mode]}
+        title={mode === 'lost' ? 'Lost Leads Archive' : 'Leads & Inquiries'}
         description="Track elevator sales inquiries, site visits, proposals, and conversion stages."
         actions={
           hasPermission('leads.create') ? (
@@ -308,24 +355,6 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
           ) : null
         }
       />
-
-      {mode === 'pipeline' || mode === 'reports' ? (
-        <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {LEAD_STAGES.map((stage) => {
-            const count = rows.filter((r) => r.stage === stage).length;
-            return (
-              <Card key={stage}>
-                <CardHeader className="pb-1 pt-3 px-3">
-                  <CardTitle className="text-[11px] uppercase text-muted-foreground">
-                    {stage.replace(/_/g, ' ')}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="px-3 pb-3 text-xl font-bold">{count}</CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      ) : null}
 
       <DataTable
         data={rows}
@@ -351,6 +380,26 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
               options: LEAD_REQUIREMENT_TYPES.map((t) => ({
                 label: t.replace(/_/g, ' ').toUpperCase(),
                 value: t,
+              })),
+            },
+            {
+              key: 'customerType',
+              label: 'Customer Type',
+              type: 'select',
+              allLabel: 'All Customer Types',
+              options: CRM_CUSTOMER_TYPES.map((ct) => ({
+                label: formatLabel(ct),
+                value: ct,
+              })),
+            },
+            {
+              key: 'priority',
+              label: 'Priority',
+              type: 'select',
+              allLabel: 'All Priorities',
+              options: CRM_PRIORITIES.map((pr) => ({
+                label: pr.toUpperCase(),
+                value: pr,
               })),
             },
             {
@@ -384,26 +433,40 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
           onEdit: (r) => {
             setEditing(r);
             form.reset({
+              leadDate: r.leadDate ?? new Date().toISOString().slice(0, 10),
+              leadName: r.leadName ?? '',
               contactName: r.contactName,
               companyName: r.companyName ?? '',
               email: r.email ?? '',
               phone: r.phone,
+              alternatePhone: r.alternatePhone ?? '',
+              whatsappNumber: r.whatsappNumber ?? '',
+              customerType: r.customerType ?? 'commercial_building',
+              address: r.address ?? '',
+              area: r.area ?? '',
               city: r.city ?? '',
+              state: r.state ?? '',
+              postalCode: r.postalCode ?? '',
               buildingName: r.buildingName ?? '',
               requirementType: r.requirementType,
               elevatorCount: r.elevatorCount,
               estimatedValue: Number(r.estimatedValue),
+              expectedClosingDate: r.expectedClosingDate ?? '',
               sourceId: r.sourceId ?? null,
               assignedEmployeeId: r.assignedEmployeeId ?? null,
+              departmentId: r.departmentId ?? null,
+              priority: r.priority ?? 'normal',
               stage: r.stage,
               nextFollowUpDate: r.nextFollowUpDate ?? '',
-              notes: '',
+              notes: r.notes ?? '',
+              internalRemarks: r.internalRemarks ?? '',
+              ignoreDuplicateWarning: false,
             });
             setCreateOpen(true);
           },
           canEdit: hasPermission('leads.update'),
           onDelete: (r) => deleteState.setTarget(r),
-          canDelete: hasPermission('leads.update'),
+          canDelete: hasPermission('leads.delete') || hasPermission('leads.update'),
           deleteDisabled: (r) => Boolean(r.convertedCustomerId),
           deleteTooltip: (r) =>
             r.convertedCustomerId ? 'Converted leads cannot be deleted' : 'Delete',
@@ -434,29 +497,49 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
           if (!next) setEditing(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? `Edit ${editing.leadNumber}` : 'Capture New Lead'}</DialogTitle>
-            <DialogDescription>Duplicate open leads with matching phone &amp; site are blocked.</DialogDescription>
+            <DialogDescription>Duplicate open leads with matching phone &amp; site are guarded automatically.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInputField control={form.control} name="contactName" label="Contact Name" required />
-              <TextInputField control={form.control} name="phone" label="Phone" required />
+            <div className="grid gap-4 sm:grid-cols-3">
+              <DatePickerField control={form.control} name="leadDate" label="Lead Date" />
+              <TextInputField control={form.control} name="leadName" label="Lead Title / Project" />
+              <TextInputField control={form.control} name="contactName" label="Contact Person" required />
               <TextInputField control={form.control} name="companyName" label="Company / Builder" />
-              <TextInputField control={form.control} name="buildingName" label="Site / Building Name" />
+              <TextInputField control={form.control} name="phone" label="Mobile Number" required />
+              <TextInputField control={form.control} name="alternatePhone" label="Alternate Mobile" />
+              <TextInputField control={form.control} name="whatsappNumber" label="WhatsApp Number" />
               <TextInputField control={form.control} name="email" label="Email" type="email" />
+              <SelectField
+                control={form.control}
+                name="customerType"
+                label="Customer Segment"
+                options={CRM_CUSTOMER_TYPES.map((ct) => ({ label: formatLabel(ct), value: ct }))}
+              />
+              <TextInputField control={form.control} name="buildingName" label="Site / Building Name" />
+              <TextInputField control={form.control} name="area" label="Area / Locality" />
               <TextInputField control={form.control} name="city" label="City" />
+              <TextInputField control={form.control} name="state" label="State" />
+              <TextInputField control={form.control} name="postalCode" label="PIN Code" />
               <SelectField
                 control={form.control}
                 name="requirementType"
                 label="Requirement Type"
                 required
-                options={LEAD_REQUIREMENT_TYPES.map((t) => ({ label: t.replace(/_/g, ' '), value: t }))}
+                options={LEAD_REQUIREMENT_TYPES.map((t) => ({ label: formatLabel(t), value: t }))}
               />
               <TextInputField control={form.control} name="elevatorCount" label="No. of Elevators" type="number" required />
-              <TextInputField control={form.control} name="estimatedValue" label="Estimated Value (INR)" type="number" required />
+              <TextInputField control={form.control} name="estimatedValue" label="Estimated Budget (INR)" type="number" required />
+              <DatePickerField control={form.control} name="expectedClosingDate" label="Expected Closing Date" />
               <DatePickerField control={form.control} name="nextFollowUpDate" label="Next Follow-up Date" />
+              <SelectField
+                control={form.control}
+                name="priority"
+                label="Priority"
+                options={CRM_PRIORITIES.map((p) => ({ label: p.toUpperCase(), value: p }))}
+              />
               <SelectField
                 control={form.control}
                 name="sourceId"
@@ -472,8 +555,30 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
                   value: e.id,
                 }))}
               />
-              <TextareaField control={form.control} name="notes" label="Notes" />
+              <SelectField
+                control={form.control}
+                name="departmentId"
+                label="Department"
+                options={(departmentsQuery.data?.data ?? []).map((dep) => ({
+                  label: dep.name,
+                  value: dep.id,
+                }))}
+              />
+              <div className="sm:col-span-3">
+                <TextInputField control={form.control} name="address" label="Full Site Address" />
+              </div>
+              <div className="sm:col-span-3 grid gap-4 sm:grid-cols-2">
+                <TextareaField control={form.control} name="notes" label="Requirement Description" />
+                <TextareaField control={form.control} name="internalRemarks" label="Internal Remarks" />
+              </div>
             </div>
+            {!editing ? (
+              <CheckboxField
+                control={form.control}
+                name="ignoreDuplicateWarning"
+                label="Proceed even if another open lead uses a similar phone or site"
+              />
+            ) : null}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending}>
@@ -519,41 +624,10 @@ export function CrmLeadsPage({ mode = 'leads' }: { mode?: CrmLeadsMode }) {
         </DialogContent>
       </Dialog>
 
-      <RecordDetailDialog
+      <LeadDetailModal
+        leadId={viewing?.id ?? null}
         open={Boolean(viewing)}
         onOpenChange={(o) => !o && setViewing(null)}
-        title={viewing ? `${viewing.leadNumber} — ${viewing.contactName}` : 'Lead Profile'}
-        subtitle={viewing?.buildingName ?? viewing?.companyName ?? undefined}
-        badge={
-          viewing ? (
-            <Badge variant={STAGE_BADGE[viewing.stage]}>
-              {viewing.stage.replace(/_/g, ' ').toUpperCase()}
-            </Badge>
-          ) : null
-        }
-        sections={
-          viewing
-            ? [
-                {
-                  title: 'Inquiry Information',
-                  fields: [
-                    { label: 'Phone', value: viewing.phone },
-                    { label: 'Email', value: viewing.email },
-                    { label: 'Company', value: viewing.companyName },
-                    { label: 'Building / Site', value: viewing.buildingName },
-                    { label: 'City', value: viewing.city },
-                    { label: 'Source', value: viewing.sourceName },
-                    { label: 'Requirement', value: viewing.requirementType.replace(/_/g, ' ') },
-                    { label: 'Elevators', value: String(viewing.elevatorCount) },
-                    { label: 'Estimated Value', value: INR_FORMATTER.format(Number(viewing.estimatedValue)) },
-                    { label: 'Assigned To', value: viewing.assignedEmployeeName },
-                    { label: 'Next Follow-up', value: viewing.nextFollowUpDate },
-                    { label: 'Lost Reason', value: viewing.lostReason },
-                  ],
-                },
-              ]
-            : []
-        }
       />
 
       <ConfirmDeleteDialog

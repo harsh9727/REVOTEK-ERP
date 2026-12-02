@@ -10,9 +10,13 @@ import {
   attendanceCorrectionRequests,
   candidateInterviews,
   commercialDocuments,
+  crmAmcOpportunities,
+  customers,
   employeeDocuments,
   employees,
   items,
+  leadFollowUps,
+  leads,
   leaveRequests,
   notificationPreferences,
   notifications,
@@ -496,6 +500,73 @@ export const notificationsRepository = {
         title: `Payroll Draft Pending Approval: ${run.runNumber}`,
         message: `Payroll run ${run.runNumber} for ${run.payrollMonth} requires approval.`,
         actionPath: '/payroll/monthly',
+      });
+    }
+
+    // CRM Alerts: Overdue follow-ups & expiring AMC renewal opportunities
+    const crmSalesUsers = recipientsForRoles([
+      'ceo_super_admin',
+      'super_admin',
+      'admin',
+      'sales_manager',
+      'sales_executive',
+    ]);
+    const crmRenewalUsers = recipientsForRoles(
+      ['super_admin', 'admin', 'sales_manager', 'service_manager'],
+      (p) => p.amcExpiryAlerts,
+    );
+
+    const [overdueFollowUps, expiringAmcOpps] = await Promise.all([
+      db
+        .select({
+          leadNumber: leads.leadNumber,
+          contactName: leads.contactName,
+          scheduledAt: leadFollowUps.scheduledAt,
+        })
+        .from(leadFollowUps)
+        .leftJoin(leads, eq(leadFollowUps.leadId, leads.id))
+        .where(
+          and(
+            sql`${leadFollowUps.status} IN ('scheduled', 'pending')`,
+            sql`${leadFollowUps.scheduledAt} < NOW()`,
+          ),
+        )
+        .limit(10),
+      db
+        .select({
+          opportunityNumber: crmAmcOpportunities.opportunityNumber,
+          customerName: customers.companyName,
+          currentExpiryDate: crmAmcOpportunities.currentExpiryDate,
+        })
+        .from(crmAmcOpportunities)
+        .innerJoin(customers, eq(crmAmcOpportunities.customerId, customers.id))
+        .where(
+          and(
+            sql`${crmAmcOpportunities.status} NOT IN ('renewed', 'lost')`,
+            sql`${crmAmcOpportunities.currentExpiryDate} IS NOT NULL`,
+            sql`${crmAmcOpportunities.currentExpiryDate} <= ${in30Days}`,
+          ),
+        )
+        .limit(10),
+    ]);
+
+    for (const fu of overdueFollowUps) {
+      pushForUsers(crmSalesUsers, {
+        category: 'system',
+        severity: 'warning',
+        title: `Overdue CRM Follow-Up: ${fu.leadNumber ?? fu.contactName ?? 'Lead'}`,
+        message: `Follow-up scheduled for ${fu.scheduledAt.toISOString().slice(0, 10)} requires action.`,
+        actionPath: '/crm/follow-ups',
+      });
+    }
+
+    for (const opp of expiringAmcOpps) {
+      pushForUsers(crmRenewalUsers, {
+        category: 'amc',
+        severity: 'warning',
+        title: `AMC Renewal Opportunity: ${opp.opportunityNumber}`,
+        message: `${opp.customerName} AMC expires on ${opp.currentExpiryDate ?? todayStr}.`,
+        actionPath: '/crm/amc-renewals',
       });
     }
 

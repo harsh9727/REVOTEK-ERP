@@ -1,4 +1,4 @@
-import { desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type {
   RecordExportCompanyMeta,
   RecordExportDocument,
@@ -14,6 +14,8 @@ import {
   candidateInterviews,
   commercialDocumentItems,
   commercialDocuments,
+  crmEnquiries,
+  crmOpportunities,
   customerContacts,
   customerPayments,
   customers,
@@ -77,6 +79,7 @@ import {
   resolveHrAccessScope,
   type HrAccessScope,
 } from '../hr/hr.scope.js';
+import { assertCanAccessCrmRecord, resolveCrmAccessScope } from '../crm/crm.scope.js';
 import { tasksService } from '../tasks/tasks.service.js';
 import { renderRecordExportPdf } from './record-export-pdf.js';
 
@@ -1713,16 +1716,41 @@ export const recordExportService = {
 
     if (entityType === 'lead') {
       assertPerm(auth, ['leads.read']);
+      const scope = await resolveCrmAccessScope(auth);
       const [row] = await db.select().from(leads).where(eq(leads.id, id)).limit(1);
       if (!row || row.deletedAt) throw new NotFoundError('Lead not found');
-      const [src] = row.sourceId
-        ? await db.select({ name: leadSources.name }).from(leadSources).where(eq(leadSources.id, row.sourceId)).limit(1)
-        : [undefined];
-      const followUps = await db
-        .select()
-        .from(leadFollowUps)
-        .where(eq(leadFollowUps.leadId, id))
-        .orderBy(desc(leadFollowUps.scheduledAt));
+      assertCanAccessCrmRecord(scope, row);
+
+      const [srcRow, empRow, followUps, enquiryRows, oppRows, quoteRows] = await Promise.all([
+        row.sourceId
+          ? db.select({ name: leadSources.name }).from(leadSources).where(eq(leadSources.id, row.sourceId)).limit(1)
+          : Promise.resolve([]),
+        row.assignedEmployeeId
+          ? db.select({ fullName: employees.fullName }).from(employees).where(eq(employees.id, row.assignedEmployeeId)).limit(1)
+          : Promise.resolve([]),
+        db
+          .select()
+          .from(leadFollowUps)
+          .where(eq(leadFollowUps.leadId, id))
+          .orderBy(desc(leadFollowUps.scheduledAt)),
+        db
+          .select()
+          .from(crmEnquiries)
+          .where(and(eq(crmEnquiries.leadId, id), isNull(crmEnquiries.deletedAt)))
+          .orderBy(desc(crmEnquiries.enquiryDate)),
+        db
+          .select()
+          .from(crmOpportunities)
+          .where(and(eq(crmOpportunities.leadId, id), isNull(crmOpportunities.deletedAt)))
+          .orderBy(desc(crmOpportunities.createdAt)),
+        db
+          .select()
+          .from(commercialDocuments)
+          .where(and(eq(commercialDocuments.leadId, id), isNull(commercialDocuments.deletedAt)))
+          .orderBy(desc(commercialDocuments.issueDate)),
+      ]);
+      const src = srcRow[0];
+      const assignedEmp = empRow[0];
 
       const doc = makeBaseDoc(
         'lead',
@@ -1738,18 +1766,24 @@ export const recordExportService = {
           title: 'Lead Details',
           fields: [
             { label: 'Lead Number', value: row.leadNumber },
+            { label: 'Lead Date', value: str(row.leadDate) },
             { label: 'Contact Name', value: row.contactName },
             { label: 'Company', value: str(row.companyName) },
+            { label: 'Customer Type', value: row.customerType },
             { label: 'Building Name', value: str(row.buildingName) },
             { label: 'Phone', value: row.phone },
             { label: 'Email', value: str(row.email) },
-            { label: 'City', value: str(row.city) },
+            { label: 'City / Area', value: `${str(row.city)}${row.area ? `, ${row.area}` : ''}` },
             { label: 'Source', value: str(src?.name) },
+            { label: 'Assigned Sales Exec', value: str(assignedEmp?.fullName) },
+            { label: 'Priority', value: row.priority },
             { label: 'Requirement Type', value: row.requirementType },
             { label: 'Elevator Count', value: String(row.elevatorCount) },
             { label: 'Estimated Value', value: formatMoney(row.estimatedValue) },
+            { label: 'Expected Closing Date', value: str(row.expectedClosingDate) },
             { label: 'Stage', value: row.stage },
             { label: 'Next Follow-up', value: str(row.nextFollowUpDate) },
+            ...(row.lostReason ? [{ label: 'Lost Reason', value: row.lostReason }] : []),
             { label: 'Notes', value: str(row.notes) },
           ],
         },
@@ -1771,6 +1805,52 @@ export const recordExportService = {
             outcome: str(f.outcome),
           })),
         },
+        {
+          title: 'Enquiries & Opportunities',
+          sheetName: 'Pipeline',
+          columns: [
+            { header: 'Ref #', key: 'refNo' },
+            { header: 'Kind', key: 'kind' },
+            { header: 'Stage', key: 'stage' },
+            { header: 'Value', key: 'value' },
+          ],
+          rows: [
+            ...enquiryRows.map((e) => ({
+              refNo: e.enquiryNumber,
+              kind: `Enquiry (${e.enquiryType})`,
+              stage: e.stage,
+              value: formatMoney(e.budget),
+            })),
+            ...oppRows.map((o) => ({
+              refNo: o.opportunityNumber,
+              kind: `Opportunity (${o.opportunityName})`,
+              stage: o.stage,
+              value: formatMoney(o.estimatedValue),
+            })),
+          ],
+        },
+        ...(quoteRows.length > 0
+          ? [
+              {
+                title: 'Quotations & Documents',
+                sheetName: 'Quotations',
+                columns: [
+                  { header: 'Doc #', key: 'docNo' },
+                  { header: 'Subject', key: 'subject' },
+                  { header: 'Issue Date', key: 'issueDate' },
+                  { header: 'Total', key: 'total' },
+                  { header: 'Status', key: 'status' },
+                ],
+                rows: quoteRows.map((q) => ({
+                  docNo: q.documentNumber,
+                  subject: q.subject,
+                  issueDate: q.issueDate,
+                  total: formatMoney(q.totalAmount),
+                  status: q.status,
+                })),
+              },
+            ]
+          : []),
       ];
       return { document: doc, logoBuffer, photoBuffer: null };
     }
@@ -1779,14 +1859,20 @@ export const recordExportService = {
       assertPerm(auth, ['customers.read']);
       const [row] = await db.select().from(customers).where(eq(customers.id, id)).limit(1);
       if (!row || row.deletedAt) throw new NotFoundError('Customer not found');
-      const contacts = await db
-        .select()
-        .from(customerContacts)
-        .where(eq(customerContacts.customerId, id));
-      const siteRows = await db
-        .select()
-        .from(sites)
-        .where(eq(sites.customerId, id));
+      const [contacts, siteRows, amcRows, docRows, accMgrRow] = await Promise.all([
+        db.select().from(customerContacts).where(eq(customerContacts.customerId, id)),
+        db.select().from(sites).where(and(eq(sites.customerId, id), isNull(sites.deletedAt))),
+        db.select().from(amcContracts).where(and(eq(amcContracts.customerId, id), isNull(amcContracts.deletedAt))).orderBy(desc(amcContracts.endDate)),
+        db.select().from(commercialDocuments).where(and(eq(commercialDocuments.customerId, id), isNull(commercialDocuments.deletedAt))).orderBy(desc(commercialDocuments.issueDate)),
+        row.accountManagerEmployeeId
+          ? db.select({ fullName: employees.fullName }).from(employees).where(eq(employees.id, row.accountManagerEmployeeId)).limit(1)
+          : Promise.resolve([]),
+      ]);
+      const siteIds = siteRows.map((s) => s.id);
+      const elevatorRows =
+        siteIds.length > 0
+          ? await db.select().from(elevators).where(and(inArray(elevators.siteId, siteIds), isNull(elevators.deletedAt)))
+          : [];
 
       const doc = makeBaseDoc(
         'customer',
@@ -1794,7 +1880,7 @@ export const recordExportService = {
         `${row.customerCode}_Customer_Profile`,
         `Customer Profile — ${row.companyName}`,
         company,
-        `Code: ${row.customerCode} | Type: ${row.customerType}`,
+        `Code: ${row.customerCode} | Status: ${row.customerStatus} | Type: ${row.customerType}`,
       );
       doc.sections = [
         buildCompanySection(company),
@@ -1804,9 +1890,13 @@ export const recordExportService = {
             { label: 'Customer Code', value: row.customerCode },
             { label: 'Company Name', value: row.companyName },
             { label: 'Customer Type', value: row.customerType },
+            { label: 'Status', value: row.customerStatus },
             { label: 'GSTIN', value: str(row.gstin) },
+            { label: 'PAN', value: str(row.pan) },
             { label: 'Primary Phone', value: row.primaryPhone },
+            { label: 'Alternate Phone', value: str(row.alternatePhone) },
             { label: 'Email', value: str(row.email) },
+            { label: 'Account Manager', value: str(accMgrRow[0]?.fullName) },
             { label: 'City / State', value: `${str(row.city)} / ${str(row.state)}` },
             { label: 'Billing Address', value: str(row.billingAddress) },
           ],
@@ -1841,15 +1931,58 @@ export const recordExportService = {
             { header: 'Floors', key: 'floors' },
             { header: 'Active', key: 'active' },
           ],
-          rows: siteRows
-            .filter((s) => !s.deletedAt)
-            .map((s) => ({
-              code: s.siteCode,
-              name: s.siteName,
-              city: s.city,
-              floors: s.floorsCount,
-              active: s.isActive ? 'Yes' : 'No',
+          rows: siteRows.map((s) => ({
+            code: s.siteCode,
+            name: s.siteName,
+            city: s.city,
+            floors: s.floorsCount,
+            active: s.isActive ? 'Yes' : 'No',
+          })),
+        },
+        {
+          title: 'Elevators',
+          sheetName: 'Elevators',
+          columns: [
+            { header: 'Code', key: 'code' },
+            { header: 'Name', key: 'name' },
+            { header: 'Type', key: 'type' },
+            { header: 'Capacity (kg)', key: 'capacity' },
+            { header: 'Status', key: 'status' },
+          ],
+          rows: elevatorRows.map((e) => ({
+            code: e.elevatorCode,
+            name: e.elevatorName,
+            type: e.elevatorType,
+            capacity: e.capacityKg,
+            status: e.status,
+          })),
+        },
+        {
+          title: 'AMC Contracts & Quotations',
+          sheetName: 'Contracts & Quotes',
+          columns: [
+            { header: 'Reference #', key: 'refNo' },
+            { header: 'Category', key: 'category' },
+            { header: 'Date / End', key: 'date' },
+            { header: 'Amount', key: 'amount' },
+            { header: 'Status', key: 'status' },
+          ],
+          rows: [
+            ...amcRows.map((a) => ({
+              refNo: a.contractNumber,
+              category: `AMC (${a.planType})`,
+              date: `${a.startDate} to ${a.endDate}`,
+              amount: formatMoney(a.contractValue),
+              status: a.status,
             })),
+            ...docRows.map((d) => ({
+              refNo: d.documentNumber,
+              category: d.documentType,
+              date: d.issueDate,
+              amount: formatMoney(d.totalAmount),
+              status: d.status,
+            })),
+          ],
         },
       ];
       return { document: doc, logoBuffer, photoBuffer: null };

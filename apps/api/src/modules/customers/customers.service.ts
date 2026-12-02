@@ -1,4 +1,5 @@
 import type {
+  ConvertLeadOptionsInput,
   CreateCustomerContactInput,
   CreateCustomerInput,
   CreateElevatorInput,
@@ -7,7 +8,7 @@ import type {
   ListCustomersQuery,
   PaginationMeta,
 } from '@revotek/shared';
-import { ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { customersRepository } from './customers.repository.js';
 
@@ -50,14 +51,36 @@ export const customersService = {
     return created;
   },
 
-  async convertLead(leadId: string, meta: ActorMeta) {
+  async getCustomer360Profile(customerId: string) {
+    const profile = await customersRepository.getCustomer360Profile(customerId);
+    if (!profile) throw new NotFoundError('Customer not found');
+    return profile;
+  },
+
+  async convertLead(
+    leadId: string,
+    meta: ActorMeta,
+    options?: Partial<ConvertLeadOptionsInput>,
+  ) {
     const res = await customersRepository.convertLeadToCustomerTransaction(
       leadId,
       meta.actorUserId,
+      options,
     );
     if (res.status === 'not_found') throw new NotFoundError('Lead not found');
     if (res.status === 'already_converted') {
       throw new ConflictError('This lead has already been converted to a customer');
+    }
+    if (res.status === 'invalid_stage') {
+      throw new ValidationError('Lost or non-interested leads cannot be converted');
+    }
+    if (res.status === 'customer_not_found') {
+      throw new NotFoundError('Selected existing customer was not found');
+    }
+    if (res.status === 'duplicate_customer_phone') {
+      throw new ConflictError(
+        `Customer ${res.existingCustomer.customerCode} (${res.existingCustomer.companyName}) already uses this phone number. Select that customer to link.`,
+      );
     }
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
@@ -79,7 +102,17 @@ export const customersService = {
     if (!(await customersRepository.findCustomerById(input.customerId))) {
       throw new NotFoundError('Customer not found');
     }
-    return customersRepository.createContact(input, meta.actorUserId);
+    const created = await customersRepository.createContact(input, meta.actorUserId);
+    await recordAuditEvent({
+      actorUserId: meta.actorUserId,
+      action: 'customer_contacts.create',
+      entityType: 'customer_contact',
+      entityId: created?.id ?? null,
+      afterData: created,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return created;
   },
 
   async listSites() {

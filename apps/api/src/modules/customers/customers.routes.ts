@@ -7,6 +7,7 @@ import {
   createElevatorController,
   createServiceHistoryController,
   createSiteController,
+  getCustomer360Controller,
   listContactsController,
   listCustomersController,
   listElevatorsController,
@@ -33,6 +34,8 @@ export function createCustomersRouter(): Router {
 
   router.get('/service-history', requirePermission('elevators.read'), listServiceHistoryController);
   router.post('/service-history', requirePermission('elevators.create'), createServiceHistoryController);
+
+  router.get('/:customerId/profile', requirePermission('customers.read'), getCustomer360Controller);
 
   return router;
 }

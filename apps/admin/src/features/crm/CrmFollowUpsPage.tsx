@@ -10,7 +10,7 @@ import {
   type LeadItem,
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
@@ -55,7 +55,7 @@ export function CrmFollowUpsPage() {
   });
 
   const form = useForm<CreateFollowUpInput>({
-    resolver: zodResolver(createFollowUpSchema),
+    resolver: zodResolver(createFollowUpSchema) as unknown as Resolver<CreateFollowUpInput>,
     defaultValues: {
       leadId: '',
       followUpType: 'call',
@@ -241,7 +241,7 @@ export function CrmFollowUpsPage() {
         open={Boolean(deleteState.target)}
         onOpenChange={(o) => !o && deleteState.setTarget(null)}
         entityName="follow-up"
-        recordLabel={deleteState.target?.leadNumber}
+        recordLabel={deleteState.target?.leadNumber ?? undefined}
         isLoading={deleteState.isDeleting}
         onConfirm={deleteState.confirm}
       />

@@ -5,6 +5,9 @@ import {
   amcContracts,
   attendanceRecords,
   commercialDocuments,
+  crmAmcOpportunities,
+  crmEnquiries,
+  crmOpportunities,
   customers,
   departments,
   employeeAssetAllocations,
@@ -12,6 +15,8 @@ import {
   employeeExits,
   employeeOnboardings,
   employees,
+  leadFollowUps,
+  leadSources,
   leaveBalances,
   itemCategories,
   items,
@@ -388,60 +393,193 @@ export const reportsRepository = {
       }
 
       case 'crm': {
+        if (subType === 'enquiries') {
+          const rows = await db
+            .select({
+              enquiryNumber: crmEnquiries.enquiryNumber,
+              enquiryDate: crmEnquiries.enquiryDate,
+              contactPerson: crmEnquiries.contactPerson,
+              enquiryType: crmEnquiries.enquiryType,
+              stage: crmEnquiries.stage,
+              budget: crmEnquiries.budget,
+              assignedTo: sql<string>`COALESCE(${employees.fullName}, 'Unassigned')`,
+            })
+            .from(crmEnquiries)
+            .leftJoin(employees, eq(crmEnquiries.assignedEmployeeId, employees.id))
+            .where(isNull(crmEnquiries.deletedAt))
+            .orderBy(desc(crmEnquiries.enquiryDate))
+            .limit(200);
+
+          const totalBudget = rows.reduce((acc, r) => acc + Number(r.budget), 0);
+          return {
+            domain,
+            title: 'CRM Enquiries Report',
+            description: 'Enquiry intake, technical categorization, stage distribution, and estimated budgets.',
+            columns: [
+              { key: 'enquiryNumber', header: 'Enquiry #' },
+              { key: 'enquiryDate', header: 'Date' },
+              { key: 'contactPerson', header: 'Contact' },
+              { key: 'enquiryType', header: 'Category' },
+              { key: 'stage', header: 'Stage' },
+              { key: 'assignedTo', header: 'Sales Rep' },
+              { key: 'budget', header: 'Budget (INR)' },
+            ],
+            rows,
+            summary: [
+              { label: 'Total Enquiries', value: String(rows.length) },
+              { label: 'Total Budget', value: `INR ${totalBudget.toLocaleString('en-IN')}` },
+            ],
+          };
+        }
+
+        if (subType === 'amc_renewals') {
+          const rows = await db
+            .select({
+              opportunityNumber: crmAmcOpportunities.opportunityNumber,
+              customerName: customers.companyName,
+              proposedAmcType: crmAmcOpportunities.proposedAmcType,
+              currentExpiryDate: sql<string>`COALESCE(${crmAmcOpportunities.currentExpiryDate}::text, '-')`,
+              expectedAmount: crmAmcOpportunities.expectedAmount,
+              status: crmAmcOpportunities.status,
+            })
+            .from(crmAmcOpportunities)
+            .innerJoin(customers, eq(crmAmcOpportunities.customerId, customers.id))
+            .orderBy(crmAmcOpportunities.currentExpiryDate)
+            .limit(200);
+
+          return {
+            domain,
+            title: 'CRM AMC Renewal Opportunities Report',
+            description: 'Expiring contracts, renewal pipeline, and expected AMC recurring revenue.',
+            columns: [
+              { key: 'opportunityNumber', header: 'AMC Opp #' },
+              { key: 'customerName', header: 'Customer' },
+              { key: 'proposedAmcType', header: 'Proposed Plan' },
+              { key: 'currentExpiryDate', header: 'Expiry Date' },
+              { key: 'expectedAmount', header: 'Expected Value (INR)' },
+              { key: 'status', header: 'Status' },
+            ],
+            rows,
+            summary: [
+              { label: 'AMC Opportunities', value: String(rows.length) },
+              {
+                label: 'Expected Renewal Value',
+                value: `INR ${rows.reduce((s, r) => s + Number(r.expectedAmount), 0).toLocaleString('en-IN')}`,
+              },
+            ],
+          };
+        }
+
+        if (subType === 'follow_ups') {
+          const rows = await db
+            .select({
+              leadNumber: sql<string>`COALESCE(${leads.leadNumber}, '-')`,
+              contactName: sql<string>`COALESCE(${leads.contactName}, '-')`,
+              followUpType: leadFollowUps.followUpType,
+              scheduledDate: sql<string>`to_char(${leadFollowUps.scheduledAt}, 'YYYY-MM-DD HH24:MI')`,
+              status: leadFollowUps.status,
+              assignedTo: sql<string>`COALESCE(${employees.fullName}, 'Unassigned')`,
+            })
+            .from(leadFollowUps)
+            .leftJoin(leads, eq(leadFollowUps.leadId, leads.id))
+            .leftJoin(employees, eq(leadFollowUps.assignedEmployeeId, employees.id))
+            .orderBy(desc(leadFollowUps.scheduledAt))
+            .limit(200);
+
+          return {
+            domain,
+            title: 'CRM Follow-Up Activity Report',
+            description: 'Scheduled, completed, and overdue follow-up execution log.',
+            columns: [
+              { key: 'leadNumber', header: 'Lead #' },
+              { key: 'contactName', header: 'Contact' },
+              { key: 'followUpType', header: 'Type' },
+              { key: 'scheduledDate', header: 'Scheduled' },
+              { key: 'status', header: 'Status' },
+              { key: 'assignedTo', header: 'Owner' },
+            ],
+            rows,
+            summary: [{ label: 'Follow-Ups Listed', value: String(rows.length) }],
+          };
+        }
+
         const rows = await db
           .select({
             leadNumber: leads.leadNumber,
             contactName: leads.contactName,
             companyName: sql<string>`COALESCE(${leads.companyName}, '-')`,
+            sourceName: sql<string>`COALESCE(${leadSources.name}, 'Direct')`,
+            assignedTo: sql<string>`COALESCE(${employees.fullName}, 'Unassigned')`,
             stage: leads.stage,
             estimatedValue: leads.estimatedValue,
+            lostReason: sql<string>`COALESCE(${leads.lostReason}, '-')`,
           })
           .from(leads)
+          .leftJoin(leadSources, eq(leads.sourceId, leadSources.id))
+          .leftJoin(employees, eq(leads.assignedEmployeeId, employees.id))
           .where(isNull(leads.deletedAt))
           .orderBy(desc(leads.createdAt))
-          .limit(200);
+          .limit(250);
 
         const pipelineValue = rows.reduce((acc, r) => acc + Number(r.estimatedValue), 0);
+        const wonCount = rows.filter((r) => r.stage === 'won').length;
+        const conversionRate = rows.length > 0 ? Math.round((wonCount / rows.length) * 100) : 0;
         return {
           domain,
-          title: 'CRM Pipeline Report',
-          description: 'Lead acquisition stages and estimated contract pipeline value.',
+          title: 'CRM Lead & Pipeline Conversion Report',
+          description: 'Lead acquisition sources, sales executive ownership, conversion ratio, and pipeline value.',
           columns: [
             { key: 'leadNumber', header: 'Lead #' },
             { key: 'contactName', header: 'Contact' },
             { key: 'companyName', header: 'Company' },
+            { key: 'sourceName', header: 'Source' },
+            { key: 'assignedTo', header: 'Assigned To' },
             { key: 'stage', header: 'Stage' },
             { key: 'estimatedValue', header: 'Estimated Value (INR)' },
+            { key: 'lostReason', header: 'Lost Reason' },
           ],
           rows,
           summary: [
             { label: 'Leads', value: String(rows.length) },
+            { label: 'Won / Conversion', value: `${wonCount} (${conversionRate}%)` },
             { label: 'Pipeline Value', value: `INR ${pipelineValue.toLocaleString('en-IN')}` },
           ],
         };
       }
 
       case 'sales': {
-        const rows = await db
-          .select({
-            documentNumber: commercialDocuments.documentNumber,
-            documentType: commercialDocuments.documentType,
-            customerName: customers.companyName,
-            issueDate: commercialDocuments.issueDate,
-            totalAmount: commercialDocuments.totalAmount,
-            paidAmount: commercialDocuments.paidAmount,
-            status: commercialDocuments.status,
-          })
-          .from(commercialDocuments)
-          .innerJoin(customers, eq(commercialDocuments.customerId, customers.id))
-          .where(isNull(commercialDocuments.deletedAt))
-          .orderBy(desc(commercialDocuments.issueDate))
-          .limit(200);
+        const [rows, oppSummary] = await Promise.all([
+          db
+            .select({
+              documentNumber: commercialDocuments.documentNumber,
+              documentType: commercialDocuments.documentType,
+              customerName: customers.companyName,
+              issueDate: commercialDocuments.issueDate,
+              totalAmount: commercialDocuments.totalAmount,
+              paidAmount: commercialDocuments.paidAmount,
+              status: commercialDocuments.status,
+            })
+            .from(commercialDocuments)
+            .innerJoin(customers, eq(commercialDocuments.customerId, customers.id))
+            .where(isNull(commercialDocuments.deletedAt))
+            .orderBy(desc(commercialDocuments.issueDate))
+            .limit(250),
+          db
+            .select({
+              wonValue: sql<string>`COALESCE(SUM(${crmOpportunities.estimatedValue}) FILTER (WHERE ${crmOpportunities.stage} = 'won'), 0)::text`,
+            })
+            .from(crmOpportunities)
+            .where(isNull(crmOpportunities.deletedAt)),
+        ]);
+
+        const totalQuoteValue = rows
+          .filter((r) => r.documentType === 'estimate')
+          .reduce((acc, r) => acc + Number(r.totalAmount), 0);
 
         return {
           domain,
           title: 'Sales & Commercial Documents Report',
-          description: 'Estimates, contracts, invoices, and payment realization summary.',
+          description: 'Quotations, contracts, invoices, won opportunity values, and realization summary.',
           columns: [
             { key: 'documentNumber', header: 'Document #' },
             { key: 'documentType', header: 'Type' },
@@ -452,7 +590,14 @@ export const reportsRepository = {
             { key: 'status', header: 'Status' },
           ],
           rows,
-          summary: [{ label: 'Documents', value: String(rows.length) }],
+          summary: [
+            { label: 'Documents', value: String(rows.length) },
+            { label: 'Quotation Total', value: `INR ${totalQuoteValue.toLocaleString('en-IN')}` },
+            {
+              label: 'Won Pipeline Deals',
+              value: `INR ${Number(oppSummary[0]?.wonValue ?? 0).toLocaleString('en-IN')}`,
+            },
+          ],
         };
       }
 

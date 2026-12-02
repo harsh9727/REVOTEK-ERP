@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import {
+  convertLeadOptionsSchema,
   createCustomerContactSchema,
   createCustomerSchema,
   createElevatorSchema,
@@ -15,6 +16,7 @@ import { getAuthContext } from '../auth/auth.context.js';
 import { customersService } from './customers.service.js';
 
 const leadIdSchema = z.object({ leadId: z.string().uuid('Invalid lead ID') });
+const customerIdSchema = z.object({ customerId: z.string().uuid('Invalid customer ID') });
 
 function getActorMeta(req: Request) {
   const auth = getAuthContext(req);
@@ -48,7 +50,23 @@ export async function createCustomerController(req: Request, res: Response, next
 export async function convertLeadController(req: Request, res: Response, next: NextFunction) {
   try {
     const { leadId } = leadIdSchema.parse(req.params);
-    sendSuccess(req, res, await customersService.convertLead(leadId, getActorMeta(req)), 201);
+    const options =
+      req.body && Object.keys(req.body).length > 0 ? convertLeadOptionsSchema.parse(req.body) : undefined;
+    sendSuccess(
+      req,
+      res,
+      await customersService.convertLead(leadId, getActorMeta(req), options),
+      201,
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCustomer360Controller(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { customerId } = customerIdSchema.parse(req.params);
+    sendSuccess(req, res, await customersService.getCustomer360Profile(customerId));
   } catch (err) {
     next(err);
   }

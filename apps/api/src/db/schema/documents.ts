@@ -10,7 +10,9 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { actorColumns, auditTimestamps, softDeleteTimestamp } from './base.js';
+import { leads } from './crm.js';
 import { customers, sites } from './customers.js';
+import { employees } from './hr.js';
 import { users } from './identity.js';
 
 export const commercialDocumentTypeEnum = pgEnum('commercial_document_type', [
@@ -27,6 +29,13 @@ export const commercialDocumentStatusEnum = pgEnum('commercial_document_status',
   'pending_approval',
   'approved',
   'issued',
+  'sent',
+  'viewed',
+  'negotiation',
+  'accepted',
+  'rejected',
+  'expired',
+  'revised',
   'partially_paid',
   'paid',
   'cancelled',
@@ -42,8 +51,18 @@ export const commercialDocuments = pgTable(
       .notNull()
       .references(() => customers.id, { onDelete: 'restrict' }),
     siteId: uuid('site_id').references(() => sites.id, { onDelete: 'set null' }),
+    leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    enquiryId: uuid('enquiry_id'),
+    opportunityId: uuid('opportunity_id'),
+    amcOpportunityId: uuid('amc_opportunity_id'),
+    salesEmployeeId: uuid('sales_employee_id').references(() => employees.id, {
+      onDelete: 'set null',
+    }),
     issueDate: date('issue_date').notNull(),
     dueDate: date('due_date'),
+    validUntil: date('valid_until'),
+    viewedAt: timestamp('viewed_at', { withTimezone: true }),
+    revisionOfDocumentId: uuid('revision_of_document_id'),
     subject: varchar('subject', { length: 200 }).notNull(),
     status: commercialDocumentStatusEnum('status').default('draft').notNull(),
     subtotalAmount: numeric('subtotal_amount', { precision: 14, scale: 2 }).default('0').notNull(),

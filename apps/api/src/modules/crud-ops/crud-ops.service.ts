@@ -74,7 +74,7 @@ import {
   units,
   warehouses,
 } from '../../db/schema/index.js';
-import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ConflictError, NotFoundError, ValidationError } from '../../shared/errors/app-error.js';
 import {
   assertAmcContractDeletable,
   assertEmployeeDeletable,
@@ -87,12 +87,18 @@ import {
 } from '../../shared/guards/crud-guards.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import {
+  assertCanAccessCrmRecord,
+  recordCrmAuditEntry,
+  resolveCrmAccessScope,
+} from '../crm/crm.scope.js';
 import { assertReadableEmployee, assertSelfOrHr, resolveHrAccessScope } from '../hr/hr.scope.js';
 
 export interface CrudActorMeta {
   actorUserId: string;
   ipAddress: string | null;
   requestId: string;
+  auth?: AuthContext;
 }
 
 export const crudOpsService = {
@@ -662,39 +668,73 @@ export const crudOpsService = {
     return { deleted: true, id: sourceId };
   },
 
-  async getLeadById(leadId: string) {
+  async getLeadById(leadId: string, auth?: AuthContext) {
     const db = getDb();
     const [row] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
     if (!row || row.deletedAt) throw new NotFoundError('Lead not found.');
+    if (auth) {
+      const scope = await resolveCrmAccessScope(auth);
+      assertCanAccessCrmRecord(scope, row);
+    }
     return row;
   },
 
   async updateLead(leadId: string, input: UpdateLeadInput, meta: CrudActorMeta) {
     const db = getDb();
-    const existing = await this.getLeadById(leadId);
+    const existing = await this.getLeadById(leadId, meta.auth);
+    if (input.stage !== undefined && input.stage !== existing.stage) {
+      if (existing.convertedCustomerId && (input.stage === 'lost' || input.stage === 'not_interested')) {
+        throw new ConflictError('Converted leads cannot be moved back to lost or not interested.');
+      }
+      if ((input.stage === 'lost' || input.stage === 'not_interested') && !existing.lostReason) {
+        throw new ValidationError(
+          'Use the lead stage transition endpoint with a lost reason when closing a lead as lost.',
+        );
+      }
+    }
     const [updated] = await db
       .update(leads)
       .set({
+        ...(input.leadDate !== undefined ? { leadDate: input.leadDate || null } : {}),
+        ...(input.leadName !== undefined ? { leadName: input.leadName || null } : {}),
         ...(input.contactName !== undefined ? { contactName: input.contactName } : {}),
         ...(input.companyName !== undefined ? { companyName: input.companyName || null } : {}),
         ...(input.email !== undefined ? { email: input.email || null } : {}),
         ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.alternatePhone !== undefined ? { alternatePhone: input.alternatePhone || null } : {}),
+        ...(input.whatsappNumber !== undefined ? { whatsappNumber: input.whatsappNumber || null } : {}),
+        ...(input.customerType !== undefined ? { customerType: input.customerType } : {}),
+        ...(input.address !== undefined ? { address: input.address || null } : {}),
+        ...(input.area !== undefined ? { area: input.area || null } : {}),
         ...(input.city !== undefined ? { city: input.city || null } : {}),
+        ...(input.state !== undefined ? { state: input.state || null } : {}),
+        ...(input.postalCode !== undefined ? { postalCode: input.postalCode || null } : {}),
         ...(input.buildingName !== undefined ? { buildingName: input.buildingName || null } : {}),
         ...(input.requirementType !== undefined ? { requirementType: input.requirementType } : {}),
+        ...(input.interestedServiceId !== undefined
+          ? { interestedServiceId: input.interestedServiceId || null }
+          : {}),
         ...(input.elevatorCount !== undefined ? { elevatorCount: input.elevatorCount } : {}),
         ...(input.estimatedValue !== undefined
           ? { estimatedValue: input.estimatedValue.toFixed(2) }
+          : {}),
+        ...(input.expectedClosingDate !== undefined
+          ? { expectedClosingDate: input.expectedClosingDate || null }
           : {}),
         ...(input.sourceId !== undefined ? { sourceId: input.sourceId || null } : {}),
         ...(input.assignedEmployeeId !== undefined
           ? { assignedEmployeeId: input.assignedEmployeeId || null }
           : {}),
+        ...(input.departmentId !== undefined ? { departmentId: input.departmentId || null } : {}),
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
         ...(input.stage !== undefined ? { stage: input.stage } : {}),
         ...(input.nextFollowUpDate !== undefined
           ? { nextFollowUpDate: input.nextFollowUpDate || null }
           : {}),
         ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
+        ...(input.internalRemarks !== undefined
+          ? { internalRemarks: input.internalRemarks || null }
+          : {}),
         updatedBy: meta.actorUserId,
         updatedAt: new Date(),
       })
@@ -708,12 +748,22 @@ export const crudOpsService = {
       beforeData: existing,
       afterData: updated,
     });
+    await recordCrmAuditEntry({
+      entityType: 'lead',
+      entityId: leadId,
+      action: 'lead.updated',
+      previousValue: { stage: existing.stage, assignedEmployeeId: existing.assignedEmployeeId },
+      newValue: { stage: updated?.stage, assignedEmployeeId: updated?.assignedEmployeeId },
+      remarks: 'Lead updated',
+      actorUserId: meta.actorUserId,
+      requestId: meta.requestId,
+    });
     return updated;
   },
 
   async safeDeleteLead(leadId: string, meta: CrudActorMeta) {
     const db = getDb();
-    const existing = await this.getLeadById(leadId);
+    const existing = await this.getLeadById(leadId, meta.auth);
     if (existing.convertedCustomerId) {
       throw new ConflictError(
         `Lead '${existing.leadNumber}' has already been converted to a customer and cannot be deleted.`,
@@ -803,19 +853,42 @@ export const crudOpsService = {
   async updateCustomer(customerId: string, input: UpdateCustomerInput, meta: CrudActorMeta) {
     const db = getDb();
     const existing = await this.getCustomerById(customerId);
+    if (input.primaryPhone !== undefined && input.primaryPhone !== existing.primaryPhone) {
+      const [dup] = await db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(and(eq(customers.primaryPhone, input.primaryPhone), isNull(customers.deletedAt)))
+        .limit(1);
+      if (dup && dup.id !== customerId) {
+        throw new ConflictError('Another customer with this primary phone already exists.');
+      }
+    }
     const [updated] = await db
       .update(customers)
       .set({
         ...(input.companyName !== undefined ? { companyName: input.companyName } : {}),
         ...(input.customerType !== undefined ? { customerType: input.customerType } : {}),
+        ...(input.customerStatus !== undefined ? { customerStatus: input.customerStatus } : {}),
         ...(input.gstin !== undefined ? { gstin: input.gstin || null } : {}),
+        ...(input.pan !== undefined ? { pan: input.pan || null } : {}),
         ...(input.primaryPhone !== undefined ? { primaryPhone: input.primaryPhone } : {}),
+        ...(input.alternatePhone !== undefined ? { alternatePhone: input.alternatePhone || null } : {}),
+        ...(input.whatsappNumber !== undefined ? { whatsappNumber: input.whatsappNumber || null } : {}),
         ...(input.email !== undefined ? { email: input.email || null } : {}),
         ...(input.billingAddress !== undefined
           ? { billingAddress: input.billingAddress || null }
           : {}),
+        ...(input.communicationAddress !== undefined
+          ? { communicationAddress: input.communicationAddress || null }
+          : {}),
         ...(input.city !== undefined ? { city: input.city || null } : {}),
         ...(input.state !== undefined ? { state: input.state || null } : {}),
+        ...(input.postalCode !== undefined ? { postalCode: input.postalCode || null } : {}),
+        ...(input.accountManagerEmployeeId !== undefined
+          ? { accountManagerEmployeeId: input.accountManagerEmployeeId || null }
+          : {}),
+        ...(input.customerSource !== undefined ? { customerSource: input.customerSource || null } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         updatedBy: meta.actorUserId,
         updatedAt: new Date(),
@@ -887,11 +960,18 @@ export const crudOpsService = {
       .update(customerContacts)
       .set({
         ...(input.customerId !== undefined ? { customerId: input.customerId } : {}),
+        ...(input.siteId !== undefined ? { siteId: input.siteId || null } : {}),
         ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
         ...(input.designation !== undefined ? { designation: input.designation || null } : {}),
+        ...(input.department !== undefined ? { department: input.department || null } : {}),
         ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.alternatePhone !== undefined ? { alternatePhone: input.alternatePhone || null } : {}),
+        ...(input.whatsappNumber !== undefined ? { whatsappNumber: input.whatsappNumber || null } : {}),
         ...(input.email !== undefined ? { email: input.email || null } : {}),
+        ...(input.preferredMethod !== undefined ? { preferredMethod: input.preferredMethod } : {}),
         ...(input.isPrimary !== undefined ? { isPrimary: input.isPrimary } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.remarks !== undefined ? { remarks: input.remarks || null } : {}),
         updatedBy: meta.actorUserId,
         updatedAt: new Date(),
       })
@@ -936,11 +1016,18 @@ export const crudOpsService = {
       .set({
         ...(input.customerId !== undefined ? { customerId: input.customerId } : {}),
         ...(input.siteName !== undefined ? { siteName: input.siteName } : {}),
+        ...(input.buildingName !== undefined ? { buildingName: input.buildingName || null } : {}),
+        ...(input.buildingType !== undefined ? { buildingType: input.buildingType || null } : {}),
         ...(input.address !== undefined ? { address: input.address } : {}),
+        ...(input.area !== undefined ? { area: input.area || null } : {}),
         ...(input.city !== undefined ? { city: input.city } : {}),
         ...(input.state !== undefined ? { state: input.state || null } : {}),
         ...(input.postalCode !== undefined ? { postalCode: input.postalCode || null } : {}),
         ...(input.floorsCount !== undefined ? { floorsCount: input.floorsCount } : {}),
+        ...(input.buildingsCount !== undefined ? { buildingsCount: input.buildingsCount } : {}),
+        ...(input.contactPerson !== undefined ? { contactPerson: input.contactPerson || null } : {}),
+        ...(input.contactPhone !== undefined ? { contactPhone: input.contactPhone || null } : {}),
+        ...(input.remarks !== undefined ? { remarks: input.remarks || null } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         updatedBy: meta.actorUserId,
         updatedAt: new Date(),
@@ -1005,16 +1092,24 @@ export const crudOpsService = {
         ...(input.siteId !== undefined ? { siteId: input.siteId } : {}),
         ...(input.elevatorName !== undefined ? { elevatorName: input.elevatorName } : {}),
         ...(input.serialNumber !== undefined ? { serialNumber: input.serialNumber || null } : {}),
+        ...(input.brand !== undefined ? { brand: input.brand || null } : {}),
         ...(input.makeModel !== undefined ? { makeModel: input.makeModel } : {}),
         ...(input.elevatorType !== undefined ? { elevatorType: input.elevatorType } : {}),
         ...(input.driveType !== undefined ? { driveType: input.driveType } : {}),
         ...(input.capacityKg !== undefined ? { capacityKg: input.capacityKg } : {}),
         ...(input.stopsCount !== undefined ? { stopsCount: input.stopsCount } : {}),
+        ...(input.speedMps !== undefined ? { speedMps: input.speedMps || null } : {}),
         ...(input.installationDate !== undefined
           ? { installationDate: input.installationDate || null }
           : {}),
         ...(input.warrantyExpiryDate !== undefined
           ? { warrantyExpiryDate: input.warrantyExpiryDate || null }
+          : {}),
+        ...(input.currentCondition !== undefined
+          ? { currentCondition: input.currentCondition || null }
+          : {}),
+        ...(input.existingMaintenanceProvider !== undefined
+          ? { existingMaintenanceProvider: input.existingMaintenanceProvider || null }
           : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         updatedBy: meta.actorUserId,

@@ -4,9 +4,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   APP_CONSTANTS,
   createCustomerSchema,
+  CUSTOMER_STATUSES,
   CUSTOMER_TYPES,
   type CreateCustomerInput,
   type CustomerItem,
+  type EmployeeItem,
 } from '@revotek/shared';
 import { Building2, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -19,7 +21,6 @@ import {
   type FilterValuesMap,
 } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
-import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
@@ -35,6 +36,7 @@ import {
 } from '@/components/ui/dialog';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
+import { Customer360Modal } from './Customer360Modal';
 
 export function CustomersPage() {
   const queryClient = useQueryClient();
@@ -93,17 +95,31 @@ export function CustomersPage() {
       ),
   });
 
+  const employeesQuery = useQuery({
+    queryKey: ['hr', 'employees', 'cust-mgr'],
+    queryFn: () => apiGet<EmployeeItem[]>('/hr/employees', { page: 1, pageSize: 100 }),
+  });
+
   const form = useForm<CreateCustomerInput>({
     resolver: zodResolver(createCustomerSchema),
     defaultValues: {
       companyName: '',
       customerType: 'commercial',
+      customerStatus: 'active',
       gstin: '',
+      pan: '',
       primaryPhone: '',
+      alternatePhone: '',
+      whatsappNumber: '',
       email: '',
       billingAddress: '',
+      communicationAddress: '',
       city: '',
       state: '',
+      postalCode: '',
+      accountManagerEmployeeId: null,
+      customerSource: '',
+      notes: '',
       isActive: true,
     },
   });
@@ -123,22 +139,31 @@ export function CustomersPage() {
 
   const handleEditCustomer = async (r: CustomerItem) => {
     setEditing(r);
-    let billingAddress = '';
+    let billingAddress = r.billingAddress ?? '';
     try {
       const detail = await apiGet<{ billingAddress?: string | null }>(`/customers/${r.id}`);
       billingAddress = detail.data.billingAddress ?? '';
     } catch {
-      billingAddress = '';
+      billingAddress = r.billingAddress ?? '';
     }
     form.reset({
       companyName: r.companyName,
       customerType: r.customerType,
+      customerStatus: r.customerStatus ?? (r.isActive ? 'active' : 'inactive'),
       gstin: r.gstin ?? '',
+      pan: r.pan ?? '',
       primaryPhone: r.primaryPhone,
+      alternatePhone: r.alternatePhone ?? '',
+      whatsappNumber: r.whatsappNumber ?? '',
       email: r.email ?? '',
       billingAddress,
+      communicationAddress: r.communicationAddress ?? '',
       city: r.city ?? '',
       state: r.state ?? '',
+      postalCode: r.postalCode ?? '',
+      accountManagerEmployeeId: r.accountManagerEmployeeId ?? null,
+      customerSource: r.customerSource ?? '',
+      notes: r.notes ?? '',
       isActive: r.isActive,
     });
     setOpen(true);
@@ -278,7 +303,7 @@ export function CustomersPage() {
           if (!next) setEditing(null);
         }}
       >
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? `Edit ${editing.customerCode}` : 'Add Customer'}</DialogTitle>
             <DialogDescription>Customer code (CUST-XXXX) is generated automatically.</DialogDescription>
@@ -293,11 +318,36 @@ export function CustomersPage() {
                 required
                 options={CUSTOMER_TYPES.map((t) => ({ label: t.toUpperCase(), value: t }))}
               />
+              <SelectField
+                control={form.control}
+                name="customerStatus"
+                label="Account Status"
+                options={CUSTOMER_STATUSES.map((s) => ({ label: s.replace(/_/g, ' ').toUpperCase(), value: s }))}
+              />
+              <SelectField
+                control={form.control}
+                name="accountManagerEmployeeId"
+                label="Account Manager"
+                options={(employeesQuery.data?.data ?? []).map((e) => ({
+                  label: `${e.employeeCode} — ${e.fullName}`,
+                  value: e.id,
+                }))}
+              />
               <TextInputField control={form.control} name="primaryPhone" label="Primary Phone" required />
+              <TextInputField control={form.control} name="alternatePhone" label="Alternate Phone" />
+              <TextInputField control={form.control} name="whatsappNumber" label="WhatsApp Number" />
               <TextInputField control={form.control} name="email" label="Email" type="email" />
               <TextInputField control={form.control} name="gstin" label="GSTIN" />
+              <TextInputField control={form.control} name="pan" label="PAN" />
               <TextInputField control={form.control} name="city" label="City" />
+              <TextInputField control={form.control} name="state" label="State" />
+              <TextInputField control={form.control} name="postalCode" label="PIN Code" />
+              <TextInputField control={form.control} name="customerSource" label="Acquisition Source" />
               <TextareaField control={form.control} name="billingAddress" label="Billing Address" />
+              <TextareaField control={form.control} name="communicationAddress" label="Communication Address" />
+              <div className="sm:col-span-2">
+                <TextareaField control={form.control} name="notes" label="Account Notes" />
+              </div>
             </div>
             <CheckboxField control={form.control} name="isActive" label="Active customer account" />
             <DialogFooter>
@@ -308,30 +358,10 @@ export function CustomersPage() {
         </DialogContent>
       </Dialog>
 
-      <RecordDetailDialog
+      <Customer360Modal
+        customerId={viewing?.id ?? null}
         open={Boolean(viewing)}
         onOpenChange={(o) => !o && setViewing(null)}
-        title={viewing?.companyName ?? 'Customer Profile'}
-        subtitle={viewing ? `Code: ${viewing.customerCode} • ${viewing.customerType.toUpperCase()}` : undefined}
-        sections={
-          viewing
-            ? [
-                {
-                  title: 'Customer Details',
-                  fields: [
-                    { label: 'Customer Code', value: viewing.customerCode },
-                    { label: 'Type', value: viewing.customerType },
-                    { label: 'Primary Phone', value: viewing.primaryPhone },
-                    { label: 'Email', value: viewing.email },
-                    { label: 'GSTIN', value: viewing.gstin },
-                    { label: 'City / State', value: [viewing.city, viewing.state].filter(Boolean).join(', ') },
-                    { label: 'Sites', value: String(viewing.sitesCount) },
-                    { label: 'Elevators', value: String(viewing.elevatorsCount) },
-                  ],
-                },
-              ]
-            : []
-        }
       />
 
       <ConfirmDeleteDialog

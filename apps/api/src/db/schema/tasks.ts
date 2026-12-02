@@ -198,6 +198,12 @@ export const tasks = pgTable(
     }),
     amcVisitId: uuid('amc_visit_id').references(() => amcVisits.id, { onDelete: 'set null' }),
     complaintId: uuid('complaint_id'),
+    leadId: uuid('lead_id'),
+    enquiryId: uuid('enquiry_id'),
+    opportunityId: uuid('opportunity_id'),
+    followUpId: uuid('follow_up_id'),
+    crmSiteVisitId: uuid('crm_site_visit_id'),
+    amcOpportunityId: uuid('amc_opportunity_id'),
     parentTaskId: uuid('parent_task_id'),
     teamId: uuid('team_id').references(() => fieldTeams.id, { onDelete: 'set null' }),
     teamLeaderEmployeeId: uuid('team_leader_employee_id').references(() => employees.id, {

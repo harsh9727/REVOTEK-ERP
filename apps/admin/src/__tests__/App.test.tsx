@@ -1430,4 +1430,129 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('Technical Service')).toBeTruthy();
     });
   });
+
+  it('covers all CRM sidebar routes and renders CRM Dashboard & Enquiries Management', async () => {
+    const allNavPaths = NAV_MODULES.flatMap((m) => m.items.map((i) => i.path));
+    const missing = allNavPaths.filter((p) => !IMPLEMENTED_PATHS.has(p));
+    expect(missing).toEqual([]);
+
+    const crmNav = NAV_MODULES.find((m) => m.id === 'crm');
+    expect(crmNav?.items.map((i) => i.path)).toEqual([
+      '/crm/dashboard',
+      '/crm/leads',
+      '/crm/enquiries',
+      '/crm/pipeline',
+      '/crm/opportunities',
+      '/crm/follow-ups',
+      '/crm/site-visits',
+      '/crm/amc-renewals',
+      '/crm/communications',
+      '/crm/sources',
+      '/crm/lost',
+      '/crm/reports',
+      '/crm/settings',
+    ]);
+
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/crm/dashboard') {
+        return {
+          success: true,
+          data: {
+            leads: {
+              total: 18,
+              newCount: 4,
+              contacted: 3,
+              qualified: 3,
+              siteVisitScheduled: 2,
+              quotationSent: 2,
+              negotiation: 1,
+              converted: 2,
+              lost: 1,
+              overdueFollowUps: 2,
+            },
+            enquiries: { total: 9, newCount: 3, pending: 2, inProgress: 2, converted: 1, closed: 1 },
+            customers: { total: 25, active: 22, newCount: 3, potential: 2, inactive: 1, amcCustomers: 15, nonAmcCustomers: 10 },
+            sales: {
+              totalQuotations: 8,
+              quotationsSent: 3,
+              quotationsPending: 1,
+              quotationsApproved: 3,
+              quotationsRejected: 1,
+              confirmedOrders: 2,
+              totalSalesValue: 4200000,
+              expectedSalesValue: 6800000,
+              conversionRatePercent: 25,
+            },
+            followUps: {
+              today: 3,
+              upcoming: 5,
+              overdue: 2,
+              completed: 12,
+              byEmployee: [
+                { employeeName: 'Aarav Mehta', scheduledCount: 6, completedCount: 4, overdueCount: 1 },
+              ],
+            },
+            amc: {
+              newOpportunities: 4,
+              amcQuotations: 2,
+              contractsWon: 1,
+              contractsLost: 0,
+              upcomingRenewals: 5,
+            },
+          },
+          meta: { requestId: 'req-crm-dash' },
+        };
+      }
+      if (url === '/crm/enquiries') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'enq-1',
+              enquiryNumber: 'ENQ-0001',
+              enquiryDate: '2026-12-01',
+              leadId: null,
+              leadNumber: null,
+              customerId: null,
+              customerName: null,
+              contactPerson: 'Meera Builders',
+              contactPhone: '9825011223',
+              enquiryType: 'new_installation',
+              buildingType: 'commercial_building',
+              floorsCount: 10,
+              elevatorsCount: 2,
+              elevatorCapacityKg: 680,
+              elevatorSpeedMps: '1.5',
+              siteLocation: 'SG Highway, Ahmedabad',
+              budget: '3200000',
+              expectedRequirementDate: '2027-02-01',
+              description: '2 MRL lifts',
+              assignedEmployeeId: null,
+              assignedEmployeeName: 'Aarav Mehta',
+              priority: 'high',
+              stage: 'site_inspection',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-enq-1' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const dashRender = renderWithProviders(<App />, { initialEntries: ['/crm/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByText('CRM & Sales Command Dashboard')).toBeTruthy();
+      expect(screen.getByText('Aarav Mehta')).toBeTruthy();
+      expect(screen.getByText('Lead Funnel Breakdown')).toBeTruthy();
+    });
+    dashRender.unmount();
+
+    renderWithProviders(<App />, { initialEntries: ['/crm/enquiries'] });
+    await waitFor(() => {
+      expect(screen.getByText('Enquiries Management')).toBeTruthy();
+      expect(screen.getByText('ENQ-0001')).toBeTruthy();
+      expect(screen.getByText('Meera Builders')).toBeTruthy();
+    });
+  });
 });

@@ -40,6 +40,7 @@ function getMeta(req: Request): CrudActorMeta {
     actorUserId: auth.user.id,
     ipAddress: req.ip ?? null,
     requestId: getRequestId(req),
+    auth,
   };
 }
 
@@ -257,7 +258,7 @@ export function createCrmCrudRouter(): Router {
 
   r.patch(
     '/sources/:sourceId',
-    requirePermission('leads.create'),
+    requireAnyPermission(['crm.settings.manage', 'leads.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.sourceId);
       const input = updateLeadSourceSchema.parse(req.body);
@@ -267,7 +268,7 @@ export function createCrmCrudRouter(): Router {
 
   r.delete(
     '/sources/:sourceId',
-    requirePermission('leads.create'),
+    requireAnyPermission(['crm.settings.manage', 'leads.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.sourceId);
       sendSuccess(req, res, await crudOpsService.safeDeleteLeadSource(id, getMeta(req)));
@@ -279,7 +280,11 @@ export function createCrmCrudRouter(): Router {
     requirePermission('leads.read'),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.leadId);
-      sendSuccess(req, res, await crudOpsService.getLeadById(id));
+      sendSuccess(
+        req,
+        res,
+        await crudOpsService.getLeadById(id, getAuthContext(req) ?? undefined),
+      );
     }),
   );
 
@@ -295,7 +300,7 @@ export function createCrmCrudRouter(): Router {
 
   r.delete(
     '/leads/:leadId',
-    requirePermission('leads.update'),
+    requireAnyPermission(['leads.delete', 'leads.update']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.leadId);
       sendSuccess(req, res, await crudOpsService.safeDeleteLead(id, getMeta(req)));
@@ -330,7 +335,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.patch(
     '/contacts/:contactId',
-    requirePermission('customers.create'),
+    requireAnyPermission(['customers.update', 'customers.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.contactId);
       const input = updateCustomerContactSchema.parse(req.body);
@@ -340,7 +345,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.delete(
     '/contacts/:contactId',
-    requirePermission('customers.create'),
+    requireAnyPermission(['customers.update', 'customers.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.contactId);
       sendSuccess(req, res, await crudOpsService.deleteContact(id, getMeta(req)));
@@ -349,7 +354,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.patch(
     '/sites/:siteId',
-    requirePermission('sites.create'),
+    requireAnyPermission(['sites.update', 'sites.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.siteId);
       const input = updateSiteSchema.parse(req.body);
@@ -359,7 +364,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.delete(
     '/sites/:siteId',
-    requirePermission('sites.create'),
+    requireAnyPermission(['sites.update', 'sites.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.siteId);
       sendSuccess(req, res, await crudOpsService.safeDeleteSite(id, getMeta(req)));
@@ -368,7 +373,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.patch(
     '/elevators/:elevatorId',
-    requirePermission('elevators.create'),
+    requireAnyPermission(['elevators.update', 'elevators.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.elevatorId);
       const input = updateElevatorSchema.parse(req.body);
@@ -378,7 +383,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.delete(
     '/elevators/:elevatorId',
-    requirePermission('elevators.create'),
+    requireAnyPermission(['elevators.update', 'elevators.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.elevatorId);
       sendSuccess(req, res, await crudOpsService.safeDeleteElevator(id, getMeta(req)));
@@ -387,7 +392,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.patch(
     '/service-history/:historyId',
-    requirePermission('elevators.create'),
+    requireAnyPermission(['elevators.update', 'elevators.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.historyId);
       const input = updateServiceHistorySchema.parse(req.body);
@@ -406,7 +411,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.patch(
     '/:customerId',
-    requirePermission('customers.create'),
+    requireAnyPermission(['customers.update', 'customers.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.customerId);
       const input = updateCustomerSchema.parse(req.body);
@@ -416,7 +421,7 @@ export function createCustomersCrudRouter(): Router {
 
   r.delete(
     '/:customerId',
-    requirePermission('customers.create'),
+    requireAnyPermission(['customers.delete', 'customers.create']),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.customerId);
       sendSuccess(req, res, await crudOpsService.safeDeleteCustomer(id, getMeta(req)));

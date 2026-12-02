@@ -1,7 +1,7 @@
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { ChartSeriesPoint } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
-import { amcContracts, attendanceRecords, commercialDocuments, customers, departments, employees, expenses, itemCategories, items, leads, roles, stockBalances, tasks, users } from '../../db/schema/index.js';
+import { amcContracts, attendanceRecords, commercialDocuments, crmOpportunities, customers, departments, employees, expenses, itemCategories, items, leads, roles, stockBalances, tasks, users } from '../../db/schema/index.js';
 
 export const dashboardRepository = {
   async getPlatformSummary(): Promise<{
@@ -190,19 +190,28 @@ export const dashboardRepository = {
   async getCrmMetrics(): Promise<{
     totalLeads: number;
     newInquiries: number;
+    pipelineValue: number;
     stageBreakdown: ChartSeriesPoint[];
     available: boolean;
   }> {
     try {
       const db = getDb();
-      const stageRows = await db
-        .select({
-          label: leads.stage,
-          value: sql<number>`count(*)::int`,
-        })
-        .from(leads)
-        .where(isNull(leads.deletedAt))
-        .groupBy(leads.stage);
+      const [stageRows, [oppValueRow]] = await Promise.all([
+        db
+          .select({
+            label: leads.stage,
+            value: sql<number>`count(*)::int`,
+          })
+          .from(leads)
+          .where(isNull(leads.deletedAt))
+          .groupBy(leads.stage),
+        db
+          .select({
+            total: sql<string>`coalesce(sum(${crmOpportunities.estimatedValue}), 0)::text`,
+          })
+          .from(crmOpportunities)
+          .where(and(isNull(crmOpportunities.deletedAt), sql`${crmOpportunities.stage} != 'lost'`)),
+      ]);
 
       const totalLeads = stageRows.reduce((acc, r) => acc + r.value, 0);
       const newInquiries = stageRows.find((r) => r.label === 'new')?.value ?? 0;
@@ -210,6 +219,7 @@ export const dashboardRepository = {
       return {
         totalLeads,
         newInquiries,
+        pipelineValue: Number(oppValueRow?.total ?? 0),
         stageBreakdown: stageRows.map((r) => ({
           label: r.label.replace(/_/g, ' '),
           value: r.value,
@@ -220,6 +230,7 @@ export const dashboardRepository = {
       return {
         totalLeads: 0,
         newInquiries: 0,
+        pipelineValue: 0,
         stageBreakdown: [],
         available: false,
       };
