@@ -1369,6 +1369,7 @@ export const hrRepository = {
           .innerJoin(employees, eq(employeeDocuments.employeeId, employees.id))
           .where(
             and(
+              isNull(employeeDocuments.deletedAt),
               inArray(employeeDocuments.employeeId, visibleEmployeeIds),
               gte(employeeDocuments.expiryDate, today),
               lte(employeeDocuments.expiryDate, expiryHorizon),
@@ -1755,7 +1756,7 @@ export const hrRepository = {
 
     const db = getDb();
     const verifier = alias(users, 'doc_verifier');
-    const conds = [];
+    const conds = [isNull(employeeDocuments.deletedAt)];
     if (query.employeeId) conds.push(eq(employeeDocuments.employeeId, query.employeeId));
     if (query.verificationStatus !== 'all') {
       conds.push(eq(employeeDocuments.verificationStatus, query.verificationStatus));
@@ -1807,7 +1808,7 @@ export const hrRepository = {
     const [row] = await db
       .select()
       .from(employeeDocuments)
-      .where(eq(employeeDocuments.id, id))
+      .where(and(eq(employeeDocuments.id, id), isNull(employeeDocuments.deletedAt)))
       .limit(1);
     return row ?? null;
   },

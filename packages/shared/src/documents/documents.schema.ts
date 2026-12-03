@@ -75,6 +75,11 @@ export const createCommercialDocumentSchema = z.object({
 });
 export type CreateCommercialDocumentInput = z.infer<typeof createCommercialDocumentSchema>;
 
+export const updateCommercialDocumentSchema = createCommercialDocumentSchema
+  .omit({ documentType: true })
+  .partial();
+export type UpdateCommercialDocumentInput = z.infer<typeof updateCommercialDocumentSchema>;
+
 export const updateCommercialDocumentStatusSchema = z.object({
   status: z.enum(COMMERCIAL_DOCUMENT_STATUSES),
   remarks: z.string().trim().max(500).optional().or(z.literal('')),

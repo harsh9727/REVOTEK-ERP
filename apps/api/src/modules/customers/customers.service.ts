@@ -17,7 +17,16 @@ import type {
   ListCustomersQuery,
   PaginationMeta,
 } from '@revotek/shared';
-import { ConflictError, NotFoundError, ValidationError } from '../../shared/errors/app-error.js';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../../shared/errors/app-error.js';
+import { getDb } from '../../db/index.js';
+import { customerDocuments } from '../../db/schema/index.js';
+import { eq } from 'drizzle-orm';
+import { mediaService } from '../media/media.service.js';
 import { adminRepository } from '../admin/admin.repository.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
@@ -421,6 +430,22 @@ export const customersService = {
 
   async archiveDocument(docId: string, meta: ActorMeta) {
     return customersOpsRepository.archiveDocument(docId, meta.actorUserId);
+  },
+
+  async getDocumentDownloadUrl(docId: string, auth: AuthContext, meta: ActorMeta) {
+    const db = getDb();
+    const [doc] = await db
+      .select()
+      .from(customerDocuments)
+      .where(eq(customerDocuments.id, docId))
+      .limit(1);
+    if (!doc) throw new NotFoundError('Customer document not found');
+    const scope = await resolveCustomerAccessScope(auth);
+    await assertCanAccessCustomerId(scope, doc.customerId);
+    if (doc.isConfidential && !scope.canViewConfidentialDocs) {
+      throw new ForbiddenError('Confidential customer documents require customer_documents.manage permission.');
+    }
+    return mediaService.issueAuthorizedDownloadUrl(doc.mediaAssetId, meta);
   },
 
   async listActivityLogs(query: ListCustomerSubResourceQuery, auth: AuthContext) {

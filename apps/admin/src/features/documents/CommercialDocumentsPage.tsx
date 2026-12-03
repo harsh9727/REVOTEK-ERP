@@ -14,6 +14,7 @@ import {
 import { FileDown, Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
+import { DocumentPreviewDialog } from '@/components/shared/DocumentPreviewDialog';
 import {
   DataTable,
   type DataTableColumn,
@@ -45,7 +46,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { clientEnv } from '@/config/env';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 const TYPE_META: Record<CommercialDocumentType, { title: string; description: string }> = {
@@ -101,7 +102,9 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
   });
 
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<CommercialDocumentItem | null>(null);
   const [viewing, setViewing] = React.useState<CommercialDocumentItem | null>(null);
+  const [pdfPreviewDoc, setPdfPreviewDoc] = React.useState<CommercialDocumentItem | null>(null);
   const handleRecordDownload = useRecordDownload();
   const deleteState = useConfirmDeleteState<CommercialDocumentItem>({
     buildUrl: (r) => `/documents/${r.id}`,
@@ -169,11 +172,28 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
     name: 'items',
   });
 
+  const watchedItems = form.watch('items');
+  const liveTotals = React.useMemo(() => {
+    let sub = 0;
+    let tax = 0;
+    for (const it of watchedItems ?? []) {
+      const q = Number(it.quantity) || 0;
+      const r = Number(it.unitPrice) || 0;
+      const rate = Number(it.taxRatePercent) || 0;
+      const lineSub = q * r;
+      sub += lineSub;
+      tax += lineSub * (rate / 100);
+    }
+    return { sub, tax, total: sub + tax };
+  }, [watchedItems]);
+
   const createMutation = useMutation({
-    mutationFn: (payload: CreateCommercialDocumentInput) => apiPost('/documents', payload),
+    mutationFn: (payload: CreateCommercialDocumentInput) =>
+      editing ? apiPatch(`/documents/${editing.id}`, payload) : apiPost('/documents', payload),
     onSuccess: () => {
-      toast.success(`${meta.title.slice(0, -1)} created`);
+      toast.success(editing ? `${meta.title.slice(0, -1)} updated` : `${meta.title.slice(0, -1)} created`);
       setCreateOpen(false);
+      setEditing(null);
       form.reset({
         documentType,
         customerId: '',
@@ -242,6 +262,10 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
   ];
 
   const rowActions: DataTableRowAction<CommercialDocumentItem>[] = [
+    {
+      label: 'Preview PDF',
+      onClick: (row) => setPdfPreviewDoc(row),
+    },
     {
       label: 'Download PDF',
       onClick: (row) => {
@@ -329,11 +353,31 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
         exportFilename={`revotek-${documentType}s`}
         crudActions={{
           onView: (r) => setViewing(r),
-          onEdit: (r) => statusMutation.mutate({ id: r.id, status: 'approved' }),
-          canEdit:
-            hasPermission('estimates.approve') || hasPermission('invoices.approve'),
-          editDisabled: (r) => r.status !== 'draft' && r.status !== 'pending_approval',
-          editTooltip: 'Approve / Progress Status',
+          onEdit: (r) => {
+            setEditing(r);
+            form.reset({
+              documentType: r.documentType,
+              customerId: r.customerId,
+              siteId: r.siteId,
+              issueDate: r.issueDate,
+              dueDate: r.dueDate ?? '',
+              subject: r.subject,
+              notes: r.notes ?? '',
+              items:
+                r.items.length > 0
+                  ? r.items.map((it) => ({
+                      description: it.description,
+                      quantity: Number(it.quantity),
+                      unitPrice: Number(it.unitPrice),
+                      taxRatePercent: Number(it.taxRatePercent),
+                    }))
+                  : [{ description: '', quantity: 1, unitPrice: 0, taxRatePercent: 18 }],
+            });
+            setCreateOpen(true);
+          },
+          canEdit: hasPermission('documents.update') || hasPermission('documents.create'),
+          editDisabled: (r) => r.status !== 'draft',
+          editTooltip: 'Edit Draft Document',
           onDelete: (r) => deleteState.setTarget(r),
           canDelete: hasPermission('documents.create'),
           deleteDisabled: (r) => r.status !== 'draft',
@@ -359,10 +403,18 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
         }
       />
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(next) => {
+          setCreateOpen(next);
+          if (!next) setEditing(null);
+        }}
+      >
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Create {meta.title.slice(0, -1)}</DialogTitle>
+            <DialogTitle>
+              {editing ? `Edit Draft ${editing.documentNumber}` : `Create ${meta.title.slice(0, -1)}`}
+            </DialogTitle>
             <DialogDescription>
               Subtotals, GST, and grand totals are computed authoritatively on the server.
             </DialogDescription>
@@ -453,10 +505,16 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
 
             <TextareaField control={form.control} name="notes" label="Notes & Payment Terms" />
 
+            <div className="flex flex-wrap justify-end gap-4 rounded-md border bg-muted/20 px-4 py-2 text-xs">
+              <span>Subtotal: <strong>{INR_FORMATTER.format(liveTotals.sub)}</strong></span>
+              <span>GST: <strong>{INR_FORMATTER.format(liveTotals.tax)}</strong></span>
+              <span>Estimated Total: <strong className="text-primary">{INR_FORMATTER.format(liveTotals.total)}</strong></span>
+            </div>
+
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Saving...' : 'Create Document'}
+                {createMutation.isPending ? 'Saving...' : editing ? 'Update Draft' : 'Create Document'}
               </Button>
             </DialogFooter>
           </form>
@@ -487,11 +545,38 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
                     { label: 'Due Date', value: viewing.dueDate },
                     { label: 'Total Amount', value: INR_FORMATTER.format(Number(viewing.totalAmount)) },
                     { label: 'Paid Amount', value: INR_FORMATTER.format(Number(viewing.paidAmount)) },
+                    { label: 'Notes', value: viewing.notes, span: 2 },
                   ],
                 },
               ]
             : []
         }
+      >
+        {viewing && viewing.items.length > 0 ? (
+          <div className="rounded-lg border p-3">
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Line Items</h4>
+            <div className="space-y-1.5 text-xs">
+              {viewing.items.map((it) => (
+                <div key={it.id} className="flex justify-between border-b pb-1">
+                  <span>{it.description} ({it.quantity} &times; {INR_FORMATTER.format(Number(it.unitPrice))}, {it.taxRatePercent}% GST)</span>
+                  <span className="font-semibold">{INR_FORMATTER.format(Number(it.lineTotal))}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </RecordDetailDialog>
+
+      <DocumentPreviewDialog
+        open={Boolean(pdfPreviewDoc)}
+        onOpenChange={(o) => !o && setPdfPreviewDoc(null)}
+        title={pdfPreviewDoc ? `${pdfPreviewDoc.documentNumber} — ${pdfPreviewDoc.subject}` : 'Commercial PDF'}
+        subtitle={pdfPreviewDoc?.customerName}
+        fileName={`${pdfPreviewDoc?.documentNumber ?? 'document'}.pdf`}
+        mimeType="application/pdf"
+        signedUrl={pdfPreviewDoc ? `${clientEnv.VITE_API_BASE_URL}/documents/${pdfPreviewDoc.id}/pdf` : null}
+        canDownload
+        canPrint
       />
 
       <ConfirmDeleteDialog

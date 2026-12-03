@@ -11,6 +11,7 @@ export * from './attendance/attendance.schema.js';
 export * from './tasks/tasks.schema.js';
 export * from './crm/crm.schema.js';
 export * from './customers/customers.schema.js';
+export * from './dms/dms.schema.js';
 export * from './documents/documents.schema.js';
 export * from './amc/amc.schema.js';
 export * from './inventory/inventory.schema.js';

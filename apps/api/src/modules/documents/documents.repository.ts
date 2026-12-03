@@ -5,6 +5,7 @@ import type {
   CommercialDocumentType,
   CreateCommercialDocumentInput,
   ListCommercialDocumentsQuery,
+  UpdateCommercialDocumentInput,
 } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import {
@@ -246,13 +247,22 @@ export const documentsRepository = {
     const totals = calculateDocumentLineTotals(input.items);
 
     return db.transaction(async (tx) => {
-      const [countRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(72849101)`);
+      const prefix = PREFIX_MAP[input.documentType];
+      const existingNums = await tx
+        .select({ num: commercialDocuments.documentNumber })
         .from(commercialDocuments)
         .where(eq(commercialDocuments.documentType, input.documentType));
 
-      const prefix = PREFIX_MAP[input.documentType];
-      const documentNumber = `${prefix}-${String((countRow?.count ?? 0) + 1).padStart(4, '0')}`;
+      let maxSeq = 0;
+      const prefixDash = `${prefix}-`;
+      for (const row of existingNums) {
+        if (row.num.startsWith(prefixDash)) {
+          const parsed = Number.parseInt(row.num.slice(prefixDash.length), 10);
+          if (Number.isFinite(parsed) && parsed > maxSeq) maxSeq = parsed;
+        }
+      }
+      const documentNumber = `${prefix}-${String(maxSeq + 1).padStart(4, '0')}`;
 
       const [created] = await tx
         .insert(commercialDocuments)
@@ -290,6 +300,43 @@ export const documentsRepository = {
       );
 
       return created.id;
+    });
+  },
+
+  async updateDraftTransaction(
+    id: string,
+    input: UpdateCommercialDocumentInput,
+    actorUserId: string,
+  ): Promise<void> {
+    const db = getDb();
+    await db.transaction(async (tx) => {
+      const patch: Record<string, unknown> = {
+        updatedBy: actorUserId,
+        updatedAt: new Date(),
+      };
+      if (input.customerId !== undefined) patch.customerId = input.customerId;
+      if (input.siteId !== undefined) patch.siteId = input.siteId ?? null;
+      if (input.issueDate !== undefined) patch.issueDate = input.issueDate;
+      if (input.dueDate !== undefined) patch.dueDate = input.dueDate || null;
+      if (input.validUntil !== undefined) patch.validUntil = input.validUntil || null;
+      if (input.subject !== undefined) patch.subject = input.subject;
+      if (input.notes !== undefined) patch.notes = input.notes || null;
+
+      if (input.items && input.items.length > 0) {
+        const totals = calculateDocumentLineTotals(input.items);
+        patch.subtotalAmount = totals.subtotalAmount;
+        patch.taxAmount = totals.taxAmount;
+        patch.totalAmount = totals.totalAmount;
+        await tx.delete(commercialDocumentItems).where(eq(commercialDocumentItems.documentId, id));
+        await tx.insert(commercialDocumentItems).values(
+          totals.computedItems.map((item) => ({
+            documentId: id,
+            ...item,
+          })),
+        );
+      }
+
+      await tx.update(commercialDocuments).set(patch).where(eq(commercialDocuments.id, id));
     });
   },
 

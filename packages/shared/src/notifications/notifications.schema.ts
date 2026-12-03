@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const NOTIFICATION_CATEGORIES = [
   'amc',
   'customer',
+  'documents',
   'task',
   'inventory',
   'finance',
@@ -21,6 +22,7 @@ export const REPORT_DOMAINS = [
   'tasks',
   'crm',
   'customers',
+  'documents',
   'sales',
   'amc',
   'inventory',
@@ -37,6 +39,7 @@ export const updateNotificationPreferencesSchema = z.object({
   hrLeaveAlerts: z.boolean().default(true),
   hrExpiryAlerts: z.boolean().default(true),
   payrollAlerts: z.boolean().default(true),
+  documentAlerts: z.boolean().default(true),
   emailDigestEnabled: z.boolean(),
 });
 export type UpdateNotificationPreferencesInput = z.infer<
@@ -68,6 +71,7 @@ export interface NotificationPreferenceItem {
   hrLeaveAlerts: boolean;
   hrExpiryAlerts: boolean;
   payrollAlerts: boolean;
+  documentAlerts?: boolean;
   emailDigestEnabled: boolean;
 }
 

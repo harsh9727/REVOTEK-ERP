@@ -16,6 +16,15 @@ export const MEDIA_CATEGORIES = [
   'candidate_resume',
   'training_certificate',
   'leave_supporting_doc',
+  'hr_policy_document',
+  'amc_document',
+  'sales_document',
+  'finance_document',
+  'purchase_document',
+  'inventory_document',
+  'legal_document',
+  'company_document',
+  'general_document',
 ] as const;
 
 export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
@@ -23,6 +32,30 @@ export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
 export const MAX_IMAGE_UPLOAD_BYTES = 500 * 1024;
 export const MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const IMAGE_UPLOAD_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const DOCUMENT_ALLOWED_EXTENSION_LIST = [
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.csv',
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+] as const;
+export const DOCUMENT_UPLOAD_MIME_TYPES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+  'application/csv',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
 
 const IMAGE_FILE_EXTENSIONS = new Set([
   '.jpg',

@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   createCommercialDocumentSchema,
   listCommercialDocumentsQuerySchema,
+  updateCommercialDocumentSchema,
   updateCommercialDocumentStatusSchema,
 } from '@revotek/shared';
 import { z } from 'zod';
@@ -50,6 +51,17 @@ export async function createDocumentController(req: Request, res: Response, next
     const { meta } = getActorMeta(req);
     const input = createCommercialDocumentSchema.parse(req.body);
     sendSuccess(req, res, await documentsService.createDocument(input, meta), 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateDocumentController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { meta } = getActorMeta(req);
+    const { documentId } = docIdSchema.parse(req.params);
+    const input = updateCommercialDocumentSchema.parse(req.body);
+    sendSuccess(req, res, await documentsService.updateDraftDocument(documentId, input, meta));
   } catch (err) {
     next(err);
   }

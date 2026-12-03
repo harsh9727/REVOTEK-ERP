@@ -13,6 +13,7 @@ export * from './crm-ops.js';
 export * from './customers.js';
 export * from './customers-ops.js';
 export * from './documents.js';
+export * from './dms.js';
 export * from './amc.js';
 export * from './inventory.js';
 export * from './purchases.js';

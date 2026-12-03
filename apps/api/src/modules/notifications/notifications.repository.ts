@@ -29,6 +29,7 @@ import {
   userRoles,
   users,
 } from '../../db/schema/index.js';
+import { dmsOpsRepository } from '../dms/dms-ops.repository.js';
 
 export const notificationsRepository = {
   async listFeed(
@@ -117,6 +118,7 @@ export const notificationsRepository = {
           hrLeaveAlerts: pref.hrLeaveAlerts,
           hrExpiryAlerts: pref.hrExpiryAlerts,
           payrollAlerts: pref.payrollAlerts,
+          documentAlerts: pref.documentAlerts,
           emailDigestEnabled: pref.emailDigestEnabled,
         }
       : {
@@ -127,6 +129,7 @@ export const notificationsRepository = {
           hrLeaveAlerts: true,
           hrExpiryAlerts: true,
           payrollAlerts: true,
+          documentAlerts: true,
           emailDigestEnabled: false,
         };
   },
@@ -227,7 +230,7 @@ export const notificationsRepository = {
 
     // Operational Alerts
     const opsUsersAmc = recipientsForRoles(
-      ['super_admin', 'admin', 'service_manager'],
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'service_manager'],
       (p) => p.amcExpiryAlerts,
     );
     const expiringAmcs = await db
@@ -280,7 +283,7 @@ export const notificationsRepository = {
     }
 
     const finUsers = recipientsForRoles(
-      ['super_admin', 'admin', 'accounts_manager', 'accountant'],
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'accounts_manager', 'accountant'],
       (p) => p.paymentDueAlerts,
     );
     const openInvoices = await db
@@ -293,7 +296,7 @@ export const notificationsRepository = {
         and(
           isNull(commercialDocuments.deletedAt),
           eq(commercialDocuments.documentType, 'invoice'),
-          sql`${commercialDocuments.status} IN ('issued', 'partially_paid')`,
+          sql`${commercialDocuments.status} IN ('issued', 'sent', 'viewed', 'partially_paid')`,
           sql`${commercialDocuments.dueDate} < ${todayStr}`,
         ),
       )
@@ -310,7 +313,7 @@ export const notificationsRepository = {
     }
 
     const invUsers = recipientsForRoles(
-      ['super_admin', 'admin', 'store_manager', 'service_manager'],
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'store_manager', 'inventory_manager', 'service_manager'],
       (p) => p.lowStockAlerts,
     );
     const activeItems = await db
@@ -380,6 +383,7 @@ export const notificationsRepository = {
         .innerJoin(employees, eq(employeeDocuments.employeeId, employees.id))
         .where(
           and(
+            isNull(employeeDocuments.deletedAt),
             gte(employeeDocuments.expiryDate, todayStr),
             lte(employeeDocuments.expiryDate, in30Days),
           ),
@@ -610,12 +614,14 @@ export const notificationsRepository = {
       await db.insert(notifications).values(toInsert);
     }
 
-    return { createdCount: toInsert.length };
+    const dmsSync = await dmsOpsRepository.syncDmsExpiryReminders();
+
+    return { createdCount: toInsert.length + dmsSync.createdReminders };
   },
 
   async emitForUsers(params: {
     userIds: string[];
-    category: 'amc' | 'customer' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
+    category: 'amc' | 'customer' | 'documents' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
     severity: 'info' | 'warning' | 'critical';
     title: string;
     message: string;

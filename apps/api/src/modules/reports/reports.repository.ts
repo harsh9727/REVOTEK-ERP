@@ -10,6 +10,8 @@ import {
   crmOpportunities,
   customers,
   departments,
+  dmsCategories,
+  dmsDocuments,
   employeeAssetAllocations,
   employeeDocuments,
   employeeExits,
@@ -91,7 +93,7 @@ export const reportsRepository = {
             })
             .from(employeeDocuments)
             .innerJoin(employees, eq(employeeDocuments.employeeId, employees.id))
-            .where(isNull(employees.deletedAt))
+            .where(and(isNull(employees.deletedAt), isNull(employeeDocuments.deletedAt)))
             .orderBy(employeeDocuments.expiryDate);
 
           return {
@@ -586,6 +588,44 @@ export const reportsRepository = {
               label: 'Active',
               value: String(rows.filter((r) => r.customerStatus === 'active').length),
             },
+          ],
+        };
+      }
+
+      case 'documents': {
+        const rows = await db
+          .select({
+            documentNumber: dmsDocuments.documentNumber,
+            title: dmsDocuments.title,
+            category: dmsCategories.name,
+            relatedModule: dmsDocuments.relatedModule,
+            fileExtension: sql<string>`UPPER(${dmsDocuments.fileExtension})`,
+            status: dmsDocuments.status,
+            expiryDate: sql<string>`COALESCE(${dmsDocuments.expiryDate}::text, '-')`,
+          })
+          .from(dmsDocuments)
+          .innerJoin(dmsCategories, eq(dmsDocuments.categoryId, dmsCategories.id))
+          .where(isNull(dmsDocuments.deletedAt))
+          .orderBy(desc(dmsDocuments.createdAt))
+          .limit(300);
+
+        return {
+          domain,
+          title: 'Enterprise Document Register Report',
+          description: 'Master inventory of controlled documents, categories, approvals, and expirations.',
+          columns: [
+            { key: 'documentNumber', header: 'Doc #' },
+            { key: 'title', header: 'Title' },
+            { key: 'category', header: 'Category' },
+            { key: 'relatedModule', header: 'Module' },
+            { key: 'fileExtension', header: 'Format' },
+            { key: 'status', header: 'Status' },
+            { key: 'expiryDate', header: 'Expiry' },
+          ],
+          rows,
+          summary: [
+            { label: 'Documents', value: String(rows.length) },
+            { label: 'Approved', value: String(rows.filter((r) => r.status === 'approved').length) },
           ],
         };
       }

@@ -321,6 +321,21 @@ export async function archiveCustomerDocumentController(req: Request, res: Respo
   }
 }
 
+export async function getCustomerDocumentDownloadUrlController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+    const { docId } = docIdSchema.parse(req.params);
+    sendSuccess(req, res, await customersService.getDocumentDownloadUrl(docId, auth, getActorMeta(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function listCustomerActivityController(req: Request, res: Response, next: NextFunction) {
   try {
     const auth = getAuthContext(req);

@@ -1697,4 +1697,180 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('CDOC-0001')).toBeTruthy();
     });
   });
+
+  it('renders Enterprise DMS Dashboard, All Documents Vault & Categories/Folders pages cleanly', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url) => {
+      if (url === '/dms/dashboard') {
+        return {
+          success: true,
+          data: {
+            summary: {
+              totalDocuments: 28,
+              approvedDocuments: 20,
+              pendingApproval: 3,
+              rejectedDocuments: 1,
+              expiringDocuments: 2,
+              expiredDocuments: 1,
+              archivedDocuments: 1,
+              totalStorageBytes: 5242880,
+            },
+            recentlyUploaded: [],
+            recentlyUpdated: [],
+            pendingApprovalList: [],
+            expiringSoonList: [],
+            myRecentDocuments: [],
+            categoryDistribution: [{ categoryId: 'cat-1', categoryName: 'AMC / Contract Documents', count: 10, bytes: 1024000 }],
+            departmentDistribution: [{ departmentName: 'Service Ops', count: 12 }],
+            storageOverview: {
+              usedBytes: 5242880,
+              quotaBytes: 5368709120,
+              mediaAssetCount: 40,
+              dmsBytes: 4194304,
+              commercialAndOtherBytes: 1048576,
+            },
+            recentActivity: [],
+          },
+          meta: { requestId: 'req-dms-dash' },
+        };
+      }
+      if (url === '/dms/documents') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'dms-1',
+              documentNumber: 'DOC-2026-0001',
+              title: 'Elevator EN81 Safety Manual',
+              description: null,
+              categoryId: 'cat-1',
+              categoryName: 'Elevator Documents',
+              categoryCode: 'ELV',
+              subcategoryId: null,
+              subcategoryName: null,
+              folderId: 'fld-1',
+              folderName: 'Elevators',
+              documentType: 'Manual',
+              relatedModule: 'elevator',
+              relatedRecordId: null,
+              relatedRecordLabel: 'Skyline Residency',
+              customerId: null,
+              customerName: null,
+              employeeId: null,
+              employeeName: null,
+              siteId: null,
+              siteName: null,
+              elevatorId: null,
+              elevatorName: null,
+              amcContractId: null,
+              amcContractNumber: null,
+              commercialDocumentId: null,
+              commercialDocumentNumber: null,
+              departmentId: null,
+              departmentName: null,
+              currentVersionId: 'ver-1',
+              currentVersionNumber: 1,
+              currentMediaAssetId: 'media-1',
+              fileName: 'en81-manual.pdf',
+              mimeType: 'application/pdf',
+              fileExtension: 'pdf',
+              fileSizeBytes: 512000,
+              documentDate: '2026-12-01',
+              expiryDate: '2027-12-01',
+              isExpired: false,
+              tags: ['safety', 'manual'],
+              remarks: null,
+              status: 'approved',
+              isConfidential: false,
+              legalHold: false,
+              retentionUntil: '2036-12-01',
+              isFavorite: true,
+              uploadedByUserId: 'user-1',
+              uploadedByName: 'CEO Admin',
+              approvedByName: 'CEO Admin',
+              approvedAt: new Date().toISOString(),
+              archivedAt: null,
+              archiveReason: null,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-dms-list',
+            pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/dms/categories') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'cat-1',
+              code: 'ELV',
+              name: 'Elevator Documents',
+              description: 'Drawings and manuals',
+              icon: 'ArrowUpDown',
+              parentId: null,
+              approvalRequired: false,
+              approvalLevels: 1,
+              expiryTrackingEnabled: true,
+              reminderDays: [30, 15, 7, 1, 0],
+              retentionDays: 3650,
+              defaultPermissionRoles: [],
+              isActive: true,
+              sortOrder: 50,
+              documentCount: 4,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-dms-cats' },
+        };
+      }
+      if (url === '/dms/folders') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'fld-1',
+              name: 'Elevators',
+              slug: 'elevators',
+              parentId: null,
+              categoryId: 'cat-1',
+              moduleScope: 'elevator',
+              departmentId: null,
+              permissionRoles: [],
+              isSystem: true,
+              isArchived: false,
+              documentCount: 4,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-dms-folders' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-dms-lookup' } };
+    });
+
+    const dash = renderWithProviders(<App />, { initialEntries: ['/documents/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByText('Document Management Dashboard')).toBeTruthy();
+      expect(screen.getByText('Total Storage Used')).toBeTruthy();
+    });
+    dash.unmount();
+
+    const lib = renderWithProviders(<App />, { initialEntries: ['/documents/library'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'All Documents Vault' })).toBeTruthy();
+      expect(screen.getByText('DOC-2026-0001')).toBeTruthy();
+      expect(screen.getByText('Elevator EN81 Safety Manual')).toBeTruthy();
+    });
+    lib.unmount();
+
+    renderWithProviders(<App />, { initialEntries: ['/documents/folders'] });
+    await waitFor(() => {
+      expect(screen.getByText('Categories & Folder Structure')).toBeTruthy();
+      expect(screen.getByText('Elevators')).toBeTruthy();
+    });
+  });
 });

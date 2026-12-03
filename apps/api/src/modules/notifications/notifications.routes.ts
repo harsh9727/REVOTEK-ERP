@@ -8,12 +8,19 @@ import { getAuthContext } from '../auth/auth.context.js';
 import { notificationsRepository } from './notifications.repository.js';
 
 function getAllowedNotificationCategories(permissions: string[], roleCodes: string[]): Set<string> {
-  if (roleCodes.includes('super_admin') || roleCodes.includes('admin')) {
-    return new Set(['amc', 'task', 'inventory', 'finance', 'hr', 'system']);
+  if (
+    roleCodes.includes('ceo_super_admin') ||
+    roleCodes.includes('system_admin') ||
+    roleCodes.includes('super_admin') ||
+    roleCodes.includes('admin')
+  ) {
+    return new Set(['amc', 'customer', 'documents', 'task', 'inventory', 'finance', 'hr', 'system']);
   }
   const allowed = new Set<string>(['system']);
   const p = new Set(permissions);
   if (p.has('amc.read')) allowed.add('amc');
+  if (p.has('customers.read')) allowed.add('customer');
+  if (p.has('dms.read') || p.has('documents.read')) allowed.add('documents');
   if (p.has('tasks.read')) allowed.add('task');
   if (p.has('inventory.read')) allowed.add('inventory');
   if (p.has('finance.read') || p.has('expenses.read')) allowed.add('finance');
@@ -21,7 +28,8 @@ function getAllowedNotificationCategories(permissions: string[], roleCodes: stri
     p.has('employees.read') ||
     p.has('leave.read') ||
     p.has('attendance.read') ||
-    p.has('payroll.read')
+    p.has('payroll.read') ||
+    p.has('employee_documents.read')
   ) {
     allowed.add('hr');
   }

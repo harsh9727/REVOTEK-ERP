@@ -4,6 +4,7 @@ import {
   type CreateCommercialDocumentInput,
   type ListCommercialDocumentsQuery,
   type PaginationMeta,
+  type UpdateCommercialDocumentInput,
   type UpdateCommercialDocumentStatusInput,
 } from '@revotek/shared';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
@@ -62,6 +63,33 @@ export const documentsService = {
       requestId: meta.requestId,
     });
     return created;
+  },
+
+  async updateDraftDocument(
+    id: string,
+    input: UpdateCommercialDocumentInput,
+    meta: ActorMeta,
+  ): Promise<CommercialDocumentItem> {
+    const existing = await this.getDocument(id);
+    if (existing.status !== 'draft') {
+      throw new ConflictError('Only draft commercial documents can be edited.');
+    }
+    if (input.customerId && !(await customersRepository.findCustomerById(input.customerId))) {
+      throw new NotFoundError('Customer not found');
+    }
+    await documentsRepository.updateDraftTransaction(id, input, meta.actorUserId);
+    const updated = await this.getDocument(id);
+    await recordAuditEvent({
+      actorUserId: meta.actorUserId,
+      action: 'documents.update',
+      entityType: 'commercial_document',
+      entityId: id,
+      beforeData: { subject: existing.subject, totalAmount: existing.totalAmount },
+      afterData: { subject: updated.subject, totalAmount: updated.totalAmount },
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return updated;
   },
 
   async updateStatus(

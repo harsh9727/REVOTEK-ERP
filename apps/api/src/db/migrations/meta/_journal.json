@@ -169,6 +169,13 @@
       "when": 1796275351326,
       "tag": "0023_brown_mentor",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796278330641,
+      "tag": "0024_rich_squadron_supreme",
+      "breakpoints": true
     }
   ]
 }

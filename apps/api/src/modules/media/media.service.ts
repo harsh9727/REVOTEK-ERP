@@ -34,12 +34,25 @@ const CONFIDENTIAL_CATEGORIES = new Set<string>([
   'site_document',
   'elevator_document',
   'service_report_pdf',
+  'hr_policy_document',
+  'amc_document',
+  'sales_document',
+  'finance_document',
+  'purchase_document',
+  'inventory_document',
+  'legal_document',
+  'company_document',
+  'general_document',
 ]);
 
 const DOCUMENT_ALLOWED_MIMES = new Set([
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+  'application/csv',
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -137,7 +150,11 @@ function signCloudinaryParams(params: Record<string, string | number>, apiSecret
 }
 
 function isAssetConfidential(row: typeof mediaAssets.$inferSelect): boolean {
-  return CONFIDENTIAL_CATEGORIES.has(row.category) || row.deliveryType === 'authenticated';
+  return (
+    CONFIDENTIAL_CATEGORIES.has(row.category) ||
+    row.deliveryType === 'authenticated' ||
+    row.deliveryType === 'private'
+  );
 }
 
 function mapMediaAsset(row: typeof mediaAssets.$inferSelect): MediaAssetItem {
@@ -316,6 +333,74 @@ export const mediaService = {
     return filtered.map(mapMediaAsset);
   },
 
+  async issueAuthorizedDownloadUrl(
+    mediaId: string,
+    meta: ActorMeta,
+  ): Promise<MediaSignedUrlResponse> {
+    const db = getDb();
+    const [asset] = await db
+      .select()
+      .from(mediaAssets)
+      .where(and(eq(mediaAssets.id, mediaId), isNull(mediaAssets.deletedAt)))
+      .limit(1);
+    if (!asset) {
+      throw new NotFoundError('Media asset not found.');
+    }
+
+    if (isAssetConfidential(asset)) {
+      const cfg = getValidatedCloudinaryConfig();
+      cloudinary.config({
+        cloud_name: cfg.cloudName,
+        api_key: cfg.apiKey,
+        api_secret: cfg.apiSecret,
+        secure: true,
+      });
+
+      const expiresAtSeconds = Math.floor(Date.now() / 1000) + 300;
+      const deliveryType = asset.deliveryType === 'private' ? 'private' : 'authenticated';
+      const signedUrl = cloudinary.utils.private_download_url(
+        asset.publicId,
+        asset.format ?? '',
+        {
+          resource_type: asset.resourceType,
+          type: deliveryType,
+          expires_at: expiresAtSeconds,
+        },
+      );
+
+      await recordAuditEvent({
+        actorUserId: meta.actorUserId,
+        action: 'media.signed_url_issued',
+        entityType: 'media_asset',
+        entityId: asset.id,
+        afterData: {
+          category: asset.category,
+          relatedEntityType: asset.relatedEntityType,
+          relatedEntityId: asset.relatedEntityId,
+          expiresAt: new Date(expiresAtSeconds * 1000).toISOString(),
+        },
+        ipAddress: meta.ipAddress,
+        requestId: meta.requestId,
+      });
+
+      return {
+        mediaId: asset.id,
+        signedUrl,
+        expiresAt: new Date(expiresAtSeconds * 1000).toISOString(),
+      };
+    }
+
+    if (!asset.secureUrl) {
+      throw new BadRequestError('Media asset does not have a downloadable URL.');
+    }
+
+    return {
+      mediaId: asset.id,
+      signedUrl: asset.secureUrl,
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    };
+  },
+
   async getSignedDownloadUrl(
     mediaId: string,
     auth: AuthContext,
@@ -384,7 +469,7 @@ export const mediaService = {
         asset.format ?? '',
         {
           resource_type: asset.resourceType,
-          type: 'authenticated',
+          type: asset.deliveryType === 'private' ? 'private' : 'authenticated',
           expires_at: expiresAtSeconds,
         },
       );

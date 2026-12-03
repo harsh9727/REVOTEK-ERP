@@ -31,6 +31,7 @@ import {
 } from './modules/crud-ops/crud-ops.routes.js';
 import { createCustomersRouter } from './modules/customers/customers.routes.js';
 import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
+import { createDmsRouter } from './modules/dms/dms.routes.js';
 import { createDocumentsRouter } from './modules/documents/documents.routes.js';
 import { createRecordExportRouter } from './modules/exports/record-export.routes.js';
 import { createFinanceRouter } from './modules/finance/finance.routes.js';
@@ -79,6 +80,7 @@ export function createApp(): Express {
   apiRouter.use('/customers', createCustomersRouter());
   apiRouter.use('/customers', createCustomersCrudRouter());
   apiRouter.use('/dashboard', createDashboardRouter());
+  apiRouter.use('/dms', createDmsRouter());
   apiRouter.use('/documents', createDocumentsRouter());
   apiRouter.use('/documents', createDocumentsCrudRouter());
   apiRouter.use('/exports', createRecordExportRouter());

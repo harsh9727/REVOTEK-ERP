@@ -32,6 +32,10 @@ import { SitesPage } from '@/features/customers/SitesPage';
 import { BusinessAnalyticsPage } from '@/features/dashboard/BusinessAnalyticsPage';
 import { DashboardOverviewPage } from '@/features/dashboard/DashboardOverviewPage';
 import { CommercialDocumentsPage } from '@/features/documents/CommercialDocumentsPage';
+import { DmsDashboardPage } from '@/features/documents/DmsDashboardPage';
+import { DmsFoldersCategoriesPage } from '@/features/documents/DmsFoldersCategoriesPage';
+import { DmsReportsPage } from '@/features/documents/DmsReportsPage';
+import { DmsSettingsPage } from '@/features/documents/DmsSettingsPage';
 import { DocumentLibraryPage } from '@/features/documents/DocumentLibraryPage';
 import { ExpensesPage } from '@/features/finance/ExpensesPage';
 import { OutstandingReportsPage } from '@/features/finance/OutstandingReportsPage';
@@ -127,6 +131,7 @@ export const IMPLEMENTED_PATHS = new Set([
   '/customers/activity',
   '/customers/reports',
   '/customers/settings',
+  '/documents/dashboard',
   '/documents/estimates',
   '/documents/contracts',
   '/documents/invoices',
@@ -134,6 +139,17 @@ export const IMPLEMENTED_PATHS = new Set([
   '/documents/work-orders',
   '/documents/service-reports',
   '/documents/library',
+  '/documents/my',
+  '/documents/recent',
+  '/documents/shared',
+  '/documents/favorites',
+  '/documents/approvals',
+  '/documents/expiring',
+  '/documents/expired',
+  '/documents/archived',
+  '/documents/folders',
+  '/documents/reports',
+  '/documents/settings',
   '/amc/contracts',
   '/amc/active',
   '/amc/expiring',
@@ -735,10 +751,106 @@ export function App() {
             }
           />
           <Route
+            path="/documents/dashboard"
+            element={
+              <RequirePermission permission="dms.read">
+                <DmsDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/documents/library"
             element={
               <RequirePermission permission="documents.read">
-                <DocumentLibraryPage />
+                <DocumentLibraryPage mode="all" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/my"
+            element={
+              <RequirePermission permission="dms.read">
+                <DocumentLibraryPage mode="my" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/recent"
+            element={
+              <RequirePermission permission="dms.read">
+                <DocumentLibraryPage mode="recent" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/shared"
+            element={
+              <RequirePermission permission="dms.read">
+                <DocumentLibraryPage mode="shared" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/favorites"
+            element={
+              <RequirePermission permission="dms.read">
+                <DocumentLibraryPage mode="favorites" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/approvals"
+            element={
+              <RequirePermission permission="dms.approve">
+                <DocumentLibraryPage mode="pending_approvals" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/expiring"
+            element={
+              <RequirePermission permission="dms.read">
+                <DocumentLibraryPage mode="expiring" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/expired"
+            element={
+              <RequirePermission permission="dms.read">
+                <DocumentLibraryPage mode="expired" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/archived"
+            element={
+              <RequirePermission permission="dms.read">
+                <DocumentLibraryPage mode="archived" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/folders"
+            element={
+              <RequirePermission permission="dms.read">
+                <DmsFoldersCategoriesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/reports"
+            element={
+              <RequirePermission permission="dms.read">
+                <DmsReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/documents/settings"
+            element={
+              <RequirePermission permission="dms.settings.manage">
+                <DmsSettingsPage />
               </RequirePermission>
             }
           />

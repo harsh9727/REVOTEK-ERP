@@ -15,6 +15,7 @@ import {
   type FilterFieldConfig,
   type FilterValuesMap,
 } from '@/components/shared/DataTable';
+import { DocumentPreviewDialog } from '@/components/shared/DocumentPreviewDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
@@ -31,7 +32,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
-import { fetchMediaSignedUrl, uploadFileViaSignedCloudinary } from '@/lib/media/cloudinary-upload';
+import {
+  fetchCustomerDocumentDownloadUrl,
+  uploadFileViaSignedCloudinary,
+} from '@/lib/media/cloudinary-upload';
 import { formatLabel } from '@/features/crm/CrmBadges';
 
 export function CustomerDocumentsPage() {
@@ -47,6 +51,12 @@ export function CustomerDocumentsPage() {
   const [remarks, setRemarks] = React.useState('');
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [uploading, setUploading] = React.useState(false);
+  const [previewState, setPreviewState] = React.useState<{
+    open: boolean;
+    doc: CustomerDocumentItem | null;
+    url: string | null;
+    loading: boolean;
+  }>({ open: false, doc: null, url: null, loading: false });
 
   const [queryState, setQueryState] = React.useState<DataTableQueryState>({
     page: 1,
@@ -137,10 +147,12 @@ export function CustomerDocumentsPage() {
   };
 
   const handleDownloadDoc = async (doc: CustomerDocumentItem) => {
+    setPreviewState({ open: true, doc, url: null, loading: true });
     try {
-      const signed = await fetchMediaSignedUrl(doc.mediaAssetId);
-      window.open(signed.signedUrl, '_blank', 'noopener,noreferrer');
+      const signed = await fetchCustomerDocumentDownloadUrl(doc.id);
+      setPreviewState({ open: true, doc, url: signed.signedUrl, loading: false });
     } catch (err) {
+      setPreviewState({ open: false, doc: null, url: null, loading: false });
       toast.error('Download blocked', err instanceof Error ? err.message : 'Unable to generate link');
     }
   };
@@ -356,6 +368,19 @@ export function CustomerDocumentsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <DocumentPreviewDialog
+        open={previewState.open}
+        onOpenChange={(next) => setPreviewState((p) => ({ ...p, open: next }))}
+        title={previewState.doc?.documentName ?? 'Customer Document Preview'}
+        subtitle={previewState.doc ? `${previewState.doc.documentCode} • ${previewState.doc.customerName ?? ''}` : undefined}
+        fileName={previewState.doc?.originalFilename ?? 'document.pdf'}
+        mimeType={previewState.doc?.mimeType ?? 'application/pdf'}
+        signedUrl={previewState.url}
+        isLoading={previewState.loading}
+        canDownload
+        canPrint={!previewState.doc?.isConfidential}
+      />
     </div>
   );
 }

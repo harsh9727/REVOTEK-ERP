@@ -4,6 +4,7 @@ import {
   archiveContactController,
   archiveCustomerController,
   archiveCustomerDocumentController,
+  getCustomerDocumentDownloadUrlController,
   archiveSiteController,
   bulkCustomersController,
   changeCustomerStatusController,
@@ -62,6 +63,11 @@ export function createCustomersRouter(): Router {
     '/documents/:docId/archive',
     requireAnyPermission(['customer_documents.manage', 'customers.update']),
     archiveCustomerDocumentController,
+  );
+  router.get(
+    '/documents/:docId/download-url',
+    requireAnyPermission(['customer_documents.read', 'customer_documents.manage', 'customers.read']),
+    getCustomerDocumentDownloadUrlController,
   );
 
   // Core Customer CRUD & Status / Archive / Restore
