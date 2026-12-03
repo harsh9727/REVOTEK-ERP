@@ -5,6 +5,7 @@ import {
   createExpenseCategorySchema,
   createExpenseSchema,
   EXPENSE_STATUSES,
+  type AmcContractItem,
   type CreateExpenseCategoryInput,
   type CreateExpenseInput,
   type ExpenseCategoryItem,
@@ -69,6 +70,11 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
   const categoriesQuery = useQuery({
     queryKey: ['finance', 'expense-categories'],
     queryFn: () => apiGet<ExpenseCategoryItem[]>('/finance/expense-categories'),
+  });
+  const amcContractsQuery = useQuery({
+    queryKey: ['amc', 'contracts', 'expense-lookup'],
+    queryFn: () => apiGet<AmcContractItem[]>('/amc/contracts', { page: 1, pageSize: 100 }),
+    enabled: mode === 'expenses' && hasPermission('amc.read'),
   });
 
   const categories = React.useMemo(() => categoriesQuery.data?.data ?? [], [categoriesQuery.data]);
@@ -307,6 +313,15 @@ export function ExpensesPage({ mode }: { mode: 'expenses' | 'categories' }) {
                 <TextInputField control={expForm.control} name="amount" label="Amount (INR)" type="number" required />
               </div>
               <TextInputField control={expForm.control} name="vendorName" label="Vendor / Payee" required />
+              <SelectField
+                control={expForm.control}
+                name="amcContractId"
+                label="Linked AMC Contract (Optional)"
+                options={(amcContractsQuery.data?.data ?? []).map((a) => ({
+                  value: a.id,
+                  label: `${a.contractNumber} — ${a.customerName}`,
+                }))}
+              />
               <TextInputField control={expForm.control} name="description" label="Description" required />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

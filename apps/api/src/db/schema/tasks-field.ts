@@ -82,6 +82,8 @@ export const serviceComplaints = pgTable(
       .notNull()
       .references(() => sites.id, { onDelete: 'restrict' }),
     elevatorId: uuid('elevator_id').references(() => elevators.id, { onDelete: 'set null' }),
+    amcContractId: uuid('amc_contract_id'),
+    amcCoverageOutcome: varchar('amc_coverage_outcome', { length: 64 }),
     severity: complaintSeverityEnum('severity').default('high').notNull(),
     reportedByName: varchar('reported_by_name', { length: 150 }).notNull(),
     reportedByPhone: varchar('reported_by_phone', { length: 30 }).notNull(),

@@ -8,6 +8,7 @@ import type {
 } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import {
+  amcContracts,
   amcVisits,
   customers,
   departments,
@@ -142,7 +143,15 @@ export const tasksAnalyticsRepository = {
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(amcVisits)
-        .where(and(inArray(amcVisits.status, ['scheduled', 'rescheduled']), lte(amcVisits.scheduledDate, todayStr))),
+        .innerJoin(amcContracts, eq(amcVisits.amcContractId, amcContracts.id))
+        .where(
+          and(
+            eq(amcContracts.status, 'active'),
+            isNull(amcContracts.deletedAt),
+            inArray(amcVisits.status, ['scheduled', 'assigned', 'rescheduled']),
+            lte(amcVisits.scheduledDate, todayStr),
+          ),
+        ),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(taskSchedules)

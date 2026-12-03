@@ -304,6 +304,7 @@ export const dmsRepository = {
       if (query.departmentId && item.departmentId !== query.departmentId) return false;
       if (query.siteId && item.siteId !== query.siteId) return false;
       if (query.elevatorId && item.elevatorId !== query.elevatorId) return false;
+      if (query.amcContractId && item.amcContractId !== query.amcContractId) return false;
       if (query.uploadedByUserId && item.uploadedByUserId !== query.uploadedByUserId) return false;
       if (query.documentType && !item.documentType.toLowerCase().includes(query.documentType.toLowerCase())) {
         return false;

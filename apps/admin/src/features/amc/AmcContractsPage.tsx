@@ -3,21 +3,27 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AMC_BILLING_FREQUENCIES,
+  AMC_CONTRACT_TYPES,
+  AMC_DISCOUNT_TYPES,
   AMC_PLAN_TYPES,
+  AMC_STATUSES,
   AMC_VISIT_FREQUENCIES,
   APP_CONSTANTS,
   createAmcContractSchema,
   renewAmcContractSchema,
+  type AmcContractDetailItem,
   type AmcContractItem,
+  type AmcPackageItem,
   type AmcStatus,
   type CreateAmcContractInput,
   type CustomerItem,
   type ElevatorItem,
+  type EmployeeItem,
   type RenewAmcContractInput,
   type SiteItem,
 } from '@revotek/shared';
 import { Plus, Wrench } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
@@ -28,12 +34,12 @@ import {
   type FilterValuesMap,
 } from '@/components/shared/DataTable';
 import {
+  CheckboxField,
   DatePickerField,
   SelectField,
   TextareaField,
   TextInputField,
 } from '@/components/shared/FormFields';
-import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
@@ -51,12 +57,24 @@ import {
 import { Label } from '@/components/ui/label';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
+import { AmcContractDetailModal } from './AmcContractDetailModal';
 
-export type AmcContractsMode = 'all' | 'active' | 'expiring' | 'expired' | 'reports';
+export type AmcContractsMode =
+  | 'all'
+  | 'active'
+  | 'expiring'
+  | 'expired'
+  | 'draft'
+  | 'renewed'
+  | 'reports';
 
 const MODE_META: Record<
   AmcContractsMode,
-  { title: string; description: string; filter: 'all' | 'active' | 'expiring' | 'expired' }
+  {
+    title: string;
+    description: string;
+    filter: 'all' | 'active' | 'expiring' | 'expired' | 'draft' | 'renewed';
+  }
 > = {
   all: {
     title: 'AMC Contracts',
@@ -78,6 +96,16 @@ const MODE_META: Record<
     description: 'Contracts past end date pending renewal.',
     filter: 'expired',
   },
+  draft: {
+    title: 'Draft & Pending Approval AMCs',
+    description: 'Draft and discount-escalated contracts awaiting review and activation.',
+    filter: 'draft',
+  },
+  renewed: {
+    title: 'Renewed Contracts Archive',
+    description: 'Historical contracts succeeded by linked renewal agreements.',
+    filter: 'renewed',
+  },
   reports: {
     title: 'AMC Reports',
     description: 'AMC coverage, contract values, and exportable renewal status.',
@@ -85,11 +113,17 @@ const MODE_META: Record<
   },
 };
 
-const STATUS_BADGE: Record<AmcStatus, 'secondary' | 'success' | 'destructive' | 'outline'> = {
+const STATUS_BADGE: Record<
+  AmcStatus,
+  'secondary' | 'success' | 'destructive' | 'outline' | 'warning'
+> = {
   draft: 'secondary',
+  pending_approval: 'warning',
   active: 'success',
+  on_hold: 'warning',
   expired: 'destructive',
   renewed: 'outline',
+  terminated: 'destructive',
   cancelled: 'secondary',
 };
 
@@ -112,23 +146,22 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
     status: 'all',
     fromDate: '',
     toDate: '',
-    sortBy: 'endDate',
     sortOrder: 'asc',
   });
-
-  const [createOpen, setCreateOpen] = React.useState(false);
-  const [renewTarget, setRenewTarget] = React.useState<AmcContractItem | null>(null);
-  const [viewing, setViewing] = React.useState<AmcContractItem | null>(null);
-  const handleRecordDownload = useRecordDownload();
-  const deleteState = useConfirmDeleteState<AmcContractItem>({
-    buildUrl: (r) => `/amc/contracts/${r.id}`,
-    invalidateKeys: [['amc', 'contracts']],
-    successTitle: 'Draft AMC contract deleted',
-  });
-
   const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
     planType: 'all',
     billingFrequency: 'all',
+    status: 'all',
+  });
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [renewTarget, setRenewTarget] = React.useState<AmcContractItem | null>(null);
+  const [detailContractId, setDetailContractId] = React.useState<string | null>(null);
+
+  const handleRecordDownload = useRecordDownload();
+  const deleteState = useConfirmDeleteState<AmcContractItem>({
+    buildUrl: (r) => `/amc/contracts/${r.id}`,
+    invalidateKeys: [['amc']],
+    successTitle: 'Draft AMC contract archived',
   });
 
   const contractsQuery = useQuery({
@@ -141,6 +174,10 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
           page: queryState.page,
           pageSize: queryState.pageSize,
           filter: meta.filter,
+          status:
+            typeof filterValues.status === 'string' && filterValues.status !== 'all'
+              ? filterValues.status
+              : undefined,
           planType:
             typeof filterValues.planType === 'string' && filterValues.planType !== 'all'
               ? filterValues.planType
@@ -159,46 +196,94 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
   const customersQuery = useQuery({
     queryKey: ['customers', 'lookup'],
     queryFn: () => apiGet<CustomerItem[]>('/customers', { page: 1, pageSize: 100 }),
+    enabled: createOpen,
   });
   const sitesQuery = useQuery({
     queryKey: ['customers', 'sites'],
     queryFn: () => apiGet<SiteItem[]>('/customers/sites'),
+    enabled: createOpen,
   });
   const elevatorsQuery = useQuery({
     queryKey: ['customers', 'elevators'],
     queryFn: () => apiGet<ElevatorItem[]>('/customers/elevators'),
+    enabled: createOpen,
+  });
+  const packagesQuery = useQuery({
+    queryKey: ['amc', 'packages', 'active'],
+    queryFn: () => apiGet<AmcPackageItem[]>('/amc/packages', { activeOnly: 'true' }),
+    enabled: createOpen,
+  });
+  const employeesQuery = useQuery({
+    queryKey: ['hr', 'employees', 'lookup'],
+    queryFn: () => apiGet<EmployeeItem[]>('/hr/employees', { page: 1, pageSize: 100 }),
+    enabled: createOpen,
   });
 
   const createForm = useForm<CreateAmcContractInput>({
-    resolver: zodResolver(createAmcContractSchema),
+    resolver: zodResolver(createAmcContractSchema) as unknown as Resolver<CreateAmcContractInput>,
     defaultValues: {
       customerId: '',
       siteId: '',
+      packageId: '',
+      contractType: 'new',
       planType: 'comprehensive',
       billingFrequency: 'quarterly',
       visitFrequency: 'monthly',
       startDate: new Date().toISOString().slice(0, 10),
       endDate: new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
+      status: 'active',
+      baseAmount: 0,
+      discountType: 'none',
+      discountValue: 0,
+      taxRatePercent: 18,
+      isInterstateGst: false,
       contractValue: 0,
       elevatorIds: [],
+      technicianEmployeeId: '',
+      backupTechnicianEmployeeId: '',
+      salesOwnerId: '',
+      sparePartsIncluded: true,
+      emergencyCalloutIncluded: true,
+      includedCalloutsCount: 0,
+      responseSlaHours: 4,
+      resolutionSlaHours: 24,
+      scheduleMode: 'per_elevator',
+      autoRenewal: false,
+      autoGenerateVisits: true,
+      autoGenerateBilling: true,
+      coverageScope: '',
+      exclusions: '',
       notes: '',
     },
   });
 
   const renewForm = useForm<RenewAmcContractInput>({
-    resolver: zodResolver(renewAmcContractSchema),
+    resolver: zodResolver(renewAmcContractSchema) as unknown as Resolver<RenewAmcContractInput>,
     defaultValues: {
       startDate: new Date().toISOString().slice(0, 10),
       endDate: new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
       contractValue: 0,
+      escalationPercent: 0,
+      autoGenerateVisits: true,
+      autoGenerateBilling: true,
       notes: '',
     },
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: CreateAmcContractInput) => apiPost('/amc/contracts', payload),
+    mutationFn: (payload: CreateAmcContractInput) =>
+      apiPost('/amc/contracts', {
+        ...payload,
+        packageId: payload.packageId || null,
+        technicianEmployeeId: payload.technicianEmployeeId || null,
+        backupTechnicianEmployeeId: payload.backupTechnicianEmployeeId || null,
+        salesOwnerId: payload.salesOwnerId || null,
+      }),
     onSuccess: () => {
-      toast.success('AMC contract created', 'Preventive maintenance visits scheduled automatically.');
+      toast.success(
+        'AMC contract created',
+        'Multi-elevator PM visits & billing milestones generated automatically.',
+      );
       setCreateOpen(false);
       createForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['amc'] });
@@ -217,18 +302,89 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
     onError: (err) => toast.error('Renewal failed', err.message),
   });
 
+  const selectedCustomerId = createForm.watch('customerId');
   const selectedSiteId = createForm.watch('siteId');
+  const selectedPackageId = createForm.watch('packageId');
+  const watchedElevators = createForm.watch('elevatorIds');
+
+  const customerSites = React.useMemo(
+    () =>
+      (sitesQuery.data?.data ?? []).filter(
+        (s) => !selectedCustomerId || s.customerId === selectedCustomerId,
+      ),
+    [sitesQuery.data, selectedCustomerId],
+  );
+
   const siteElevators = React.useMemo(
-    () => (elevatorsQuery.data?.data ?? []).filter((e) => !selectedSiteId || e.siteId === selectedSiteId),
+    () =>
+      (elevatorsQuery.data?.data ?? []).filter(
+        (e) => !selectedSiteId || e.siteId === selectedSiteId,
+      ),
     [elevatorsQuery.data, selectedSiteId],
   );
+
+  // Auto-apply selected package defaults
+  React.useEffect(() => {
+    if (!selectedPackageId) return;
+    const pkg = (packagesQuery.data?.data ?? []).find((p) => p.id === selectedPackageId);
+    if (!pkg) return;
+    createForm.setValue('planType', pkg.planType);
+    createForm.setValue('billingFrequency', pkg.defaultBillingFrequency);
+    createForm.setValue('visitFrequency', pkg.defaultVisitFrequency);
+    createForm.setValue('taxRatePercent', Number(pkg.defaultTaxRatePercent));
+    createForm.setValue('sparePartsIncluded', pkg.sparePartsIncluded);
+    createForm.setValue('emergencyCalloutIncluded', pkg.emergencyCalloutIncluded);
+    createForm.setValue('includedCalloutsCount', pkg.includedCalloutsCount);
+    createForm.setValue('responseSlaHours', pkg.responseSlaHours);
+    createForm.setValue('resolutionSlaHours', pkg.resolutionSlaHours);
+    if (pkg.scopeSummary) createForm.setValue('coverageScope', pkg.scopeSummary);
+    if (pkg.exclusionsSummary) createForm.setValue('exclusions', pkg.exclusionsSummary);
+    const liftCount = Math.max(1, watchedElevators.length);
+    const base = Number(pkg.defaultPricePerElevator) * liftCount;
+    if (base > 0) createForm.setValue('baseAmount', base);
+  }, [selectedPackageId, packagesQuery.data, watchedElevators.length, createForm]);
+
+  const baseAmt = Number(createForm.watch('baseAmount') || 0);
+  const discType = createForm.watch('discountType');
+  const discVal = Number(createForm.watch('discountValue') || 0);
+  const taxRate = Number(createForm.watch('taxRatePercent') || 0);
+  const previewDiscount =
+    discType === 'percent'
+      ? (baseAmt * Math.min(100, discVal)) / 100
+      : discType === 'fixed'
+        ? Math.min(baseAmt, discVal)
+        : 0;
+  const previewNet = Math.max(0, baseAmt - previewDiscount);
+  const previewTotal =
+    baseAmt > 0 ? Math.round((previewNet * (1 + taxRate / 100)) * 100) / 100 : Number(createForm.watch('contractValue') || 0);
+
+  const openRenewFromDetail = (detail: AmcContractDetailItem) => {
+    setDetailContractId(null);
+    renewForm.reset({
+      startDate: detail.endDate,
+      endDate: new Date(Date.parse(detail.endDate) + 365 * 86_400_000).toISOString().slice(0, 10),
+      contractValue: Number(detail.contractValue),
+      autoGenerateVisits: true,
+      autoGenerateBilling: true,
+      notes: '',
+    });
+    setRenewTarget(detail);
+  };
 
   const columns: DataTableColumn<AmcContractItem>[] = [
     {
       key: 'contractNumber',
       header: 'AMC #',
       exportValue: (r) => r.contractNumber,
-      render: (r) => <span className="font-mono text-xs font-semibold">{r.contractNumber}</span>,
+      render: (r) => (
+        <button
+          type="button"
+          className="font-mono text-xs font-semibold text-primary hover:underline"
+          onClick={() => setDetailContractId(r.id)}
+        >
+          {r.contractNumber}
+        </button>
+      ),
     },
     {
       key: 'customerName',
@@ -243,9 +399,19 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
     },
     {
       key: 'planType',
-      header: 'Plan & Visits',
-      exportValue: (r) => `${r.planType} / ${r.visitFrequency}`,
-      render: (r) => `${r.planType.replace(/_/g, ' ')} • ${r.visitFrequency.replace(/_/g, ' ')}`,
+      header: 'Plan & Elevators',
+      exportValue: (r) => `${r.planType} / ${r.visitFrequency} (${r.elevatorCount} lifts)`,
+      render: (r) => (
+        <div>
+          <p className="text-sm">
+            {r.planType.replace(/_/g, ' ')} • {r.visitFrequency.replace(/_/g, ' ')}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {r.elevatorCount} lift{r.elevatorCount === 1 ? '' : 's'}
+            {r.technicianName ? ` • ${r.technicianName}` : ''}
+          </p>
+        </div>
+      ),
     },
     {
       key: 'period',
@@ -253,9 +419,13 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
       exportValue: (r) => `${r.startDate} to ${r.endDate}`,
       render: (r) => (
         <div>
-          <p>{r.startDate} &rarr; {r.endDate}</p>
+          <p>
+            {r.startDate} &rarr; {r.endDate}
+          </p>
           <p className="text-xs text-muted-foreground">
-            {r.daysRemaining >= 0 ? `${r.daysRemaining}d remaining` : `${Math.abs(r.daysRemaining)}d overdue`}
+            {r.daysRemaining >= 0
+              ? `${r.daysRemaining}d remaining`
+              : `${Math.abs(r.daysRemaining)}d overdue`}
           </p>
         </div>
       ),
@@ -270,27 +440,42 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
       key: 'status',
       header: 'Status',
       exportValue: (r) => r.status,
-      render: (r) => <Badge variant={STATUS_BADGE[r.status]}>{r.status.toUpperCase()}</Badge>,
+      render: (r) => (
+        <Badge variant={STATUS_BADGE[r.status]}>
+          {r.status.replace(/_/g, ' ').toUpperCase()}
+        </Badge>
+      ),
     },
   ];
 
-  const rowActions: DataTableRowAction<AmcContractItem>[] = hasPermission('amc.update')
-    ? [
-        {
-          label: 'Renew Contract',
-          disabled: (r) => r.status === 'renewed' || r.status === 'cancelled',
-          onClick: (r) => {
-            renewForm.reset({
-              startDate: r.endDate,
-              endDate: new Date(Date.parse(r.endDate) + 365 * 86_400_000).toISOString().slice(0, 10),
-              contractValue: Number(r.contractValue),
-              notes: '',
-            });
-            setRenewTarget(r);
+  const rowActions: DataTableRowAction<AmcContractItem>[] = [
+    {
+      label: 'Open 360° Detail',
+      onClick: (r) => setDetailContractId(r.id),
+    },
+    ...(hasPermission('amc.update')
+      ? [
+          {
+            label: 'Renew Contract',
+            disabled: (r: AmcContractItem) =>
+              r.status === 'renewed' || r.status === 'cancelled' || r.status === 'terminated',
+            onClick: (r: AmcContractItem) => {
+              renewForm.reset({
+                startDate: r.endDate,
+                endDate: new Date(Date.parse(r.endDate) + 365 * 86_400_000)
+                  .toISOString()
+                  .slice(0, 10),
+                contractValue: Number(r.contractValue),
+                autoGenerateVisits: true,
+                autoGenerateBilling: true,
+                notes: '',
+              });
+              setRenewTarget(r);
+            },
           },
-        },
-      ]
-    : [];
+        ]
+      : []),
+  ];
 
   return (
     <div className="space-y-6">
@@ -319,6 +504,16 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
         searchPlaceholder="Search AMC #, customer, or site..."
         filterConfig={
           [
+            {
+              key: 'status',
+              label: 'Status',
+              type: 'select',
+              allLabel: 'All Statuses',
+              options: AMC_STATUSES.map((s) => ({
+                value: s,
+                label: s.replace(/_/g, ' ').toUpperCase(),
+              })),
+            },
             {
               key: 'planType',
               label: 'Plan Type',
@@ -349,21 +544,24 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
         exportFilename={`revotek-amc-${mode}`}
         canExport={hasPermission('amc.export') || hasPermission('amc.read')}
         crudActions={{
-          onView: (r) => setViewing(r),
+          onView: (r) => setDetailContractId(r.id),
           onEdit: (r) => {
             renewForm.reset({
               startDate: r.endDate,
               endDate: new Date(Date.parse(r.endDate) + 365 * 86_400_000).toISOString().slice(0, 10),
               contractValue: Number(r.contractValue),
+              autoGenerateVisits: true,
+              autoGenerateBilling: true,
               notes: '',
             });
             setRenewTarget(r);
           },
           canEdit: hasPermission('amc.update'),
-          editDisabled: (r) => r.status === 'renewed' || r.status === 'cancelled',
+          editDisabled: (r) =>
+            r.status === 'renewed' || r.status === 'cancelled' || r.status === 'terminated',
           editTooltip: 'Renew Contract',
           onDelete: (r) => deleteState.setTarget(r),
-          canDelete: hasPermission('amc.update'),
+          canDelete: hasPermission('amc.delete'),
           deleteDisabled: (r) => r.status !== 'draft',
           deleteTooltip: (r) =>
             r.status === 'draft'
@@ -387,12 +585,17 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
       />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Create AMC Contract</DialogTitle>
-            <DialogDescription>Visits are automatically generated for the contract duration.</DialogDescription>
+            <DialogTitle>Create Enterprise AMC Contract</DialogTitle>
+            <DialogDescription>
+              Validates Customer &rarr; Site &rarr; Elevators ownership, computes GST pricing, and generates per-elevator PM &amp; billing schedules.
+            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={createForm.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
+          <form
+            onSubmit={createForm.handleSubmit((vals) => createMutation.mutate(vals))}
+            className="space-y-4"
+          >
             <div className="grid gap-4 sm:grid-cols-2">
               <SelectField
                 control={createForm.control}
@@ -409,9 +612,27 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
                 name="siteId"
                 label="Site / Building"
                 required
-                options={(sitesQuery.data?.data ?? []).map((s) => ({
+                options={customerSites.map((s) => ({
                   label: `${s.siteCode} — ${s.siteName}`,
                   value: s.id,
+                }))}
+              />
+              <SelectField
+                control={createForm.control}
+                name="packageId"
+                label="AMC Package Template (Optional)"
+                options={(packagesQuery.data?.data ?? []).map((p) => ({
+                  label: `${p.code} — ${p.name}`,
+                  value: p.id,
+                }))}
+              />
+              <SelectField
+                control={createForm.control}
+                name="contractType"
+                label="Contract Type"
+                options={AMC_CONTRACT_TYPES.map((t) => ({
+                  label: t.replace(/_/g, ' ').toUpperCase(),
+                  value: t,
                 }))}
               />
               <SelectField
@@ -419,34 +640,72 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
                 name="planType"
                 label="Plan Type"
                 required
-                options={AMC_PLAN_TYPES.map((p) => ({ label: p.replace(/_/g, ' '), value: p }))}
+                options={AMC_PLAN_TYPES.map((p) => ({
+                  label: p.replace(/_/g, ' '),
+                  value: p,
+                }))}
               />
               <SelectField
                 control={createForm.control}
                 name="visitFrequency"
-                label="Visit Frequency"
+                label="PM Visit Frequency"
                 required
-                options={AMC_VISIT_FREQUENCIES.map((v) => ({ label: v.replace(/_/g, ' '), value: v }))}
+                options={AMC_VISIT_FREQUENCIES.map((v) => ({
+                  label: v.replace(/_/g, ' '),
+                  value: v,
+                }))}
               />
               <SelectField
                 control={createForm.control}
                 name="billingFrequency"
-                label="Billing Frequency"
+                label="Billing Cycle"
                 required
-                options={AMC_BILLING_FREQUENCIES.map((b) => ({ label: b.replace(/_/g, ' '), value: b }))}
+                options={AMC_BILLING_FREQUENCIES.map((b) => ({
+                  label: b.replace(/_/g, ' '),
+                  value: b,
+                }))}
               />
-              <TextInputField control={createForm.control} name="contractValue" label="Contract Value (INR)" type="number" required />
+              <SelectField
+                control={createForm.control}
+                name="status"
+                label="Initial Status"
+                options={[
+                  { label: 'Active (Auto-Schedule)', value: 'active' },
+                  { label: 'Draft', value: 'draft' },
+                  { label: 'Pending Approval', value: 'pending_approval' },
+                ]}
+              />
               <DatePickerField control={createForm.control} name="startDate" label="Start Date" required />
               <DatePickerField control={createForm.control} name="endDate" label="End Date" required />
             </div>
 
-            <div className="space-y-2">
-              <Label>Covered Elevators <span className="text-destructive">*</span></Label>
-              <div className="grid max-h-36 gap-2 overflow-y-auto rounded-md border border-border p-3 sm:grid-cols-2">
+            <div className="space-y-2 rounded-lg border border-border p-3">
+              <div className="flex items-center justify-between">
+                <Label>
+                  Covered Elevators <span className="text-destructive">*</span>
+                </Label>
+                {siteElevators.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      createForm.setValue(
+                        'elevatorIds',
+                        siteElevators.map((e) => e.id),
+                        { shouldValidate: true },
+                      )
+                    }
+                  >
+                    Select All ({siteElevators.length})
+                  </Button>
+                ) : null}
+              </div>
+              <div className="grid max-h-36 gap-2 overflow-y-auto sm:grid-cols-2">
                 {siteElevators.map((elv) => {
-                  const selected = createForm.watch('elevatorIds').includes(elv.id);
+                  const selected = watchedElevators.includes(elv.id);
                   return (
-                    <label key={elv.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <label key={elv.id} className="flex cursor-pointer items-center gap-2 text-sm">
                       <Checkbox
                         checked={selected}
                         onCheckedChange={() => {
@@ -457,20 +716,86 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
                           createForm.setValue('elevatorIds', next, { shouldValidate: true });
                         }}
                       />
-                      <span>{elv.elevatorCode} — {elv.elevatorName}</span>
+                      <span>
+                        {elv.elevatorCode} — {elv.elevatorName}
+                      </span>
                     </label>
                   );
                 })}
               </div>
               {createForm.formState.errors.elevatorIds ? (
-                <p className="text-xs text-destructive">{createForm.formState.errors.elevatorIds.message}</p>
+                <p className="text-xs text-destructive">
+                  {createForm.formState.errors.elevatorIds.message}
+                </p>
               ) : null}
             </div>
 
-            <TextareaField control={createForm.control} name="notes" label="Notes" />
+            <div className="grid gap-4 rounded-lg border border-border bg-muted/20 p-3 sm:grid-cols-4">
+              <TextInputField control={createForm.control} name="baseAmount" label="Base Amount (Excl. Tax)" type="number" />
+              <SelectField
+                control={createForm.control}
+                name="discountType"
+                label="Discount Type"
+                options={AMC_DISCOUNT_TYPES.map((d) => ({ label: d.toUpperCase(), value: d }))}
+              />
+              <TextInputField control={createForm.control} name="discountValue" label="Discount Value" type="number" />
+              <TextInputField control={createForm.control} name="taxRatePercent" label="GST %" type="number" />
+              <TextInputField control={createForm.control} name="contractValue" label="Or Direct Total (INR)" type="number" />
+              <div className="flex flex-col justify-center sm:col-span-3">
+                <p className="text-xs text-muted-foreground">Calculated Contract Total (incl. GST)</p>
+                <p className="text-base font-bold text-primary">{INR_FORMATTER.format(previewTotal)}</p>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <SelectField
+                control={createForm.control}
+                name="technicianEmployeeId"
+                label="Primary Technician"
+                options={(employeesQuery.data?.data ?? []).map((e) => ({
+                  label: `${e.employeeCode} — ${e.fullName}`,
+                  value: e.id,
+                }))}
+              />
+              <SelectField
+                control={createForm.control}
+                name="backupTechnicianEmployeeId"
+                label="Backup Technician"
+                options={(employeesQuery.data?.data ?? []).map((e) => ({
+                  label: `${e.employeeCode} — ${e.fullName}`,
+                  value: e.id,
+                }))}
+              />
+              <SelectField
+                control={createForm.control}
+                name="salesOwnerId"
+                label="Sales / Account Owner"
+                options={(employeesQuery.data?.data ?? []).map((e) => ({
+                  label: `${e.employeeCode} — ${e.fullName}`,
+                  value: e.id,
+                }))}
+              />
+              <TextInputField control={createForm.control} name="responseSlaHours" label="Response SLA (Hours)" type="number" />
+              <TextInputField control={createForm.control} name="resolutionSlaHours" label="Resolution SLA (Hours)" type="number" />
+              <TextInputField control={createForm.control} name="includedCalloutsCount" label="Included Callouts (0=Unlimited)" type="number" />
+            </div>
+
+            <div className="flex flex-wrap gap-5">
+              <CheckboxField control={createForm.control} name="sparePartsIncluded" label="Spare Parts Included" />
+              <CheckboxField control={createForm.control} name="emergencyCalloutIncluded" label="Emergency Callouts Covered" />
+              <CheckboxField control={createForm.control} name="autoRenewal" label="Auto-Renewal Eligible" />
+              <CheckboxField control={createForm.control} name="autoGenerateVisits" label="Generate PM Visit Schedule" />
+              <CheckboxField control={createForm.control} name="autoGenerateBilling" label="Generate Billing Milestones" />
+            </div>
+
+            <TextareaField control={createForm.control} name="notes" label="Contract Notes" />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={createMutation.isPending}>Create AMC</Button>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                Create AMC
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -480,7 +805,9 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Renew AMC: {renewTarget?.contractNumber}</DialogTitle>
-            <DialogDescription>Creates a linked renewal contract and schedules new visits.</DialogDescription>
+            <DialogDescription>
+              Creates a linked renewal contract, preserves historical records, and syncs CRM renewal opportunities.
+            </DialogDescription>
           </DialogHeader>
           <form
             onSubmit={renewForm.handleSubmit((vals) => {
@@ -492,43 +819,27 @@ export function AmcContractsPage({ mode = 'all' }: { mode?: AmcContractsMode }) 
               <DatePickerField control={renewForm.control} name="startDate" label="New Start Date" required />
               <DatePickerField control={renewForm.control} name="endDate" label="New End Date" required />
             </div>
-            <TextInputField control={renewForm.control} name="contractValue" label="Renewal Value (INR)" type="number" required />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInputField control={renewForm.control} name="contractValue" label="Renewal Value (INR)" type="number" required />
+              <TextInputField control={renewForm.control} name="escalationPercent" label="Or Escalation (%)" type="number" />
+            </div>
             <TextareaField control={renewForm.control} name="notes" label="Renewal Notes" />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setRenewTarget(null)}>Cancel</Button>
-              <Button type="submit" disabled={renewMutation.isPending}>Confirm Renewal</Button>
+              <Button type="button" variant="outline" onClick={() => setRenewTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={renewMutation.isPending}>
+                Confirm Renewal
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <RecordDetailDialog
-        open={Boolean(viewing)}
-        onOpenChange={(o) => !o && setViewing(null)}
-        title={viewing ? `AMC ${viewing.contractNumber}` : 'AMC Contract Details'}
-        subtitle={viewing ? `${viewing.customerName} • ${viewing.siteName}` : undefined}
-        badge={
-          viewing ? (
-            <Badge variant={STATUS_BADGE[viewing.status]}>{viewing.status.toUpperCase()}</Badge>
-          ) : null
-        }
-        sections={
-          viewing
-            ? [
-                {
-                  title: 'Contract Coverage & Terms',
-                  fields: [
-                    { label: 'Plan Type', value: viewing.planType.replace(/_/g, ' ') },
-                    { label: 'Billing Frequency', value: viewing.billingFrequency.replace(/_/g, ' ') },
-                    { label: 'Visit Frequency', value: viewing.visitFrequency.replace(/_/g, ' ') },
-                    { label: 'Contract Value', value: INR_FORMATTER.format(Number(viewing.contractValue)) },
-                    { label: 'Period', value: `${viewing.startDate} to ${viewing.endDate}` },
-                    { label: 'Covered Elevators', value: String(viewing.elevatorCount) },
-                  ],
-                },
-              ]
-            : []
-        }
+      <AmcContractDetailModal
+        contractId={detailContractId}
+        onClose={() => setDetailContractId(null)}
+        onOpenRenew={openRenewFromDetail}
       />
 
       <ConfirmDeleteDialog

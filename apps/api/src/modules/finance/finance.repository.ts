@@ -12,6 +12,8 @@ import type {
 } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import {
+  amcBillingSchedules,
+  amcContracts,
   commercialDocuments,
   customerPayments,
   customers,
@@ -71,10 +73,15 @@ export const financeRepository = {
         amount: expenses.amount,
         description: expenses.description,
         status: expenses.status,
+        amcContractId: expenses.amcContractId,
+        amcContractNumber: amcContracts.contractNumber,
+        amcVisitId: expenses.amcVisitId,
+        taskId: expenses.taskId,
         createdAt: expenses.createdAt,
       })
       .from(expenses)
       .innerJoin(expenseCategories, eq(expenses.categoryId, expenseCategories.id))
+      .leftJoin(amcContracts, eq(expenses.amcContractId, amcContracts.id))
       .where(isNull(expenses.deletedAt))
       .orderBy(desc(expenses.expenseDate));
 
@@ -95,6 +102,9 @@ export const financeRepository = {
           vendorName: input.vendorName,
           amount: input.amount.toFixed(2),
           description: input.description,
+          amcContractId: input.amcContractId || null,
+          amcVisitId: input.amcVisitId || null,
+          taskId: input.taskId || null,
           status: 'pending',
           createdBy: actorUserId,
           updatedBy: actorUserId,
@@ -187,6 +197,15 @@ export const financeRepository = {
           updatedAt: new Date(),
         })
         .where(eq(commercialDocuments.id, inv.id));
+
+      await tx
+        .update(amcBillingSchedules)
+        .set({
+          status: nextStatus === 'paid' ? 'paid' : 'partially_paid',
+          updatedBy: actorUserId,
+          updatedAt: new Date(),
+        })
+        .where(eq(amcBillingSchedules.commercialDocumentId, inv.id));
 
       const [c] = await tx.select({ count: sql<number>`count(*)::int` }).from(customerPayments);
       const receiptNumber = `RCPT-${String((c?.count ?? 0) + 1).padStart(4, '0')}`;

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DMS_RELATED_MODULES,
+  type AmcContractItem,
   type CommercialDocumentItem,
   type CustomerItem,
   type DepartmentItem,
@@ -90,6 +91,7 @@ export function DmsUploadModal({
   const [employeeId, setEmployeeId] = React.useState('');
   const [siteId, setSiteId] = React.useState('');
   const [elevatorId, setElevatorId] = React.useState('');
+  const [amcContractId, setAmcContractId] = React.useState('');
   const [commercialDocumentId, setCommercialDocumentId] = React.useState('');
   const [departmentId, setDepartmentId] = React.useState('');
   const [documentDate, setDocumentDate] = React.useState(new Date().toISOString().slice(0, 10));
@@ -140,6 +142,10 @@ export function DmsUploadModal({
   const commDocsQuery = useQuery({
     queryKey: ['documents', 'dms-lookup'],
     queryFn: () => apiGet<CommercialDocumentItem[]>('/documents', { page: 1, pageSize: 50 }),
+  });
+  const amcQuery = useQuery({
+    queryKey: ['amc', 'dms-lookup'],
+    queryFn: () => apiGet<AmcContractItem[]>('/amc/contracts', { page: 1, pageSize: 50 }),
   });
 
   const parentCategories = React.useMemo(
@@ -222,6 +228,7 @@ export function DmsUploadModal({
         employeeId: employeeId || undefined,
         siteId: siteId || undefined,
         elevatorId: elevatorId || undefined,
+        amcContractId: amcContractId || undefined,
         commercialDocumentId: commercialDocumentId || undefined,
         departmentId: departmentId || undefined,
         mediaAssetId: asset.id,
@@ -511,6 +518,21 @@ export function DmsUploadModal({
                 <option value="">Elevator: None</option>
                 {(elevatorsQuery.data?.data ?? []).map((el) => (
                   <option key={el.id} value={el.id}>{el.elevatorCode} — {el.elevatorName}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label className="text-xs">Linked AMC Contract (Optional)</Label>
+              <select
+                className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
+                value={amcContractId}
+                onChange={(e) => setAmcContractId(e.target.value)}
+              >
+                <option value="">AMC Contract: None</option>
+                {(amcQuery.data?.data ?? []).map((amc) => (
+                  <option key={amc.id} value={amc.id}>
+                    {amc.contractNumber} — {amc.customerName}
+                  </option>
                 ))}
               </select>
             </div>

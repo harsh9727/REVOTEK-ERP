@@ -65,6 +65,7 @@ export const createCommercialDocumentSchema = z.object({
   enquiryId: z.string().uuid().nullable().optional(),
   opportunityId: z.string().uuid().nullable().optional(),
   amcOpportunityId: z.string().uuid().nullable().optional(),
+  amcContractId: z.string().uuid().nullable().optional(),
   salesEmployeeId: z.string().uuid().nullable().optional(),
   issueDate: z.string().trim().min(1, 'Issue date is required'),
   dueDate: z.string().trim().optional().or(z.literal('')),
@@ -132,6 +133,7 @@ export interface CommercialDocumentItem {
   enquiryId?: string | null;
   opportunityId?: string | null;
   amcOpportunityId?: string | null;
+  amcContractId?: string | null;
   issueDate: string;
   dueDate: string | null;
   validUntil?: string | null;

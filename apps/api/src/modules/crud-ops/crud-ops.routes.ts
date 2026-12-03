@@ -447,7 +447,7 @@ export function createAmcCrudRouter(): Router {
 
   r.delete(
     '/contracts/:contractId',
-    requirePermission('amc.update'),
+    requirePermission('amc.delete'),
     wrap(async (req, res) => {
       const id = uuid.parse(req.params.contractId);
       sendSuccess(req, res, await crudOpsService.safeDeleteAmcContract(id, getMeta(req)));

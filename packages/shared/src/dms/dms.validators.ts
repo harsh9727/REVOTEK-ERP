@@ -187,6 +187,7 @@ export const listDmsDocumentsQuerySchema = paginationQuerySchema.extend({
   departmentId: optionalUuid,
   siteId: optionalUuid,
   elevatorId: optionalUuid,
+  amcContractId: optionalUuid,
   uploadedByUserId: optionalUuid,
   documentType: z.string().trim().max(100).optional(),
   status: z.enum(['all', ...DMS_DOCUMENT_STATUSES]).default('all'),

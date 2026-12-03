@@ -51,6 +51,7 @@ export const notificationPreferences = pgTable('notification_preferences', {
     .unique()
     .references(() => users.id, { onDelete: 'cascade' }),
   amcExpiryAlerts: boolean('amc_expiry_alerts').default(true).notNull(),
+  amcVisitAlerts: boolean('amc_visit_alerts').default(true).notNull(),
   overdueTaskAlerts: boolean('overdue_task_alerts').default(true).notNull(),
   lowStockAlerts: boolean('low_stock_alerts').default(true).notNull(),
   paymentDueAlerts: boolean('payment_due_alerts').default(true).notNull(),

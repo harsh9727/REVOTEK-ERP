@@ -55,6 +55,7 @@ export const commercialDocuments = pgTable(
     enquiryId: uuid('enquiry_id'),
     opportunityId: uuid('opportunity_id'),
     amcOpportunityId: uuid('amc_opportunity_id'),
+    amcContractId: uuid('amc_contract_id'),
     salesEmployeeId: uuid('sales_employee_id').references(() => employees.id, {
       onDelete: 'set null',
     }),

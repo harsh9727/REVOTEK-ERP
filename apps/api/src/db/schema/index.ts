@@ -15,6 +15,7 @@ export * from './customers-ops.js';
 export * from './documents.js';
 export * from './dms.js';
 export * from './amc.js';
+export * from './amc-ops.js';
 export * from './inventory.js';
 export * from './purchases.js';
 export * from './payroll.js';

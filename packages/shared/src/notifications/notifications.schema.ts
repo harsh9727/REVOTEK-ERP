@@ -33,6 +33,7 @@ export type ReportDomain = (typeof REPORT_DOMAINS)[number];
 
 export const updateNotificationPreferencesSchema = z.object({
   amcExpiryAlerts: z.boolean(),
+  amcVisitAlerts: z.boolean().default(true),
   overdueTaskAlerts: z.boolean(),
   lowStockAlerts: z.boolean(),
   paymentDueAlerts: z.boolean(),
@@ -65,6 +66,7 @@ export interface NotificationFeedResponse {
 
 export interface NotificationPreferenceItem {
   amcExpiryAlerts: boolean;
+  amcVisitAlerts?: boolean;
   overdueTaskAlerts: boolean;
   lowStockAlerts: boolean;
   paymentDueAlerts: boolean;

@@ -51,6 +51,7 @@ import {
   taskStatusHistory,
 } from '../../db/schema/index.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
+import { amcOpsRepository } from '../amc/amc-ops.repository.js';
 import { applyStockMovementInTx } from '../inventory/inventory.repository.js';
 import {
   generateNextTaskNumber,
@@ -1555,12 +1556,14 @@ export const tasksFieldRepository = {
         siteName: sites.siteName,
         elevatorName: elevators.elevatorName,
         linkedTaskNumber: tasks.taskNumber,
+        amcContractNumber: amcContracts.contractNumber,
       })
       .from(serviceComplaints)
       .innerJoin(customers, eq(serviceComplaints.customerId, customers.id))
       .innerJoin(sites, eq(serviceComplaints.siteId, sites.id))
       .leftJoin(elevators, eq(serviceComplaints.elevatorId, elevators.id))
       .leftJoin(tasks, eq(serviceComplaints.linkedTaskId, tasks.id))
+      .leftJoin(amcContracts, eq(serviceComplaints.amcContractId, amcContracts.id))
       .orderBy(desc(serviceComplaints.reportedAt))
       .limit(200);
 
@@ -1573,6 +1576,9 @@ export const tasksFieldRepository = {
       siteName: r.siteName,
       elevatorId: r.complaint.elevatorId,
       elevatorName: r.elevatorName ?? null,
+      amcContractId: r.complaint.amcContractId ?? null,
+      amcContractNumber: r.amcContractNumber ?? null,
+      amcCoverageOutcome: r.complaint.amcCoverageOutcome ?? null,
       severity: r.complaint.severity,
       reportedByName: r.complaint.reportedByName,
       reportedByPhone: r.complaint.reportedByPhone,
@@ -1588,6 +1594,14 @@ export const tasksFieldRepository = {
 
   async createComplaint(input: CreateServiceComplaintInput, actorUserId: string) {
     const db = getDb();
+    const coverage = await amcOpsRepository.checkComplaintCoverage({
+      customerId: input.customerId,
+      siteId: input.siteId,
+      elevatorId: input.elevatorId || null,
+      incidentDate: getIstTodayIsoDate(),
+    });
+    const resolvedAmcContractId = input.amcContractId || coverage.amcContractId || null;
+
     return db.transaction(async (tx) => {
       const [maxRow] = await tx
         .select({ count: sql<number>`count(*)::int` })
@@ -1607,6 +1621,8 @@ export const tasksFieldRepository = {
           customerId: input.customerId,
           siteId: input.siteId,
           elevatorId: input.elevatorId || null,
+          amcContractId: resolvedAmcContractId,
+          amcCoverageOutcome: coverage.outcome,
           severity: input.severity,
           reportedByName: input.reportedByName,
           reportedByPhone: input.reportedByPhone,
@@ -1641,6 +1657,7 @@ export const tasksFieldRepository = {
             contactPerson: input.reportedByName,
             contactPhone: input.reportedByPhone,
             elevatorId: input.elevatorId || null,
+            amcContractId: resolvedAmcContractId,
             complaintId: complaint!.id,
             teamLeaderEmployeeId: input.assignedEmployeeId || null,
             dueDate: getIstTodayIsoDate(),

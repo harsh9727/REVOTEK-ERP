@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type {
   NotificationFeedResponse,
   NotificationPreferenceItem,
@@ -7,6 +7,8 @@ import type {
 import { getDb } from '../../db/index.js';
 import {
   amcContracts,
+  amcReminderLogs,
+  amcVisits,
   attendanceCorrectionRequests,
   candidateInterviews,
   commercialDocuments,
@@ -29,6 +31,7 @@ import {
   userRoles,
   users,
 } from '../../db/schema/index.js';
+import { getAmcSettings } from '../amc/amc-seed.helper.js';
 import { dmsOpsRepository } from '../dms/dms-ops.repository.js';
 
 export const notificationsRepository = {
@@ -112,6 +115,7 @@ export const notificationsRepository = {
     return pref
       ? {
           amcExpiryAlerts: pref.amcExpiryAlerts,
+          amcVisitAlerts: pref.amcVisitAlerts,
           overdueTaskAlerts: pref.overdueTaskAlerts,
           lowStockAlerts: pref.lowStockAlerts,
           paymentDueAlerts: pref.paymentDueAlerts,
@@ -123,6 +127,7 @@ export const notificationsRepository = {
         }
       : {
           amcExpiryAlerts: true,
+          amcVisitAlerts: true,
           overdueTaskAlerts: true,
           lowStockAlerts: true,
           paymentDueAlerts: true,
@@ -228,31 +233,105 @@ export const notificationsRepository = {
       }
     };
 
-    // Operational Alerts
+    // Operational Alerts — AMC Expiries & PM Visits (configurable lead days + deduplication)
+    const amcSettings = await getAmcSettings();
+    const maxLeadDays = Math.max(30, ...(amcSettings.reminderLeadDays || [30, 15, 7, 1]));
+    const amcHorizon = new Date(Date.now() + maxLeadDays * 86_400_000).toISOString().slice(0, 10);
+
     const opsUsersAmc = recipientsForRoles(
-      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'service_manager'],
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'service_manager', 'sales_manager'],
       (p) => p.amcExpiryAlerts,
     );
     const expiringAmcs = await db
-      .select({ contractNumber: amcContracts.contractNumber, endDate: amcContracts.endDate })
+      .select({
+        id: amcContracts.id,
+        contractNumber: amcContracts.contractNumber,
+        endDate: amcContracts.endDate,
+      })
       .from(amcContracts)
       .where(
         and(
           isNull(amcContracts.deletedAt),
           eq(amcContracts.status, 'active'),
           sql`${amcContracts.endDate} >= ${todayStr}`,
-          sql`${amcContracts.endDate} <= ${in30Days}`,
+          sql`${amcContracts.endDate} <= ${amcHorizon}`,
         ),
       )
-      .limit(10);
+      .limit(100);
 
+    const leadSet = new Set(amcSettings.reminderLeadDays);
     for (const amc of expiringAmcs) {
+      const daysLeft = Math.ceil((Date.parse(amc.endDate) - Date.parse(todayStr)) / 86_400_000);
+      if (!leadSet.has(daysLeft) && daysLeft > 30) continue;
+      const reminderKey = `amc_expiry:${amc.id}:${daysLeft <= 1 ? 1 : daysLeft <= 7 ? 7 : daysLeft <= 15 ? 15 : 30}:${todayStr.slice(0, 7)}`;
+      const insertedLog = await db
+        .insert(amcReminderLogs)
+        .values({
+          reminderKey,
+          entityType: 'amc_contract',
+          entityId: amc.id,
+          triggerDate: todayStr,
+          leadDays: daysLeft,
+        })
+        .onConflictDoNothing()
+        .returning({ id: amcReminderLogs.id });
+      if (insertedLog.length === 0) continue;
+
       pushForUsers(opsUsersAmc, {
         category: 'amc',
-        severity: 'warning',
-        title: `AMC Renewal Due: ${amc.contractNumber}`,
+        severity: daysLeft <= 7 ? 'critical' : 'warning',
+        title: `AMC Renewal Due (${daysLeft}d): ${amc.contractNumber}`,
         message: `Contract ${amc.contractNumber} expires on ${amc.endDate}. Schedule renewal follow-up.`,
-        actionPath: '/amc/expiring',
+        actionPath: '/amc/renewals',
+      });
+    }
+
+    const visitAlertUsers = recipientsForRoles(
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'service_manager', 'service_coordinator'],
+      (p) => p.amcVisitAlerts,
+    );
+    const dueAmcVisits = await db
+      .select({
+        id: amcVisits.id,
+        visitNumber: amcVisits.visitNumber,
+        scheduledDate: amcVisits.scheduledDate,
+        contractNumber: amcContracts.contractNumber,
+      })
+      .from(amcVisits)
+      .innerJoin(amcContracts, eq(amcVisits.amcContractId, amcContracts.id))
+      .where(
+        and(
+          isNull(amcContracts.deletedAt),
+          eq(amcContracts.status, 'active'),
+          inArray(amcVisits.status, ['scheduled', 'assigned', 'rescheduled']),
+          lte(amcVisits.scheduledDate, in14Days),
+        ),
+      )
+      .limit(50);
+
+    for (const v of dueAmcVisits) {
+      const isOverdue = v.scheduledDate < todayStr;
+      if (!isOverdue && v.scheduledDate > todayStr) continue;
+      const reminderKey = `amc_visit:${v.id}:${isOverdue ? 'overdue' : 'due'}:${todayStr}`;
+      const insertedLog = await db
+        .insert(amcReminderLogs)
+        .values({
+          reminderKey,
+          entityType: 'amc_visit',
+          entityId: v.id,
+          triggerDate: todayStr,
+          leadDays: 0,
+        })
+        .onConflictDoNothing()
+        .returning({ id: amcReminderLogs.id });
+      if (insertedLog.length === 0) continue;
+
+      pushForUsers(visitAlertUsers, {
+        category: 'amc',
+        severity: isOverdue ? 'critical' : 'info',
+        title: `${isOverdue ? 'Overdue' : 'Due Today'} AMC Visit: ${v.visitNumber ?? v.contractNumber}`,
+        message: `Preventive service visit for ${v.contractNumber} scheduled on ${v.scheduledDate}.`,
+        actionPath: '/amc/visits',
       });
     }
 

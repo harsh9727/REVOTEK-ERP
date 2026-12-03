@@ -399,6 +399,9 @@ export interface ServiceComplaintDto {
   siteName: string;
   elevatorId: string | null;
   elevatorName: string | null;
+  amcContractId?: string | null;
+  amcContractNumber?: string | null;
+  amcCoverageOutcome?: string | null;
   severity: ComplaintSeverity;
   reportedByName: string;
   reportedByPhone: string;

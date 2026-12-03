@@ -358,6 +358,7 @@ export const createServiceComplaintSchema = z.object({
   customerId: z.string().uuid('Select a customer'),
   siteId: z.string().uuid('Select a site'),
   elevatorId: optionalUuidSchema,
+  amcContractId: optionalUuidSchema,
   severity: z.enum(COMPLAINT_SEVERITIES).default('high'),
   reportedByName: z.string().trim().min(2).max(150),
   reportedByPhone: z.string().trim().min(7).max(30),

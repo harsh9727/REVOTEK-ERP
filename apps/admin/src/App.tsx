@@ -8,7 +8,14 @@ import { RolesPermissionsPage } from '@/features/admin/RolesPermissionsPage';
 import { SystemSettingsPage } from '@/features/admin/SystemSettingsPage';
 import { UsersManagementPage } from '@/features/admin/UsersManagementPage';
 import { WorkflowsPage } from '@/features/admin/WorkflowsPage';
+import { AmcBillingPage } from '@/features/amc/AmcBillingPage';
+import { AmcCalendarPage } from '@/features/amc/AmcCalendarPage';
 import { AmcContractsPage } from '@/features/amc/AmcContractsPage';
+import { AmcDashboardPage } from '@/features/amc/AmcDashboardPage';
+import { AmcPackagesPage } from '@/features/amc/AmcPackagesPage';
+import { AmcRenewalsPage } from '@/features/amc/AmcRenewalsPage';
+import { AmcReportsPage } from '@/features/amc/AmcReportsPage';
+import { AmcSettingsPage } from '@/features/amc/AmcSettingsPage';
 import { AmcVisitsPage } from '@/features/amc/AmcVisitsPage';
 import { AttendancePage } from '@/features/attendance/AttendancePage';
 import { HolidaysPage } from '@/features/attendance/HolidaysPage';
@@ -150,12 +157,18 @@ export const IMPLEMENTED_PATHS = new Set([
   '/documents/folders',
   '/documents/reports',
   '/documents/settings',
+  '/amc/dashboard',
   '/amc/contracts',
   '/amc/active',
   '/amc/expiring',
   '/amc/expired',
+  '/amc/renewals',
   '/amc/visits',
+  '/amc/calendar',
+  '/amc/billing',
+  '/amc/packages',
   '/amc/reports',
+  '/amc/settings',
   '/inventory/items',
   '/inventory/categories',
   '/inventory/units',
@@ -855,6 +868,14 @@ export function App() {
             }
           />
           <Route
+            path="/amc/dashboard"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/amc/contracts"
             element={
               <RequirePermission permission="amc.read">
@@ -887,6 +908,14 @@ export function App() {
             }
           />
           <Route
+            path="/amc/renewals"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcRenewalsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/amc/visits"
             element={
               <RequirePermission permission="amc.read">
@@ -895,10 +924,42 @@ export function App() {
             }
           />
           <Route
+            path="/amc/calendar"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcCalendarPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/billing"
+            element={
+              <RequirePermission permission="amc.billing.manage">
+                <AmcBillingPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/packages"
+            element={
+              <RequirePermission permission="amc.read">
+                <AmcPackagesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/amc/reports"
             element={
               <RequirePermission permission="amc.export">
-                <AmcContractsPage mode="reports" />
+                <AmcReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/amc/settings"
+            element={
+              <RequirePermission permission="amc.settings.manage">
+                <AmcSettingsPage />
               </RequirePermission>
             }
           />

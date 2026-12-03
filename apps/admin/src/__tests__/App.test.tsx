@@ -1873,4 +1873,185 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('Elevators')).toBeTruthy();
     });
   });
+
+  it('renders Enterprise AMC Dashboard, Packages, Renewals Pipeline, Billing Milestones & Settings pages', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/amc/dashboard') {
+        return {
+          success: true,
+          data: {
+            kpis: {
+              activeContracts: 14,
+              expiring30: 2,
+              expiring60: 4,
+              expiring90: 6,
+              expiredContracts: 1,
+              pendingApprovalContracts: 1,
+              totalCoveredElevators: 38,
+              activeContractValue: 1850000,
+              monthlyRecurringRevenue: 154166,
+              pendingVisits: 22,
+              overdueVisits: 3,
+              completedVisitsThisMonth: 19,
+              pmCompliancePercent: 92,
+              renewalRatePercent: 88,
+              pendingBillingAmount: 420000,
+              collectedAmountThisMonth: 310000,
+            },
+            contractsByPlanType: [],
+            contractsByStatus: [],
+            monthlyVisitsTrend: [{ month: '2026-11', scheduled: 24, completed: 22, missed: 1 }],
+            monthlyRevenueTrend: [{ month: '2026-11', invoiced: 350000, collected: 310000 }],
+            technicianWorkload: [],
+            upcomingExpirations: [],
+            overdueVisitsList: [],
+            topProfitableContracts: [],
+          },
+          meta: { requestId: 'req-amc-dash' },
+        };
+      }
+      if (url === '/amc/packages') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'pkg-1',
+              code: 'COMP-STD',
+              name: 'Comprehensive Gold AMC',
+              planType: 'comprehensive',
+              defaultBillingFrequency: 'quarterly',
+              defaultVisitFrequency: 'monthly',
+              defaultDurationMonths: 12,
+              defaultPricePerElevator: '36000.00',
+              defaultTaxRatePercent: '18.00',
+              sparePartsIncluded: true,
+              emergencyCalloutIncluded: true,
+              includedCalloutsCount: 0,
+              responseSlaHours: 2,
+              resolutionSlaHours: 12,
+              scopeSummary: 'All spares covered',
+              exclusionsSummary: null,
+              termsAndConditions: null,
+              defaultChecklistItems: [],
+              isActive: true,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-amc-pkgs' },
+        };
+      }
+      if (url === '/amc/renewals/queue') {
+        return {
+          success: true,
+          data: [
+            {
+              contractId: 'amc-ren-1',
+              contractNumber: 'AMC-2026-0099',
+              customerId: 'c-1',
+              customerName: 'Apex Residency',
+              siteName: 'Tower A',
+              planType: 'comprehensive',
+              endDate: '2026-12-20',
+              daysRemaining: 17,
+              currentValue: '180000.00',
+              elevatorCount: 4,
+              salesOwnerName: 'Rohan Mehta',
+              followupStatus: 'proposal_sent',
+              followupDate: '2026-12-10',
+              proposedValue: '198000.00',
+              lostReason: null,
+              notes: null,
+            },
+          ],
+          meta: { requestId: 'req-amc-ren' },
+        };
+      }
+      if (url === '/amc/billing/milestones') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'mil-1',
+              amcContractId: 'amc-1',
+              contractNumber: 'AMC-2026-0001',
+              customerId: 'c-1',
+              customerName: 'Horizon Towers',
+              milestoneNumber: 1,
+              milestoneLabel: 'Quarter 1 AMC Installment',
+              dueDate: '2026-01-01',
+              amountBeforeTax: '30000.00',
+              taxRatePercent: '18.00',
+              taxAmount: '5400.00',
+              totalAmount: '35400.00',
+              status: 'pending',
+              commercialDocumentId: null,
+              invoiceNumber: null,
+              invoiceStatus: null,
+              paidAmount: '0.00',
+              notes: null,
+            },
+          ],
+          meta: {
+            requestId: 'req-amc-bil',
+            pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/amc/settings') {
+        return {
+          success: true,
+          data: {
+            defaultTaxRatePercent: 18,
+            defaultResponseSlaHours: 4,
+            defaultResolutionSlaHours: 24,
+            defaultGraceDaysAfterExpiry: 7,
+            reminderLeadDays: [60, 30, 15, 7, 1],
+            autoGenerateVisitsOnActivation: true,
+            autoDispatchTaskDaysBefore: 7,
+            skipSundaysOnSchedule: true,
+            skipCompanyHolidaysOnSchedule: true,
+            requireApprovalForDiscountPercentAbove: 15,
+            defaultScheduleMode: 'per_elevator',
+            defaultTermsAndConditions: 'Standard Revotek AMC Terms',
+          },
+          meta: { requestId: 'req-amc-set' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-amc-lookup' } };
+    });
+
+    const dash = renderWithProviders(<App />, { initialEntries: ['/amc/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByText('AMC Operations & Revenue Dashboard')).toBeTruthy();
+      expect(screen.getByText('92%')).toBeTruthy();
+    });
+    dash.unmount();
+
+    const pkgs = renderWithProviders(<App />, { initialEntries: ['/amc/packages'] });
+    await waitFor(() => {
+      expect(screen.getByText('Comprehensive Gold AMC')).toBeTruthy();
+      expect(screen.getByText('COMP-STD')).toBeTruthy();
+    });
+    pkgs.unmount();
+
+    const renewals = renderWithProviders(<App />, { initialEntries: ['/amc/renewals'] });
+    await waitFor(() => {
+      expect(screen.getByText('AMC Renewals Pipeline')).toBeTruthy();
+      expect(screen.getByText('AMC-2026-0099')).toBeTruthy();
+    });
+    renewals.unmount();
+
+    const billing = renderWithProviders(<App />, { initialEntries: ['/amc/billing'] });
+    await waitFor(() => {
+      expect(screen.getByText('AMC Billing & Milestones')).toBeTruthy();
+      expect(screen.getByText(/Quarter 1 AMC Installment/)).toBeTruthy();
+    });
+    billing.unmount();
+
+    renderWithProviders(<App />, { initialEntries: ['/amc/settings'] });
+    await waitFor(() => {
+      expect(screen.getByText('AMC Module Settings')).toBeTruthy();
+      expect(screen.getByText('Save AMC Settings')).toBeTruthy();
+    });
+  });
 });

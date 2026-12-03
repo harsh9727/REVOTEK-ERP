@@ -20,6 +20,9 @@ export const createExpenseSchema = z.object({
   vendorName: z.string().trim().min(2, 'Vendor / payee required').max(160),
   amount: z.number().positive('Expense amount must be positive'),
   description: z.string().trim().min(3, 'Description is required').max(600),
+  amcContractId: z.string().uuid().nullable().optional(),
+  amcVisitId: z.string().uuid().nullable().optional(),
+  taskId: z.string().uuid().nullable().optional(),
 });
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 
@@ -67,6 +70,10 @@ export interface ExpenseItem {
   amount: string;
   description: string;
   status: ExpenseStatus;
+  amcContractId?: string | null;
+  amcContractNumber?: string | null;
+  amcVisitId?: string | null;
+  taskId?: string | null;
   createdAt: string;
 }
 
