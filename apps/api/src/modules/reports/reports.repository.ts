@@ -547,6 +547,49 @@ export const reportsRepository = {
         };
       }
 
+      case 'customers': {
+        const rows = await db
+          .select({
+            customerCode: customers.customerCode,
+            companyName: customers.companyName,
+            customerType: customers.customerType,
+            customerStatus: customers.customerStatus,
+            primaryPhone: customers.primaryPhone,
+            city: sql<string>`COALESCE(${customers.city}, '-')`,
+            state: sql<string>`COALESCE(${customers.state}, '-')`,
+            accountManager: sql<string>`COALESCE(${employees.fullName}, 'Unassigned')`,
+          })
+          .from(customers)
+          .leftJoin(employees, eq(customers.accountManagerEmployeeId, employees.id))
+          .where(isNull(customers.deletedAt))
+          .orderBy(desc(customers.createdAt))
+          .limit(300);
+
+        return {
+          domain,
+          title: 'Customer 360 Master Report',
+          description: 'Registered customer accounts, operational status, segment distribution, and account managers.',
+          columns: [
+            { key: 'customerCode', header: 'Code' },
+            { key: 'companyName', header: 'Customer' },
+            { key: 'customerType', header: 'Segment' },
+            { key: 'customerStatus', header: 'Status' },
+            { key: 'primaryPhone', header: 'Phone' },
+            { key: 'city', header: 'City' },
+            { key: 'state', header: 'State' },
+            { key: 'accountManager', header: 'Account Manager' },
+          ],
+          rows,
+          summary: [
+            { label: 'Total Customers', value: String(rows.length) },
+            {
+              label: 'Active',
+              value: String(rows.filter((r) => r.customerStatus === 'active').length),
+            },
+          ],
+        };
+      }
+
       case 'sales': {
         const [rows, oppSummary] = await Promise.all([
           db

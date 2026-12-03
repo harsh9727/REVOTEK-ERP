@@ -92,6 +92,11 @@ import {
   recordCrmAuditEntry,
   resolveCrmAccessScope,
 } from '../crm/crm.scope.js';
+import {
+  assertCanAccessCustomerRecord,
+  recordCustomerActivity,
+  resolveCustomerAccessScope,
+} from '../customers/customers.scope.js';
 import { assertReadableEmployee, assertSelfOrHr, resolveHrAccessScope } from '../hr/hr.scope.js';
 
 export interface CrudActorMeta {
@@ -843,16 +848,33 @@ export const crudOpsService = {
   },
 
   // -------- Customers / Contacts / Sites / Elevators --------
-  async getCustomerById(customerId: string) {
+  async getCustomerById(customerId: string, auth?: AuthContext) {
     const db = getDb();
     const [row] = await db.select().from(customers).where(eq(customers.id, customerId)).limit(1);
     if (!row || row.deletedAt) throw new NotFoundError('Customer not found.');
+    if (auth) {
+      const scope = await resolveCustomerAccessScope(auth);
+      assertCanAccessCustomerRecord(scope, row);
+      if (!scope.canViewTaxIdentity) {
+        return {
+          ...row,
+          gstin: row.gstin ? `****${row.gstin.slice(-4)}` : null,
+          pan: row.pan ? `****${row.pan.slice(-3)}` : null,
+          businessRegDetails: row.businessRegDetails ? 'RESTRICTED' : null,
+        };
+      }
+    }
     return row;
   },
 
   async updateCustomer(customerId: string, input: UpdateCustomerInput, meta: CrudActorMeta) {
     const db = getDb();
-    const existing = await this.getCustomerById(customerId);
+    const [existing] = await db.select().from(customers).where(eq(customers.id, customerId)).limit(1);
+    if (!existing || existing.deletedAt) throw new NotFoundError('Customer not found.');
+    if (meta.auth) {
+      const scope = await resolveCustomerAccessScope(meta.auth);
+      assertCanAccessCustomerRecord(scope, existing);
+    }
     if (input.primaryPhone !== undefined && input.primaryPhone !== existing.primaryPhone) {
       const [dup] = await db
         .select({ id: customers.id })
@@ -863,27 +885,42 @@ export const crudOpsService = {
         throw new ConflictError('Another customer with this primary phone already exists.');
       }
     }
+    const effectiveCommAddr =
+      input.sameAsBillingAddress === true
+        ? input.billingAddress !== undefined
+          ? input.billingAddress || null
+          : existing.billingAddress
+        : input.communicationAddress !== undefined
+          ? input.communicationAddress || null
+          : undefined;
+
     const [updated] = await db
       .update(customers)
       .set({
         ...(input.companyName !== undefined ? { companyName: input.companyName } : {}),
         ...(input.customerType !== undefined ? { customerType: input.customerType } : {}),
+        ...(input.customerCategory !== undefined ? { customerCategory: input.customerCategory || null } : {}),
         ...(input.customerStatus !== undefined ? { customerStatus: input.customerStatus } : {}),
+        ...(input.registrationDate !== undefined ? { registrationDate: input.registrationDate || null } : {}),
+        ...(input.contactPersonName !== undefined ? { contactPersonName: input.contactPersonName || null } : {}),
+        ...(input.contactDesignation !== undefined ? { contactDesignation: input.contactDesignation || null } : {}),
         ...(input.gstin !== undefined ? { gstin: input.gstin || null } : {}),
         ...(input.pan !== undefined ? { pan: input.pan || null } : {}),
+        ...(input.businessRegDetails !== undefined ? { businessRegDetails: input.businessRegDetails || null } : {}),
+        ...(input.taxCategory !== undefined ? { taxCategory: input.taxCategory || null } : {}),
         ...(input.primaryPhone !== undefined ? { primaryPhone: input.primaryPhone } : {}),
         ...(input.alternatePhone !== undefined ? { alternatePhone: input.alternatePhone || null } : {}),
         ...(input.whatsappNumber !== undefined ? { whatsappNumber: input.whatsappNumber || null } : {}),
         ...(input.email !== undefined ? { email: input.email || null } : {}),
-        ...(input.billingAddress !== undefined
-          ? { billingAddress: input.billingAddress || null }
-          : {}),
-        ...(input.communicationAddress !== undefined
-          ? { communicationAddress: input.communicationAddress || null }
-          : {}),
+        ...(input.alternateEmail !== undefined ? { alternateEmail: input.alternateEmail || null } : {}),
+        ...(input.preferredMethod !== undefined ? { preferredMethod: input.preferredMethod } : {}),
+        ...(input.billingAddress !== undefined ? { billingAddress: input.billingAddress || null } : {}),
+        ...(effectiveCommAddr !== undefined ? { communicationAddress: effectiveCommAddr } : {}),
+        ...(input.sameAsBillingAddress !== undefined ? { sameAsBillingAddress: input.sameAsBillingAddress } : {}),
         ...(input.city !== undefined ? { city: input.city || null } : {}),
         ...(input.state !== undefined ? { state: input.state || null } : {}),
         ...(input.postalCode !== undefined ? { postalCode: input.postalCode || null } : {}),
+        ...(input.country !== undefined ? { country: input.country || 'India' } : {}),
         ...(input.accountManagerEmployeeId !== undefined
           ? { accountManagerEmployeeId: input.accountManagerEmployeeId || null }
           : {}),
@@ -902,6 +939,14 @@ export const crudOpsService = {
       entityId: customerId,
       beforeData: existing,
       afterData: updated,
+    });
+    await recordCustomerActivity({
+      customerId,
+      entityType: 'customer',
+      entityId: customerId,
+      action: 'customer.updated',
+      remarks: 'Updated customer master details',
+      actorUserId: meta.actorUserId,
     });
     return updated;
   },
@@ -956,27 +1001,37 @@ export const crudOpsService = {
       .where(eq(customerContacts.id, contactId))
       .limit(1);
     if (!existing) throw new NotFoundError('Customer contact not found.');
-    const [updated] = await db
-      .update(customerContacts)
-      .set({
-        ...(input.customerId !== undefined ? { customerId: input.customerId } : {}),
-        ...(input.siteId !== undefined ? { siteId: input.siteId || null } : {}),
-        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
-        ...(input.designation !== undefined ? { designation: input.designation || null } : {}),
-        ...(input.department !== undefined ? { department: input.department || null } : {}),
-        ...(input.phone !== undefined ? { phone: input.phone } : {}),
-        ...(input.alternatePhone !== undefined ? { alternatePhone: input.alternatePhone || null } : {}),
-        ...(input.whatsappNumber !== undefined ? { whatsappNumber: input.whatsappNumber || null } : {}),
-        ...(input.email !== undefined ? { email: input.email || null } : {}),
-        ...(input.preferredMethod !== undefined ? { preferredMethod: input.preferredMethod } : {}),
-        ...(input.isPrimary !== undefined ? { isPrimary: input.isPrimary } : {}),
-        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-        ...(input.remarks !== undefined ? { remarks: input.remarks || null } : {}),
-        updatedBy: meta.actorUserId,
-        updatedAt: new Date(),
-      })
-      .where(eq(customerContacts.id, contactId))
-      .returning();
+    const targetCustomerId = input.customerId ?? existing.customerId;
+    const updated = await db.transaction(async (tx) => {
+      if (input.isPrimary === true) {
+        await tx
+          .update(customerContacts)
+          .set({ isPrimary: false, updatedBy: meta.actorUserId, updatedAt: new Date() })
+          .where(eq(customerContacts.customerId, targetCustomerId));
+      }
+      const [row] = await tx
+        .update(customerContacts)
+        .set({
+          ...(input.customerId !== undefined ? { customerId: input.customerId } : {}),
+          ...(input.siteId !== undefined ? { siteId: input.siteId || null } : {}),
+          ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+          ...(input.designation !== undefined ? { designation: input.designation || null } : {}),
+          ...(input.department !== undefined ? { department: input.department || null } : {}),
+          ...(input.phone !== undefined ? { phone: input.phone } : {}),
+          ...(input.alternatePhone !== undefined ? { alternatePhone: input.alternatePhone || null } : {}),
+          ...(input.whatsappNumber !== undefined ? { whatsappNumber: input.whatsappNumber || null } : {}),
+          ...(input.email !== undefined ? { email: input.email || null } : {}),
+          ...(input.preferredMethod !== undefined ? { preferredMethod: input.preferredMethod } : {}),
+          ...(input.isPrimary !== undefined ? { isPrimary: input.isPrimary } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          ...(input.remarks !== undefined ? { remarks: input.remarks || null } : {}),
+          updatedBy: meta.actorUserId,
+          updatedAt: new Date(),
+        })
+        .where(eq(customerContacts.id, contactId))
+        .returning();
+      return row;
+    });
     await recordAuditEvent({
       ...meta,
       action: 'customers.contact_update',
@@ -984,6 +1039,14 @@ export const crudOpsService = {
       entityId: contactId,
       beforeData: existing,
       afterData: updated,
+    });
+    await recordCustomerActivity({
+      customerId: targetCustomerId,
+      entityType: 'customer_contact',
+      entityId: contactId,
+      action: 'contact.updated',
+      remarks: `Updated contact ${updated?.fullName ?? existing.fullName}`,
+      actorUserId: meta.actorUserId,
     });
     return updated;
   },

@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  APP_CONSTANTS,
   createServiceHistorySchema,
   type CreateServiceHistoryInput,
   type ElevatorItem,
@@ -9,13 +10,19 @@ import {
   type EmployeeItem,
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
-import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
+import { useForm, type Resolver } from 'react-hook-form';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import {
+  DataTable,
+  type DataTableColumn,
+  type DataTableQueryState,
+  type FilterValuesMap,
+} from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextareaField, TextInputField } from '@/components/shared/FormFields';
 import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
-import { useRecordDownload } from '@/components/shared/useCrudHelpers';
+import { useConfirmDeleteState } from '@/components/shared/useCrudHelpers';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -35,16 +42,43 @@ export function ServiceHistoryPage() {
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<ElevatorServiceHistoryItem | null>(null);
   const [viewing, setViewing] = React.useState<ElevatorServiceHistoryItem | null>(null);
-  const handleRecordDownload = useRecordDownload();
+
+  const [queryState, setQueryState] = React.useState<DataTableQueryState>({
+    page: 1,
+    pageSize: APP_CONSTANTS.defaultPageSize,
+    search: '',
+    status: 'all',
+    fromDate: '',
+    toDate: '',
+    sortBy: 'serviceDate',
+    sortOrder: 'desc',
+  });
+  const [filterValues, setFilterValues] = React.useState<FilterValuesMap>({
+    elevatorId: 'all',
+  });
 
   const historyQuery = useQuery({
-    queryKey: ['customers', 'service-history'],
-    queryFn: () => apiGet<ElevatorServiceHistoryItem[]>('/customers/service-history'),
+    queryKey: ['customers', 'service-history', queryState, filterValues],
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      apiGet<ElevatorServiceHistoryItem[]>(
+        '/customers/service-history',
+        {
+          page: queryState.page,
+          pageSize: queryState.pageSize,
+          search: queryState.search || undefined,
+          elevatorId:
+            typeof filterValues.elevatorId === 'string' && filterValues.elevatorId !== 'all'
+              ? filterValues.elevatorId
+              : undefined,
+        },
+        { signal },
+      ),
   });
 
   const elevatorsQuery = useQuery({
-    queryKey: ['customers', 'elevators'],
-    queryFn: () => apiGet<ElevatorItem[]>('/customers/elevators'),
+    queryKey: ['customers', 'elevators', 'lookup'],
+    queryFn: () => apiGet<ElevatorItem[]>('/customers/elevators', { page: 1, pageSize: 100 }),
   });
 
   const employeesQuery = useQuery({
@@ -52,8 +86,15 @@ export function ServiceHistoryPage() {
     queryFn: () => apiGet<EmployeeItem[]>('/hr/employees', { page: 1, pageSize: 100 }),
   });
 
+  const deleteState = useConfirmDeleteState<ElevatorServiceHistoryItem>({
+    buildUrl: (s) => `/customers/service-history/${s.id}`,
+    invalidateKeys: [['customers', 'service-history']],
+    successTitle: 'Service log deleted',
+    buildSuccessMessage: (s) => `${s.serviceType} (${s.serviceDate}) was removed.`,
+  });
+
   const form = useForm<CreateServiceHistoryInput>({
-    resolver: zodResolver(createServiceHistorySchema),
+    resolver: zodResolver(createServiceHistorySchema) as unknown as Resolver<CreateServiceHistoryInput>,
     defaultValues: {
       elevatorId: '',
       serviceDate: new Date().toISOString().slice(0, 10),
@@ -88,7 +129,7 @@ export function ServiceHistoryPage() {
       render: (r) => (
         <div>
           <p className="font-medium">{r.elevatorCode} — {r.elevatorName}</p>
-          <p className="text-xs text-muted-foreground">{r.siteName}</p>
+          <p className="text-xs text-muted-foreground">{r.siteName}{r.customerName ? ` • ${r.customerName}` : ''}</p>
         </div>
       ),
     },
@@ -104,9 +145,23 @@ export function ServiceHistoryPage() {
         description="Chronological maintenance, repair, and parts replacement logs per elevator unit."
         actions={
           hasPermission('elevators.create') ? (
-            <Button type="button" onClick={() => setOpen(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                form.reset({
+                  elevatorId: '',
+                  serviceDate: new Date().toISOString().slice(0, 10),
+                  serviceType: 'Routine Preventive Maintenance',
+                  technicianEmployeeId: null,
+                  summary: '',
+                  partsReplaced: '',
+                });
+                setOpen(true);
+              }}
+            >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Log Service Entry
+              Log Service Work
             </Button>
           ) : null
         }
@@ -116,9 +171,32 @@ export function ServiceHistoryPage() {
         data={historyQuery.data?.data ?? []}
         columns={columns}
         isLoading={historyQuery.isLoading}
+        isFetching={historyQuery.isFetching}
         isError={historyQuery.isError}
         errorMessage={historyQuery.error?.message}
         onRetry={() => void historyQuery.refetch()}
+        onRefresh={() => void historyQuery.refetch()}
+        searchPlaceholder="Search elevator, site, service type, or summary..."
+        queryState={queryState}
+        onQueryChange={setQueryState}
+        totalItems={historyQuery.data?.meta.pagination?.totalItems ?? 0}
+        filterConfig={[
+          {
+            key: 'elevatorId',
+            label: 'Elevator',
+            type: 'select',
+            allLabel: 'All Elevators',
+            options: (elevatorsQuery.data?.data ?? []).map((e) => ({
+              value: e.id,
+              label: `${e.elevatorCode} — ${e.elevatorName}`,
+            })),
+          },
+        ]}
+        filterValues={filterValues}
+        onFilterValuesChange={(next) => {
+          setFilterValues(next);
+          setQueryState((p) => ({ ...p, page: 1 }));
+        }}
         crudActions={{
           onView: (r) => setViewing(r),
           onEdit: (r) => {
@@ -127,20 +205,19 @@ export function ServiceHistoryPage() {
               elevatorId: r.elevatorId,
               serviceDate: r.serviceDate,
               serviceType: r.serviceType,
-              technicianEmployeeId: null,
+              technicianEmployeeId: r.technicianEmployeeId ?? null,
               summary: r.summary,
               partsReplaced: r.partsReplaced ?? '',
             });
             setOpen(true);
           },
-          canEdit: hasPermission('elevators.create'),
-          onDownload: (r, format) =>
-            handleRecordDownload('service_history', r.id, format, `${r.elevatorCode}_Service_${r.serviceDate}`),
-          canDownload: hasPermission('elevators.read'),
+          canEdit: hasPermission('elevators.update') || hasPermission('elevators.create'),
+          onDelete: (r) => deleteState.setTarget(r),
+          canDelete: hasPermission('elevators.delete') || hasPermission('customers.delete'),
         }}
-        exportFilename="revotek-elevator-service-history"
-        emptyTitle="No service history entries"
-        emptyDescription="Log preventive maintenance, breakdown repairs, or modernization milestones."
+        exportFilename="revotek-service-history"
+        emptyTitle="No service logs"
+        emptyDescription="Preventive visits and breakdown repairs appear here."
       />
 
       <Dialog
@@ -150,18 +227,16 @@ export function ServiceHistoryPage() {
           if (!next) setEditing(null);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>
-              {editing ? `Edit Service Log (${editing.elevatorCode})` : 'Log Elevator Service Entry'}
-            </DialogTitle>
-            <DialogDescription>Record work completed and components replaced.</DialogDescription>
+            <DialogTitle>{editing ? 'Edit Service Log' : 'Record Elevator Service Log'}</DialogTitle>
+            <DialogDescription>Document field maintenance, parts replaced, and technician sign-off.</DialogDescription>
           </DialogHeader>
           <form onSubmit={form.handleSubmit((vals) => createMutation.mutate(vals))} className="space-y-4">
             <SelectField
               control={form.control}
               name="elevatorId"
-              label="Elevator"
+              label="Elevator Unit"
               required
               options={(elevatorsQuery.data?.data ?? []).map((e) => ({
                 label: `${e.elevatorCode} — ${e.elevatorName} (${e.siteName})`,
@@ -185,7 +260,9 @@ export function ServiceHistoryPage() {
             <TextareaField control={form.control} name="partsReplaced" label="Parts Replaced" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={createMutation.isPending}>Save Log</Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending ? 'Saving...' : 'Save Service Log'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -193,25 +270,35 @@ export function ServiceHistoryPage() {
 
       <RecordDetailDialog
         open={Boolean(viewing)}
-        onOpenChange={(o) => !o && setViewing(null)}
-        title={viewing ? `Service Log — ${viewing.elevatorName}` : 'Service Details'}
-        subtitle={viewing ? `${viewing.elevatorCode} • ${viewing.serviceDate}` : undefined}
-        sections={
-          viewing
-            ? [
-                {
-                  title: 'Maintenance Summary',
-                  fields: [
-                    { label: 'Site', value: viewing.siteName },
-                    { label: 'Service Type', value: viewing.serviceType },
-                    { label: 'Technician', value: viewing.technicianName },
-                    { label: 'Parts Replaced', value: viewing.partsReplaced },
-                    { label: 'Work Summary', value: viewing.summary, span: 2 },
-                  ],
-                },
-              ]
-            : []
-        }
+        onOpenChange={(next) => { if (!next) setViewing(null); }}
+        title={viewing?.serviceType ?? 'Service Record'}
+        subtitle={viewing ? `${viewing.elevatorCode} — ${viewing.elevatorName}` : undefined}
+        sections={viewing ? [
+          {
+            title: 'Service Log Details',
+            fields: [
+              { label: 'Service Date', value: viewing.serviceDate },
+              { label: 'Elevator', value: `${viewing.elevatorCode} — ${viewing.elevatorName}` },
+              { label: 'Site', value: viewing.siteName },
+              { label: 'Customer', value: viewing.customerName },
+              { label: 'Service Type', value: viewing.serviceType },
+              { label: 'Technician', value: viewing.technicianName },
+              { label: 'Work Summary', value: viewing.summary, span: 2 },
+              { label: 'Parts Replaced', value: viewing.partsReplaced, span: 2 },
+            ],
+          },
+        ] : []}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteState.target)}
+        onOpenChange={(next) => { if (!next) deleteState.setTarget(null); }}
+        title="Delete service log"
+        description={`Remove ${deleteState.target?.serviceType ?? 'this service log'} (${deleteState.target?.serviceDate ?? ''})?`}
+        confirmLabel="Delete Log"
+        variant="destructive"
+        isLoading={deleteState.isDeleting}
+        onConfirm={deleteState.confirm}
       />
     </div>
   );

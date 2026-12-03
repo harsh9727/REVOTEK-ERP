@@ -1555,4 +1555,146 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('Meera Builders')).toBeTruthy();
     });
   });
+
+  it('renders Customer 360 Dashboard, Customers Master & Documents Vault cleanly', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url) => {
+      if (url === '/customers/dashboard') {
+        return {
+          success: true,
+          data: {
+            customers: {
+              total: 40,
+              active: 32,
+              potential: 4,
+              inactive: 2,
+              onHold: 1,
+              blacklisted: 1,
+              archived: 0,
+              newThisMonth: 5,
+              newThisYear: 18,
+              byType: [{ type: 'society', count: 16 }],
+              byCity: [{ city: 'Ahmedabad', count: 24 }],
+            },
+            sitesAndElevators: {
+              totalSites: 55,
+              activeSites: 52,
+              inactiveSites: 3,
+              totalBuildings: 78,
+              totalElevators: 110,
+              activeElevators: 102,
+              inactiveElevators: 8,
+            },
+            amc: {
+              customersWithActiveAmc: 26,
+              customersWithoutAmc: 6,
+              expiringAmcCustomers: 4,
+              expiredAmcCustomers: 2,
+              upcomingRenewals: 5,
+            },
+            financial: {
+              canViewFinance: true,
+              totalCustomerSales: 12500000,
+              totalInvoicedAmount: 8400000,
+              totalReceivedAmount: 7100000,
+              totalOutstandingAmount: 1300000,
+              advancePayments: 250000,
+              pendingPaymentsCount: 6,
+            },
+            service: {
+              totalComplaints: 18,
+              openComplaints: 3,
+              resolvedComplaints: 15,
+              pendingComplaints: 3,
+              totalServiceVisits: 140,
+              upcomingServiceVisits: 12,
+            },
+          },
+          meta: { requestId: 'req-cust-dash' },
+        };
+      }
+      if (url === '/customers') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'cust-100',
+              customerCode: 'CUST-0100',
+              companyName: 'Emerald Heights Society',
+              customerType: 'society',
+              customerStatus: 'active',
+              gstin: '24AABCE1234K1Z1',
+              primaryPhone: '9876540001',
+              email: 'admin@emeraldheights.in',
+              city: 'Ahmedabad',
+              state: 'Gujarat',
+              isActive: true,
+              sitesCount: 2,
+              elevatorsCount: 4,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-cust-list',
+            pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/customers/documents') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'doc-1',
+              documentCode: 'CDOC-0001',
+              customerId: 'cust-100',
+              customerName: 'Emerald Heights Society',
+              siteId: null,
+              siteName: null,
+              elevatorId: null,
+              mediaAssetId: 'media-1',
+              category: 'agreement',
+              documentName: 'Signed Society AMC Agreement',
+              originalFilename: 'amc-2026.pdf',
+              mimeType: 'application/pdf',
+              bytes: 204800,
+              expiryDate: '2027-03-31',
+              status: 'active',
+              isConfidential: false,
+              remarks: null,
+              uploadedByName: 'CEO Admin',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-cust-docs',
+            pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-cust-lookup' } };
+    });
+
+    const dashRender = renderWithProviders(<App />, { initialEntries: ['/customers/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByText('Customer 360° Command Dashboard')).toBeTruthy();
+      expect(screen.getByText('Total Customers')).toBeTruthy();
+      expect(screen.getByText('AMC Portfolio')).toBeTruthy();
+    });
+    dashRender.unmount();
+
+    const listRender = renderWithProviders(<App />, { initialEntries: ['/customers'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'All Customers' })).toBeTruthy();
+      expect(screen.getByText('Emerald Heights Society')).toBeTruthy();
+      expect(screen.getByText('CUST-0100')).toBeTruthy();
+    });
+    listRender.unmount();
+
+    renderWithProviders(<App />, { initialEntries: ['/customers/documents'] });
+    await waitFor(() => {
+      expect(screen.getByText('Customer Documents Vault')).toBeTruthy();
+      expect(screen.getByText('Signed Society AMC Agreement')).toBeTruthy();
+      expect(screen.getByText('CDOC-0001')).toBeTruthy();
+    });
+  });
 });

@@ -12,6 +12,7 @@ import { users } from './identity.js';
 
 export const notificationCategoryEnum = pgEnum('notification_category', [
   'amc',
+  'customer',
   'task',
   'inventory',
   'finance',

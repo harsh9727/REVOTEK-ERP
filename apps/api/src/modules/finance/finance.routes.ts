@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAnyPermission, requireAuth, requirePermission } from '../../middleware/auth.js';
 import {
   createExpenseCategoryController,
   createExpenseController,
@@ -25,7 +25,11 @@ export function createFinanceRouter(): Router {
   router.patch('/expenses/:id/decision', requirePermission('expenses.approve'), decideExpenseController);
 
   router.get('/customer-payments', requirePermission('payments.read'), listCustomerPaymentsController);
-  router.post('/customer-payments', requirePermission('expenses.approve'), recordCustomerPaymentController);
+  router.post(
+    '/customer-payments',
+    requireAnyPermission(['invoices.approve', 'expenses.approve']),
+    recordCustomerPaymentController,
+  );
 
   router.get('/supplier-payments', requirePermission('payments.read'), listSupplierPaymentsController);
   router.post('/supplier-payments', requirePermission('expenses.approve'), recordSupplierPaymentController);

@@ -11,6 +11,7 @@ export * from './tasks-field.js';
 export * from './crm.js';
 export * from './crm-ops.js';
 export * from './customers.js';
+export * from './customers-ops.js';
 export * from './documents.js';
 export * from './amc.js';
 export * from './inventory.js';

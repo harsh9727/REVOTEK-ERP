@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const NOTIFICATION_CATEGORIES = [
   'amc',
+  'customer',
   'task',
   'inventory',
   'finance',
@@ -19,6 +20,7 @@ export const REPORT_DOMAINS = [
   'payroll',
   'tasks',
   'crm',
+  'customers',
   'sales',
   'amc',
   'inventory',

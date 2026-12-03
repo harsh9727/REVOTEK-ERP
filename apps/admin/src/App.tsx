@@ -19,7 +19,12 @@ import { LoginPage } from '@/features/auth/LoginPage';
 import { CrmFollowUpsPage } from '@/features/crm/CrmFollowUpsPage';
 import { CrmLeadsPage } from '@/features/crm/CrmLeadsPage';
 import { CrmSourcesPage } from '@/features/crm/CrmSourcesPage';
+import { CustomerActivityPage } from '@/features/customers/CustomerActivityPage';
 import { CustomerContactsPage } from '@/features/customers/CustomerContactsPage';
+import { CustomerDashboardPage } from '@/features/customers/CustomerDashboardPage';
+import { CustomerDocumentsPage } from '@/features/customers/CustomerDocumentsPage';
+import { CustomerReportsPage } from '@/features/customers/CustomerReportsPage';
+import { CustomerSettingsPage } from '@/features/customers/CustomerSettingsPage';
 import { CustomersPage } from '@/features/customers/CustomersPage';
 import { ElevatorsPage } from '@/features/customers/ElevatorsPage';
 import { ServiceHistoryPage } from '@/features/customers/ServiceHistoryPage';
@@ -110,11 +115,18 @@ export const IMPLEMENTED_PATHS = new Set([
   '/crm/lost',
   '/crm/reports',
   '/crm/settings',
+  '/customers/dashboard',
   '/customers',
+  '/customers/active',
+  '/customers/inactive',
   '/customers/contacts',
   '/customers/sites',
   '/customers/elevators',
   '/customers/service-history',
+  '/customers/documents',
+  '/customers/activity',
+  '/customers/reports',
+  '/customers/settings',
   '/documents/estimates',
   '/documents/contracts',
   '/documents/invoices',
@@ -579,10 +591,34 @@ export function App() {
             }
           />
           <Route
+            path="/customers/dashboard"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomerDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/customers"
             element={
               <RequirePermission permission="customers.read">
-                <CustomersPage />
+                <CustomersPage mode="all" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/active"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomersPage mode="active" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/inactive"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomersPage mode="inactive" />
               </RequirePermission>
             }
           />
@@ -615,6 +651,38 @@ export function App() {
             element={
               <RequirePermission permission="elevators.read">
                 <ServiceHistoryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/documents"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomerDocumentsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/activity"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomerActivityPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/reports"
+            element={
+              <RequirePermission permission="customers.read">
+                <CustomerReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/customers/settings"
+            element={
+              <RequirePermission permission="customers.settings.manage">
+                <CustomerSettingsPage />
               </RequirePermission>
             }
           />

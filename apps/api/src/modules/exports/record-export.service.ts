@@ -17,6 +17,7 @@ import {
   crmEnquiries,
   crmOpportunities,
   customerContacts,
+  customerDocuments,
   customerPayments,
   customers,
   departments,
@@ -54,6 +55,7 @@ import {
   recruitmentJobs,
   salaryAdvances,
   salaryStructures,
+  serviceComplaints,
   shifts,
   sites,
   skills,
@@ -80,6 +82,10 @@ import {
   type HrAccessScope,
 } from '../hr/hr.scope.js';
 import { assertCanAccessCrmRecord, resolveCrmAccessScope } from '../crm/crm.scope.js';
+import {
+  assertCanAccessCustomerRecord,
+  resolveCustomerAccessScope,
+} from '../customers/customers.scope.js';
 import { tasksService } from '../tasks/tasks.service.js';
 import { renderRecordExportPdf } from './record-export-pdf.js';
 
@@ -1857,22 +1863,80 @@ export const recordExportService = {
 
     if (entityType === 'customer') {
       assertPerm(auth, ['customers.read']);
+      const scope = await resolveCustomerAccessScope(auth);
       const [row] = await db.select().from(customers).where(eq(customers.id, id)).limit(1);
       if (!row || row.deletedAt) throw new NotFoundError('Customer not found');
-      const [contacts, siteRows, amcRows, docRows, accMgrRow] = await Promise.all([
-        db.select().from(customerContacts).where(eq(customerContacts.customerId, id)),
-        db.select().from(sites).where(and(eq(sites.customerId, id), isNull(sites.deletedAt))),
-        db.select().from(amcContracts).where(and(eq(amcContracts.customerId, id), isNull(amcContracts.deletedAt))).orderBy(desc(amcContracts.endDate)),
-        db.select().from(commercialDocuments).where(and(eq(commercialDocuments.customerId, id), isNull(commercialDocuments.deletedAt))).orderBy(desc(commercialDocuments.issueDate)),
-        row.accountManagerEmployeeId
-          ? db.select({ fullName: employees.fullName }).from(employees).where(eq(employees.id, row.accountManagerEmployeeId)).limit(1)
-          : Promise.resolve([]),
-      ]);
+      assertCanAccessCustomerRecord(scope, row);
+
+      const [contacts, siteRows, amcRows, docRows, payRows, complaintRows, custDocRows, accMgrRow] =
+        await Promise.all([
+          db.select().from(customerContacts).where(eq(customerContacts.customerId, id)),
+          db.select().from(sites).where(and(eq(sites.customerId, id), isNull(sites.deletedAt))),
+          db
+            .select()
+            .from(amcContracts)
+            .where(and(eq(amcContracts.customerId, id), isNull(amcContracts.deletedAt)))
+            .orderBy(desc(amcContracts.endDate)),
+          scope.canViewFinance
+            ? db
+                .select()
+                .from(commercialDocuments)
+                .where(and(eq(commercialDocuments.customerId, id), isNull(commercialDocuments.deletedAt)))
+                .orderBy(desc(commercialDocuments.issueDate))
+            : Promise.resolve([]),
+          scope.canViewFinance
+            ? db
+                .select()
+                .from(customerPayments)
+                .where(eq(customerPayments.customerId, id))
+                .orderBy(desc(customerPayments.paymentDate))
+            : Promise.resolve([]),
+          db
+            .select()
+            .from(serviceComplaints)
+            .where(eq(serviceComplaints.customerId, id))
+            .orderBy(desc(serviceComplaints.reportedAt))
+            .limit(50),
+          db
+            .select()
+            .from(customerDocuments)
+            .where(
+              scope.canViewConfidentialDocs
+                ? eq(customerDocuments.customerId, id)
+                : and(eq(customerDocuments.customerId, id), eq(customerDocuments.isConfidential, false)),
+            )
+            .limit(50),
+          row.accountManagerEmployeeId
+            ? db
+                .select({ fullName: employees.fullName })
+                .from(employees)
+                .where(eq(employees.id, row.accountManagerEmployeeId))
+                .limit(1)
+            : Promise.resolve([]),
+        ]);
       const siteIds = siteRows.map((s) => s.id);
       const elevatorRows =
         siteIds.length > 0
-          ? await db.select().from(elevators).where(and(inArray(elevators.siteId, siteIds), isNull(elevators.deletedAt)))
+          ? await db
+              .select()
+              .from(elevators)
+              .where(and(inArray(elevators.siteId, siteIds), isNull(elevators.deletedAt)))
           : [];
+      const elevIds = elevatorRows.map((e) => e.id);
+      const serviceLogs =
+        elevIds.length > 0
+          ? await db
+              .select()
+              .from(elevatorServiceHistory)
+              .where(inArray(elevatorServiceHistory.elevatorId, elevIds))
+              .orderBy(desc(elevatorServiceHistory.serviceDate))
+              .limit(40)
+          : [];
+
+      const totalInvoiced = docRows
+        .filter((d) => d.documentType === 'invoice' && d.status !== 'cancelled')
+        .reduce((s, d) => s + Number(d.totalAmount || 0), 0);
+      const totalPaid = payRows.reduce((s, p) => s + Number(p.amount || 0), 0);
 
       const doc = makeBaseDoc(
         'customer',
@@ -1891,16 +1955,47 @@ export const recordExportService = {
             { label: 'Company Name', value: row.companyName },
             { label: 'Customer Type', value: row.customerType },
             { label: 'Status', value: row.customerStatus },
-            { label: 'GSTIN', value: str(row.gstin) },
-            { label: 'PAN', value: str(row.pan) },
+            { label: 'Registration Date', value: str(row.registrationDate) },
+            {
+              label: 'GSTIN',
+              value: scope.canViewTaxIdentity
+                ? str(row.gstin)
+                : row.gstin
+                  ? `****${row.gstin.slice(-4)}`
+                  : 'N/A',
+            },
+            {
+              label: 'PAN',
+              value: scope.canViewTaxIdentity
+                ? str(row.pan)
+                : row.pan
+                  ? `****${row.pan.slice(-3)}`
+                  : 'N/A',
+            },
             { label: 'Primary Phone', value: row.primaryPhone },
             { label: 'Alternate Phone', value: str(row.alternatePhone) },
             { label: 'Email', value: str(row.email) },
             { label: 'Account Manager', value: str(accMgrRow[0]?.fullName) },
             { label: 'City / State', value: `${str(row.city)} / ${str(row.state)}` },
             { label: 'Billing Address', value: str(row.billingAddress) },
+            { label: 'Communication Address', value: str(row.communicationAddress) },
           ],
         },
+        ...(scope.canViewFinance
+          ? [
+              {
+                title: 'Financial Summary',
+                fields: [
+                  { label: 'Total Invoiced', value: formatMoney(totalInvoiced) },
+                  { label: 'Total Payments Received', value: formatMoney(totalPaid) },
+                  {
+                    label: 'Estimated Outstanding',
+                    value: formatMoney(Math.max(0, totalInvoiced - totalPaid)),
+                  },
+                ],
+              },
+            ]
+          : []),
       ];
       doc.tables = [
         {
@@ -1958,13 +2053,13 @@ export const recordExportService = {
           })),
         },
         {
-          title: 'AMC Contracts & Quotations',
-          sheetName: 'Contracts & Quotes',
+          title: scope.canViewFinance ? 'AMC Contracts & Commercial Docs' : 'AMC Contracts',
+          sheetName: 'AMC & Commercial',
           columns: [
             { header: 'Reference #', key: 'refNo' },
             { header: 'Category', key: 'category' },
             { header: 'Date / End', key: 'date' },
-            { header: 'Amount', key: 'amount' },
+            ...(scope.canViewFinance ? [{ header: 'Amount', key: 'amount' }] : []),
             { header: 'Status', key: 'status' },
           ],
           rows: [
@@ -1972,7 +2067,7 @@ export const recordExportService = {
               refNo: a.contractNumber,
               category: `AMC (${a.planType})`,
               date: `${a.startDate} to ${a.endDate}`,
-              amount: formatMoney(a.contractValue),
+              ...(scope.canViewFinance ? { amount: formatMoney(a.contractValue) } : {}),
               status: a.status,
             })),
             ...docRows.map((d) => ({
@@ -1984,6 +2079,52 @@ export const recordExportService = {
             })),
           ],
         },
+        {
+          title: 'Complaints & Service History',
+          sheetName: 'Service & Complaints',
+          columns: [
+            { header: 'Date', key: 'date' },
+            { header: 'Type / Severity', key: 'type' },
+            { header: 'Summary', key: 'summary' },
+            { header: 'Status', key: 'status' },
+          ],
+          rows: [
+            ...complaintRows.map((c) => ({
+              date: c.reportedAt.toISOString().slice(0, 10),
+              type: `Complaint (${c.severity})`,
+              summary: `${c.complaintNumber}: ${c.complaintTitle}`,
+              status: c.status,
+            })),
+            ...serviceLogs.map((s) => ({
+              date: s.serviceDate,
+              type: `Service (${s.serviceType})`,
+              summary: s.summary,
+              status: 'Completed',
+            })),
+          ],
+        },
+        ...(custDocRows.length > 0
+          ? [
+              {
+                title: 'Customer Documents',
+                sheetName: 'Documents',
+                columns: [
+                  { header: 'Doc Code', key: 'code' },
+                  { header: 'Document Name', key: 'name' },
+                  { header: 'Category', key: 'category' },
+                  { header: 'Expiry', key: 'expiry' },
+                  { header: 'Status', key: 'status' },
+                ],
+                rows: custDocRows.map((d) => ({
+                  code: d.documentCode,
+                  name: d.documentName,
+                  category: d.category,
+                  expiry: str(d.expiryDate),
+                  status: d.status,
+                })),
+              },
+            ]
+          : []),
       ];
       return { document: doc, logoBuffer, photoBuffer: null };
     }

@@ -11,6 +11,7 @@ import {
   candidateInterviews,
   commercialDocuments,
   crmAmcOpportunities,
+  customerDocuments,
   customers,
   employeeDocuments,
   employees,
@@ -204,7 +205,7 @@ export const notificationsRepository = {
 
     const toInsert: Array<{
       recipientUserId: string;
-      category: 'amc' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
+      category: 'amc' | 'customer' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
       severity: 'info' | 'warning' | 'critical';
       title: string;
       message: string;
@@ -570,6 +571,41 @@ export const notificationsRepository = {
       });
     }
 
+    // Customer Alerts: Expiring customer documents
+    const customerNotifyUsers = recipientsForRoles([
+      'ceo_super_admin',
+      'system_admin',
+      'sales_manager',
+      'customer_care',
+    ]);
+    const expiringCustDocs = await db
+      .select({
+        documentCode: customerDocuments.documentCode,
+        documentName: customerDocuments.documentName,
+        expiryDate: customerDocuments.expiryDate,
+        customerName: customers.companyName,
+      })
+      .from(customerDocuments)
+      .innerJoin(customers, eq(customerDocuments.customerId, customers.id))
+      .where(
+        and(
+          eq(customerDocuments.status, 'active'),
+          sql`${customerDocuments.expiryDate} IS NOT NULL`,
+          sql`${customerDocuments.expiryDate} <= ${in30Days}`,
+        ),
+      )
+      .limit(10);
+
+    for (const cdoc of expiringCustDocs) {
+      pushForUsers(customerNotifyUsers, {
+        category: 'customer',
+        severity: 'warning',
+        title: `Customer Document Expiring: ${cdoc.documentCode}`,
+        message: `${cdoc.customerName} — ${cdoc.documentName} expires on ${cdoc.expiryDate ?? todayStr}.`,
+        actionPath: '/customers/documents',
+      });
+    }
+
     if (toInsert.length > 0) {
       await db.insert(notifications).values(toInsert);
     }
@@ -579,7 +615,7 @@ export const notificationsRepository = {
 
   async emitForUsers(params: {
     userIds: string[];
-    category: 'amc' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
+    category: 'amc' | 'customer' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
     severity: 'info' | 'warning' | 'critical';
     title: string;
     message: string;

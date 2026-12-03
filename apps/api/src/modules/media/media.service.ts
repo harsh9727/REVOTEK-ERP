@@ -20,6 +20,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/err
 import { getLogger } from '../../shared/logger/logger.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import { assertCanAccessCustomerId, resolveCustomerAccessScope } from '../customers/customers.scope.js';
 import { resolveHrAccessScope } from '../hr/hr.scope.js';
 
 const CONFIDENTIAL_CATEGORIES = new Set<string>([
@@ -29,6 +30,9 @@ const CONFIDENTIAL_CATEGORIES = new Set<string>([
   'leave_supporting_doc',
   'task_document',
   'customer_signature',
+  'customer_document',
+  'site_document',
+  'elevator_document',
   'service_report_pdf',
 ]);
 
@@ -296,6 +300,16 @@ export const mediaService = {
       if (row.relatedEntityType === 'task' && auth.permissions.includes('tasks.read')) {
         return true;
       }
+      if (
+        (row.relatedEntityType === 'customer' ||
+          row.relatedEntityType === 'site' ||
+          row.relatedEntityType === 'elevator') &&
+        (auth.permissions.includes('customer_documents.manage') ||
+          auth.permissions.includes('customer_documents.read') ||
+          auth.permissions.includes('customers.read'))
+      ) {
+        return true;
+      }
       return false;
     });
 
@@ -319,8 +333,28 @@ export const mediaService = {
 
     if (isAssetConfidential(asset)) {
       const scope = await resolveHrAccessScope(auth, { requireEmployeeLookup: true });
+      let customerAllowed = false;
+      if (asset.relatedEntityType === 'customer') {
+        if (
+          auth.permissions.includes('customer_documents.manage') ||
+          auth.permissions.includes('customer_documents.read') ||
+          auth.permissions.includes('customers.read')
+        ) {
+          const custScope = await resolveCustomerAccessScope(auth);
+          await assertCanAccessCustomerId(custScope, asset.relatedEntityId);
+          customerAllowed = true;
+        }
+      } else if (
+        (asset.relatedEntityType === 'site' || asset.relatedEntityType === 'elevator') &&
+        (auth.permissions.includes('sites.read') ||
+          auth.permissions.includes('elevators.read') ||
+          auth.permissions.includes('customers.read'))
+      ) {
+        customerAllowed = true;
+      }
       const allowed =
         scope.isFullHrAdmin ||
+        customerAllowed ||
         auth.permissions.includes('employee_documents.verify') ||
         asset.ownerUserId === auth.user.id ||
         (asset.relatedEntityType === 'employee' &&
