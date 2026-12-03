@@ -8,7 +8,8 @@ import {
   type PurchaseOrderItem,
   type WarehouseItem,
 } from '@revotek/shared';
-import { Plus } from 'lucide-react';
+import { ExternalLink, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { DatePickerField, SelectField, TextInputField } from '@/components/shared/FormFields';
@@ -28,6 +29,7 @@ import {
 } from '@/components/ui/dialog';
 import { apiGet, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
+import { formatStatusLabel, statusBadgeVariant } from './purchase-helpers';
 
 export function GoodsReceiptsPage() {
   const queryClient = useQueryClient();
@@ -54,8 +56,8 @@ export function GoodsReceiptsPage() {
 
   const receivableOrders = React.useMemo(
     () =>
-      (ordersQuery.data?.data ?? []).filter(
-        (po) => po.status === 'approved' || po.status === 'partially_received',
+      (ordersQuery.data?.data ?? []).filter((po) =>
+        ['approved', 'sent_to_supplier', 'acknowledged', 'in_progress', 'partially_received'].includes(po.status),
       ),
     [ordersQuery.data],
   );
@@ -97,39 +99,64 @@ export function GoodsReceiptsPage() {
     form.setValue('items', pendingLines);
   }, [selectedPo, form]);
 
-  const createMutation = useMutation({
+  const grnMutation = useMutation({
     mutationFn: (payload: CreateGoodsReceiptInput) => apiPost('/purchases/receipts', payload),
     onSuccess: () => {
-      toast.success('Goods receipt posted and warehouse stock updated');
+      toast.success('Goods receipt recorded & inventory updated');
       setOpen(false);
       form.reset();
       void queryClient.invalidateQueries({ queryKey: ['purchases'] });
       void queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
-    onError: (err) => toast.error('GRN failed', err.message),
+    onError: (err) => toast.error('Receipt failed', err.message),
   });
 
   const columns: DataTableColumn<GoodsReceiptItemRecord>[] = [
     { key: 'grnNumber', header: 'GRN #', exportValue: (r) => r.grnNumber, render: (r) => <span className="font-mono text-xs font-semibold">{r.grnNumber}</span> },
-    { key: 'poNumber', header: 'PO #', exportValue: (r) => r.poNumber, render: (r) => <span className="font-mono text-xs">{r.poNumber}</span> },
-    { key: 'supplierName', header: 'Supplier', exportValue: (r) => r.supplierName, render: (r) => r.supplierName },
+    { key: 'poNumber', header: 'PO #', exportValue: (r) => r.poNumber, render: (r) => <span className="font-mono text-xs font-semibold">{r.poNumber}</span> },
+    { key: 'supplierName', header: 'Supplier', exportValue: (r) => r.supplierName, render: (r) => <span className="font-medium">{r.supplierName}</span> },
     { key: 'warehouseName', header: 'Warehouse', exportValue: (r) => r.warehouseName, render: (r) => r.warehouseName },
-    { key: 'receivedDate', header: 'Received Date', exportValue: (r) => r.receivedDate, render: (r) => <span className="font-mono text-xs">{r.receivedDate}</span> },
-    { key: 'totalQuantity', header: 'Qty Received', exportValue: (r) => r.totalQuantity, render: (r) => <Badge variant="success">+{r.totalQuantity}</Badge> },
+    { key: 'receivedDate', header: 'Receipt Date', exportValue: (r) => r.receivedDate, render: (r) => <span className="font-mono text-xs">{r.receivedDate}</span> },
+    {
+      key: 'totalQuantity',
+      header: 'QA Summary (Acc / Rej / Dmg)',
+      exportValue: (r) => `${r.totalQuantity}`,
+      render: (r) => (
+        <span className="font-mono text-xs">
+          Rec: {r.totalQuantity} (Acc: {r.acceptedQuantity ?? r.totalQuantity} / Rej: {r.rejectedQuantity ?? 0} / Dmg: {r.damagedQuantity ?? 0})
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Verification',
+      exportValue: (r) => formatStatusLabel(r.status ?? 'completed'),
+      render: (r) => (
+        <Badge variant={statusBadgeVariant(r.status ?? 'completed')}>
+          {formatStatusLabel(r.status ?? 'completed')}
+        </Badge>
+      ),
+    },
   ];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Goods Receipt (GRN)"
-        description="Receive goods against approved Purchase Orders and automatically credit warehouse stock balances."
+        title="Goods Receipts / GRN References"
+        description="Track Inventory GRN QA inspection statuses (accepted, rejected, damaged) against Purchase Orders."
         actions={
-          hasPermission('purchases.approve') ? (
-            <Button type="button" onClick={() => setOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Record Goods Receipt
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" asChild>
+              <Link to="/inventory/grn">
+                <ExternalLink className="mr-1.5 h-4 w-4" /> Open Inventory GRN QA
+              </Link>
             </Button>
-          ) : null
+            {hasPermission('purchases.approve') && (
+              <Button type="button" onClick={() => setOpen(true)}>
+                <Plus className="h-4 w-4" aria-hidden="true" /> Record Direct Receipt
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -148,24 +175,28 @@ export function GoodsReceiptsPage() {
           canDownload: hasPermission('purchases.read'),
         }}
         exportFilename="revotek-goods-receipts"
-        emptyTitle="No goods receipts yet"
+        emptyTitle="No goods receipts recorded"
+        emptyDescription="GRNs posted in Inventory Store Verification appear here automatically against Purchase Orders."
       />
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Record Goods Receipt (GRN)</DialogTitle>
-            <DialogDescription>Posting a GRN updates PO fulfillment status and adds stock into Inventory automatically.</DialogDescription>
+            <DialogTitle>Record Direct Goods Receipt (GRN)</DialogTitle>
+            <DialogDescription>Posts receipt quantities through the centralized Inventory stock engine.</DialogDescription>
           </DialogHeader>
-          <form className="space-y-4" onSubmit={form.handleSubmit((data) => createMutation.mutate(data))}>
-            <SelectField
-              control={form.control}
-              name="purchaseOrderId"
-              label="Approved Purchase Order"
-              required
-              options={receivableOrders.map((po) => ({ value: po.id, label: `${po.poNumber} - ${po.supplierName}` }))}
-            />
+          <form className="space-y-4" onSubmit={form.handleSubmit((data) => grnMutation.mutate(data))}>
             <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                control={form.control}
+                name="purchaseOrderId"
+                label="Approved PO"
+                required
+                options={receivableOrders.map((p) => ({
+                  value: p.id,
+                  label: `${p.poNumber} - ${p.supplierName}`,
+                }))}
+              />
               <SelectField
                 control={form.control}
                 name="warehouseId"
@@ -173,29 +204,46 @@ export function GoodsReceiptsPage() {
                 required
                 options={warehouses.map((w) => ({ value: w.id, label: `${w.code} - ${w.name}` }))}
               />
-              <DatePickerField control={form.control} name="receivedDate" label="Received Date" required />
             </div>
-            <TextInputField control={form.control} name="challanNumber" label="Supplier Challan / LR #" />
-            {selectedPo ? (
-              <div className="space-y-2 rounded-md border border-border p-3 text-xs">
-                <p className="font-semibold text-foreground">Receiving Line Quantities</p>
-                {selectedPo.items.map((line, idx) => (
-                  <div key={line.id} className="grid items-center gap-2 sm:grid-cols-3">
-                    <span className="col-span-2">{line.itemSku} — {line.itemName}</span>
-                    <TextInputField
-                      control={form.control}
-                      name={`items.${idx}.receivedQuantity`}
-                      label="Receive Qty"
-                      type="number"
-                      required
-                    />
-                  </div>
-                ))}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <DatePickerField control={form.control} name="receivedDate" label="Received Date" required />
+              <TextInputField control={form.control} name="challanNumber" label="Challan / Waybill #" />
+            </div>
+
+            {selectedPo && (
+              <div className="space-y-2 rounded-lg border p-3">
+                <p className="text-xs font-semibold uppercase text-muted-foreground">Pending Items on {selectedPo.poNumber}</p>
+                {form.watch('items').map((line, idx) => {
+                  const poLine = selectedPo.items.find((l) => l.id === line.purchaseOrderItemId);
+                  if (!poLine) return null;
+                  return (
+                    <div key={line.purchaseOrderItemId} className="grid items-end gap-3 sm:grid-cols-3">
+                      <div className="sm:col-span-2">
+                        <p className="text-sm font-medium">{poLine.itemName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Ordered: {poLine.orderedQuantity} | Received: {poLine.receivedQuantity}
+                        </p>
+                      </div>
+                      <TextInputField
+                        control={form.control}
+                        name={`items.${idx}.receivedQuantity`}
+                        label="Receive Qty"
+                        type="number"
+                        required
+                      />
+                    </div>
+                  );
+                })}
               </div>
-            ) : null}
+            )}
+
+            <TextInputField control={form.control} name="notes" label="Inspection Remarks" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={createMutation.isPending}>Post GRN & Update Stock</Button>
+              <Button type="submit" disabled={grnMutation.isPending}>
+                {grnMutation.isPending ? 'Posting Stock...' : 'Record Receipt'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -204,20 +252,20 @@ export function GoodsReceiptsPage() {
       <RecordDetailDialog
         open={Boolean(viewing)}
         onOpenChange={(o) => !o && setViewing(null)}
-        title={viewing ? `GRN ${viewing.grnNumber}` : 'Goods Receipt Note'}
-        subtitle={viewing ? `${viewing.poNumber} • ${viewing.warehouseName}` : undefined}
+        title={viewing ? `${viewing.grnNumber} — Goods Receipt` : 'Goods Receipt'}
         sections={
           viewing
             ? [
                 {
-                  title: 'Receipt Details',
+                  title: 'GRN & QA Breakdown',
                   fields: [
-                    { label: 'GRN Number', value: viewing.grnNumber },
-                    { label: 'PO Number', value: viewing.poNumber },
+                    { label: 'GRN #', value: viewing.grnNumber },
+                    { label: 'PO #', value: viewing.poNumber },
+                    { label: 'Supplier', value: viewing.supplierName },
                     { label: 'Warehouse', value: viewing.warehouseName },
                     { label: 'Received Date', value: viewing.receivedDate },
-                    { label: 'Challan Number', value: viewing.challanNumber },
-                    { label: 'Total Quantity', value: String(viewing.totalQuantity) },
+                    { label: 'Received / Accepted / Rejected / Damaged', value: `${viewing.totalQuantity} / ${viewing.acceptedQuantity ?? viewing.totalQuantity} / ${viewing.rejectedQuantity ?? 0} / ${viewing.damagedQuantity ?? 0}` },
+                    { label: 'Status', value: formatStatusLabel(viewing.status ?? 'completed') },
                   ],
                 },
               ]

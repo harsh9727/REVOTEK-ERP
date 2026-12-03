@@ -6,6 +6,7 @@ export const NOTIFICATION_CATEGORIES = [
   'documents',
   'task',
   'inventory',
+  'purchases',
   'finance',
   'hr',
   'system',
@@ -37,6 +38,7 @@ export const updateNotificationPreferencesSchema = z.object({
   overdueTaskAlerts: z.boolean(),
   lowStockAlerts: z.boolean(),
   inventoryWorkflowAlerts: z.boolean().default(true),
+  purchaseWorkflowAlerts: z.boolean().default(true),
   paymentDueAlerts: z.boolean(),
   hrLeaveAlerts: z.boolean().default(true),
   hrExpiryAlerts: z.boolean().default(true),
@@ -71,6 +73,7 @@ export interface NotificationPreferenceItem {
   overdueTaskAlerts: boolean;
   lowStockAlerts: boolean;
   inventoryWorkflowAlerts?: boolean;
+  purchaseWorkflowAlerts?: boolean;
   paymentDueAlerts: boolean;
   hrLeaveAlerts: boolean;
   hrExpiryAlerts: boolean;

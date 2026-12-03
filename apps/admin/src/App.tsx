@@ -81,9 +81,18 @@ import { MonthlyPayrollPage } from '@/features/payroll/MonthlyPayrollPage';
 import { PayslipsPage } from '@/features/payroll/PayslipsPage';
 import { SalaryStructuresPage } from '@/features/payroll/SalaryStructuresPage';
 import { GoodsReceiptsPage } from '@/features/purchases/GoodsReceiptsPage';
+import { PurchaseApprovalsPage } from '@/features/purchases/PurchaseApprovalsPage';
+import { PurchaseBudgetsPage } from '@/features/purchases/PurchaseBudgetsPage';
+import { PurchaseDashboardPage } from '@/features/purchases/PurchaseDashboardPage';
 import { PurchaseOrdersPage } from '@/features/purchases/PurchaseOrdersPage';
+import { PurchaseReportsPage } from '@/features/purchases/PurchaseReportsPage';
 import { PurchaseRequestsPage } from '@/features/purchases/PurchaseRequestsPage';
+import { PurchaseRfqsPage } from '@/features/purchases/PurchaseRfqsPage';
+import { PurchaseSettingsPage } from '@/features/purchases/PurchaseSettingsPage';
+import { QuotationComparisonPage } from '@/features/purchases/QuotationComparisonPage';
 import { SupplierInvoicesReturnsPage } from '@/features/purchases/SupplierInvoicesReturnsPage';
+import { SupplierPerformancePage } from '@/features/purchases/SupplierPerformancePage';
+import { SupplierQuotationsPage } from '@/features/purchases/SupplierQuotationsPage';
 import { SuppliersPage } from '@/features/purchases/SuppliersPage';
 import { OperationalReportPage } from '@/features/reports/OperationalReportPage';
 import { TasksPage } from '@/features/tasks/TasksPage';
@@ -202,12 +211,21 @@ export const IMPLEMENTED_PATHS = new Set([
   '/inventory/low-stock',
   '/inventory/reports',
   '/inventory/settings',
+  '/purchases/dashboard',
   '/purchases/suppliers',
   '/purchases/requests',
+  '/purchases/approvals',
+  '/purchases/rfqs',
+  '/purchases/quotations',
+  '/purchases/comparisons',
   '/purchases/orders',
   '/purchases/receipts',
   '/purchases/invoices',
   '/purchases/returns',
+  '/purchases/budgets',
+  '/purchases/performance',
+  '/purchases/reports',
+  '/purchases/settings',
   '/payroll/salary-structures',
   '/payroll/monthly',
   '/payroll/advances',
@@ -1151,6 +1169,78 @@ export function App() {
             element={
               <RequirePermission permission="inventory.read">
                 <InventoryItemsPage lowStockOnly={true} />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/dashboard"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/approvals"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseApprovalsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/rfqs"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseRfqsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/quotations"
+            element={
+              <RequirePermission permission="purchases.read">
+                <SupplierQuotationsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/comparisons"
+            element={
+              <RequirePermission permission="purchases.read">
+                <QuotationComparisonPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/budgets"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseBudgetsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/performance"
+            element={
+              <RequirePermission permission="purchases.read">
+                <SupplierPerformancePage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/reports"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/purchases/settings"
+            element={
+              <RequirePermission permission="purchases.read">
+                <PurchaseSettingsPage />
               </RequirePermission>
             }
           />

@@ -255,6 +255,7 @@ export const financeRepository = {
         .select()
         .from(supplierInvoices)
         .where(and(eq(supplierInvoices.id, input.supplierInvoiceId), isNull(supplierInvoices.deletedAt)))
+        .for('update')
         .limit(1);
       if (!inv) throw new NotFoundError('Supplier invoice not found');
 
@@ -278,8 +279,12 @@ export const financeRepository = {
         })
         .where(eq(supplierInvoices.id, inv.id));
 
-      const [c] = await tx.select({ count: sql<number>`count(*)::int` }).from(supplierPayments);
-      const voucherNumber = `SPAY-${String((c?.count ?? 0) + 1).padStart(4, '0')}`;
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(73021)`);
+      const maxRes = await tx.execute(
+        sql`SELECT COALESCE(MAX(NULLIF(regexp_replace(voucher_number, '^.*-', ''), '')::int), 0) AS max_seq FROM supplier_payments WHERE voucher_number LIKE 'SPAY-%'`,
+      );
+      const maxSeq = Number((maxRes as { rows?: Array<{ max_seq?: number | string }> }).rows?.[0]?.max_seq ?? 0);
+      const voucherNumber = `SPAY-${String(maxSeq + 1).padStart(4, '0')}`;
 
       const [created] = await tx
         .insert(supplierPayments)

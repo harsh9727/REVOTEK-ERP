@@ -51,6 +51,7 @@ import {
   purchaseOrderItems,
   purchaseOrders,
   purchaseRequests,
+  purchaseReturns,
   recruitmentCandidates,
   recruitmentJobs,
   salaryAdvances,
@@ -2643,6 +2644,9 @@ export const recordExportService = {
         .where(eq(purchaseRequests.id, id))
         .limit(1);
       if (!row || row.deletedAt) throw new NotFoundError('Purchase request not found');
+      const [dept] = row.departmentId
+        ? await db.select({ name: departments.name }).from(departments).where(eq(departments.id, row.departmentId)).limit(1)
+        : [null];
       const doc = makeBaseDoc(
         'purchase_request',
         row.id,
@@ -2656,8 +2660,12 @@ export const recordExportService = {
           title: 'Requisition Details',
           fields: [
             { label: 'Request Number', value: row.requestNumber },
+            { label: 'Department', value: str(dept?.name ?? 'General') },
+            { label: 'Type', value: row.requestType.replace(/_/g, ' ').toUpperCase() },
+            { label: 'Priority', value: row.priority.toUpperCase() },
             { label: 'Requested Date', value: row.requestedDate },
             { label: 'Required By Date', value: row.requiredByDate },
+            { label: 'Est. Budget', value: formatMoney(row.estimatedBudget) },
             { label: 'Status', value: row.status },
             { label: 'Notes / Justification', value: row.notes },
           ],
@@ -2751,11 +2759,16 @@ export const recordExportService = {
         .where(eq(goodsReceipts.id, id))
         .limit(1);
       if (!row) throw new NotFoundError('Goods receipt not found');
+      const [po] = await db.select({ poNumber: purchaseOrders.poNumber }).from(purchaseOrders).where(eq(purchaseOrders.id, row.purchaseOrderId)).limit(1);
+      const [wh] = await db.select({ name: warehouses.name }).from(warehouses).where(eq(warehouses.id, row.warehouseId)).limit(1);
       const grnItems = await db
         .select({
           sku: items.sku,
           itemName: items.name,
           receivedQuantity: goodsReceiptItems.receivedQuantity,
+          acceptedQuantity: goodsReceiptItems.acceptedQuantity,
+          rejectedQuantity: goodsReceiptItems.rejectedQuantity,
+          damagedQuantity: goodsReceiptItems.damagedQuantity,
         })
         .from(goodsReceiptItems)
         .innerJoin(items, eq(goodsReceiptItems.itemId, items.id))
@@ -2773,8 +2786,11 @@ export const recordExportService = {
           title: 'Receipt Details',
           fields: [
             { label: 'GRN Number', value: row.grnNumber },
+            { label: 'PO Number', value: str(po?.poNumber) },
+            { label: 'Warehouse', value: str(wh?.name) },
             { label: 'Received Date', value: row.receivedDate },
             { label: 'Challan Number', value: str(row.challanNumber) },
+            { label: 'Status', value: row.status.toUpperCase() },
             { label: 'Notes', value: str(row.notes) },
           ],
         },
@@ -2786,13 +2802,56 @@ export const recordExportService = {
           columns: [
             { header: 'SKU', key: 'sku' },
             { header: 'Item Name', key: 'name' },
-            { header: 'Received Qty', key: 'qty' },
+            { header: 'Received', key: 'qty' },
+            { header: 'Accepted', key: 'acc' },
+            { header: 'Rejected', key: 'rej' },
+            { header: 'Damaged', key: 'dmg' },
           ],
           rows: grnItems.map((i) => ({
             sku: i.sku,
             name: i.itemName,
             qty: String(i.receivedQuantity),
+            acc: String(i.acceptedQuantity),
+            rej: String(i.rejectedQuantity),
+            dmg: String(i.damagedQuantity),
           })),
+        },
+      ];
+      return { document: doc, logoBuffer, photoBuffer: null };
+    }
+
+    if (entityType === 'purchase_return') {
+      assertPerm(auth, ['purchases.read']);
+      const [row] = await db
+        .select()
+        .from(purchaseReturns)
+        .where(eq(purchaseReturns.id, id))
+        .limit(1);
+      if (!row) throw new NotFoundError('Purchase return not found');
+      const [sup] = await db.select({ name: suppliers.name }).from(suppliers).where(eq(suppliers.id, row.supplierId)).limit(1);
+      const [item] = await db.select({ sku: items.sku, name: items.name }).from(items).where(eq(items.id, row.itemId)).limit(1);
+      const doc = makeBaseDoc(
+        'purchase_return',
+        row.id,
+        `${row.returnNumber}_Purchase_Return`,
+        `Purchase Return — ${row.returnNumber}`,
+        company,
+      );
+      doc.sections = [
+        buildCompanySection(company),
+        {
+          title: 'Return & Credit Note Reference',
+          fields: [
+            { label: 'Return Number', value: row.returnNumber },
+            { label: 'Supplier', value: str(sup?.name) },
+            { label: 'Item', value: item ? `${item.sku} — ${item.name}` : row.itemId },
+            { label: 'Return Date', value: row.returnDate },
+            { label: 'Quantity', value: String(row.quantity) },
+            { label: 'Return Amount', value: formatMoney(row.returnAmount) },
+            { label: 'Reason', value: row.reason },
+            { label: 'Credit Note Ref', value: str(row.creditNoteReference ?? 'Pending') },
+            { label: 'Status', value: row.status.toUpperCase() },
+          ],
         },
       ];
       return { document: doc, logoBuffer, photoBuffer: null };

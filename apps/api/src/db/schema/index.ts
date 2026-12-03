@@ -19,6 +19,7 @@ export * from './amc-ops.js';
 export * from './inventory.js';
 export * from './inventory-ops.js';
 export * from './purchases.js';
+export * from './purchases-ops.js';
 export * from './payroll.js';
 export * from './finance.js';
 export * from './notifications.js';

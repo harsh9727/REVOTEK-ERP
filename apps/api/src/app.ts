@@ -96,6 +96,7 @@ export function createApp(): Express {
   apiRouter.use('/payroll', createPayrollCrudRouter());
   apiRouter.use('/purchases', createPurchasesRouter());
   apiRouter.use('/purchases', createPurchasesCrudRouter());
+  apiRouter.use('/purchase', createPurchasesRouter());
   apiRouter.use('/reports', createReportsRouter());
   apiRouter.use('/tasks', createTasksRouter());
   apiRouter.use('/users', createUsersRouter());

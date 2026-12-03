@@ -32,8 +32,12 @@ import {
   notificationPreferences,
   notifications,
   payrollRuns,
+  purchaseOrders,
+  purchaseReminderLogs,
+  purchaseRequests,
   roles,
   stockBalances,
+  supplierInvoices,
   tasks,
   trainingEnrollments,
   userRoles,
@@ -41,6 +45,7 @@ import {
 } from '../../db/schema/index.js';
 import { getAmcSettings } from '../amc/amc-seed.helper.js';
 import { dmsOpsRepository } from '../dms/dms-ops.repository.js';
+import { purchasesOpsRepository } from '../purchases/purchases-ops.repository.js';
 
 export const notificationsRepository = {
   async listFeed(
@@ -127,6 +132,7 @@ export const notificationsRepository = {
           overdueTaskAlerts: pref.overdueTaskAlerts,
           lowStockAlerts: pref.lowStockAlerts,
           inventoryWorkflowAlerts: pref.inventoryWorkflowAlerts,
+          purchaseWorkflowAlerts: pref.purchaseWorkflowAlerts,
           paymentDueAlerts: pref.paymentDueAlerts,
           hrLeaveAlerts: pref.hrLeaveAlerts,
           hrExpiryAlerts: pref.hrExpiryAlerts,
@@ -140,6 +146,7 @@ export const notificationsRepository = {
           overdueTaskAlerts: true,
           lowStockAlerts: true,
           inventoryWorkflowAlerts: true,
+          purchaseWorkflowAlerts: true,
           paymentDueAlerts: true,
           hrLeaveAlerts: true,
           hrExpiryAlerts: true,
@@ -223,7 +230,7 @@ export const notificationsRepository = {
 
     const toInsert: Array<{
       recipientUserId: string;
-      category: 'amc' | 'customer' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
+      category: 'amc' | 'customer' | 'task' | 'inventory' | 'purchases' | 'finance' | 'hr' | 'system';
       severity: 'info' | 'warning' | 'critical';
       title: string;
       message: string;
@@ -873,6 +880,124 @@ export const notificationsRepository = {
       });
     }
 
+    // Purchase Workflow Alerts: Pending PR/PO approvals, Overdue POs, Due Supplier Bills & Budget >= 75%
+    const purchaseUsers = recipientsForRoles(
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'purchase_manager', 'purchase_executive', 'accountant', 'department_manager'],
+      (p) => p.purchaseWorkflowAlerts,
+    );
+    const logPurReminder = async (
+      reminderKey: string,
+      entityType: string,
+      entityId: string,
+    ): Promise<boolean> => {
+      const inserted = await db
+        .insert(purchaseReminderLogs)
+        .values({ reminderKey, entityType, entityId, triggerDate: todayStr })
+        .onConflictDoNothing()
+        .returning({ id: purchaseReminderLogs.id });
+      return inserted.length > 0;
+    };
+
+    const [pendingPrs, pendingPos, overduePos, dueSupInvoices, budgets] = await Promise.all([
+      db
+        .select({ id: purchaseRequests.id, requestNumber: purchaseRequests.requestNumber })
+        .from(purchaseRequests)
+        .where(and(isNull(purchaseRequests.deletedAt), inArray(purchaseRequests.status, ['pending_approval', 'submitted'])))
+        .limit(30),
+      db
+        .select({ id: purchaseOrders.id, poNumber: purchaseOrders.poNumber })
+        .from(purchaseOrders)
+        .where(and(isNull(purchaseOrders.deletedAt), eq(purchaseOrders.status, 'pending_approval')))
+        .limit(30),
+      db
+        .select({ id: purchaseOrders.id, poNumber: purchaseOrders.poNumber, expectedDate: purchaseOrders.expectedDate })
+        .from(purchaseOrders)
+        .where(
+          and(
+            isNull(purchaseOrders.deletedAt),
+            inArray(purchaseOrders.status, ['approved', 'sent_to_supplier', 'acknowledged', 'in_progress', 'partially_received']),
+            sql`${purchaseOrders.expectedDate} IS NOT NULL`,
+            sql`${purchaseOrders.expectedDate} < ${todayStr}`,
+          ),
+        )
+        .limit(30),
+      db
+        .select({ id: supplierInvoices.id, invoiceNumber: supplierInvoices.invoiceNumber, dueDate: supplierInvoices.dueDate })
+        .from(supplierInvoices)
+        .where(
+          and(
+            isNull(supplierInvoices.deletedAt),
+            inArray(supplierInvoices.status, ['pending', 'partially_paid']),
+            lte(supplierInvoices.dueDate, in14Days),
+          ),
+        )
+        .limit(30),
+      purchasesOpsRepository.listBudgets().catch(() => []),
+    ]);
+
+    for (const pr of pendingPrs) {
+      if (await logPurReminder(`pur_pr:${pr.id}:${todayStr}`, 'purchase_request', pr.id)) {
+        pushForUsers(purchaseUsers, {
+          category: 'purchases',
+          severity: 'info',
+          title: `Purchase Request Approval Pending: ${pr.requestNumber}`,
+          message: `Requisition ${pr.requestNumber} awaits manager approval.`,
+          actionPath: '/purchases/approvals',
+        });
+      }
+    }
+
+    for (const po of pendingPos) {
+      if (await logPurReminder(`pur_po_app:${po.id}:${todayStr}`, 'purchase_order', po.id)) {
+        pushForUsers(purchaseUsers, {
+          category: 'purchases',
+          severity: 'warning',
+          title: `Purchase Order Approval Pending: ${po.poNumber}`,
+          message: `PO ${po.poNumber} requires authorization before issuing to supplier.`,
+          actionPath: '/purchases/approvals',
+        });
+      }
+    }
+
+    for (const po of overduePos) {
+      if (await logPurReminder(`pur_po_late:${po.id}:${todayStr}`, 'purchase_order', po.id)) {
+        pushForUsers(purchaseUsers, {
+          category: 'purchases',
+          severity: 'warning',
+          title: `Overdue PO Delivery: ${po.poNumber}`,
+          message: `PO ${po.poNumber} expected delivery (${po.expectedDate}) is overdue.`,
+          actionPath: '/purchases/orders',
+        });
+      }
+    }
+
+    for (const bill of dueSupInvoices) {
+      const isOverdue = bill.dueDate < todayStr;
+      if (await logPurReminder(`pur_bill:${bill.id}:${isOverdue ? 'ov' : 'due'}:${todayStr}`, 'supplier_invoice', bill.id)) {
+        pushForUsers(purchaseUsers, {
+          category: 'purchases',
+          severity: isOverdue ? 'critical' : 'warning',
+          title: `${isOverdue ? 'Overdue' : 'Due Soon'} Supplier Bill: ${bill.invoiceNumber}`,
+          message: `Supplier bill ${bill.invoiceNumber} is due on ${bill.dueDate}.`,
+          actionPath: '/purchases/invoices',
+        });
+      }
+    }
+
+    for (const b of budgets) {
+      if (b.alertLevel !== 'ok') {
+        if (await logPurReminder(`pur_bud:${b.id}:${b.alertLevel}:${todayStr}`, 'purchase_budget', b.id)) {
+          pushForUsers(purchaseUsers, {
+            category: 'purchases',
+            severity: b.alertLevel === 'exceeded_100' ? 'critical' : 'warning',
+            title: `Purchase Budget Threshold (${b.utilizationPercent}%): ${b.budgetNumber}`,
+            message: `${b.budgetCategory} (${b.departmentName || b.projectName || 'General'}) reached ${b.utilizationPercent}% utilization.`,
+            actionPath: '/purchases/budgets',
+          });
+        }
+      }
+    }
+
     if (toInsert.length > 0) {
       await db.insert(notifications).values(toInsert);
     }
@@ -884,7 +1009,7 @@ export const notificationsRepository = {
 
   async emitForUsers(params: {
     userIds: string[];
-    category: 'amc' | 'customer' | 'documents' | 'task' | 'inventory' | 'finance' | 'hr' | 'system';
+    category: 'amc' | 'customer' | 'documents' | 'task' | 'inventory' | 'purchases' | 'finance' | 'hr' | 'system';
     severity: 'info' | 'warning' | 'critical';
     title: string;
     message: string;

@@ -2265,4 +2265,318 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('Save Inventory Policy')).toBeTruthy();
     });
   });
+
+  it('renders Enterprise Purchase Management pages (Dashboard, Approvals, RFQs, Quotations, Comparison, Budgets, Performance, Reports, Settings)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/purchases/dashboard') {
+        return {
+          success: true,
+          data: {
+            kpis: {
+              totalPurchaseRequests: 14,
+              pendingPurchaseRequests: 3,
+              approvedPurchaseRequests: 9,
+              rejectedPurchaseRequests: 2,
+              totalPurchaseOrders: 8,
+              pendingPurchaseOrders: 2,
+              ordersInProgress: 4,
+              partiallyReceivedOrders: 2,
+              fullyReceivedOrders: 3,
+              pendingGrnVerification: 2,
+              totalPurchaseValue: 2450000,
+              monthlyPurchaseValue: 680000,
+              pendingSupplierBills: 3,
+              outstandingSupplierPayments: 420000,
+              totalPurchaseReturns: 1,
+              cancelledPurchaseOrders: 0,
+            },
+            monthlyPurchaseOverview: [{ month: '2026-12', value: 680000, budget: 800000 }],
+            supplierWisePurchase: [{ supplierName: 'Bharat Traction Systems', value: 1200000, orderCount: 3 }],
+            categoryWisePurchase: [{ categoryName: 'Traction Motors', value: 1100000 }],
+            departmentWisePurchase: [{ departmentName: 'Service Operations', value: 680000, budget: 1500000 }],
+            projectWisePurchase: [{ projectName: 'Horizon Towers', value: 520000 }],
+            poStatusDistribution: [{ status: 'ordered', count: 4 }],
+            recentActivities: {
+              recentRequests: [
+                { id: 'pr-1', number: 'PR-0041', summary: 'Spare VVVF Drives', status: 'approved', date: '2026-12-03' },
+              ],
+              recentOrders: [
+                { id: 'po-1', number: 'PO-0011', supplierName: 'Bharat Traction Systems', totalAmount: '420000.00', status: 'ordered', date: '2026-12-03' },
+              ],
+              recentQuotations: [],
+              recentReceipts: [],
+              recentReturns: [],
+            },
+          },
+          meta: { requestId: 'req-pur-dash' },
+        };
+      }
+      if (url === '/purchases/approvals') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'app-1',
+              entityType: 'purchase_request',
+              entityId: 'pr-1',
+              referenceNumber: 'PR-0041',
+              level: 1,
+              approverRoleCode: 'department_manager',
+              approverUserName: 'Vikram Patel',
+              delegatedToUserName: null,
+              decision: 'pending',
+              comments: null,
+              amount: '185000.00',
+              departmentName: 'Service Operations',
+              decidedAt: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-pur-app', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/purchases/rfqs') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'rfq-1',
+              rfqNumber: 'RFQ-0018',
+              rfqDate: '2026-12-03',
+              submissionDeadline: '2026-12-10',
+              requiredDeliveryDate: '2026-12-20',
+              prNumber: 'PR-0041',
+              deliveryLocation: 'Central Warehouse',
+              paymentTerms: 'Net 30',
+              warrantyRequirements: '12 Months',
+              status: 'sent',
+              suppliers: [
+                {
+                  id: 'rs-1',
+                  supplierId: 'sup-1',
+                  supplierName: 'Bharat Traction Systems',
+                  supplierEmail: 'sales@bharat.example',
+                  emailSent: true,
+                  emailStatusMessage: 'Sent',
+                  responseStatus: 'quoted',
+                  respondedAt: null,
+                },
+              ],
+              items: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-pur-rfq', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/purchases/quotations') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'sq-1',
+              quotationCode: 'QUO-0022',
+              rfqId: 'rfq-1',
+              rfqNumber: 'RFQ-0018',
+              supplierId: 'sup-1',
+              supplierName: 'Bharat Traction Systems',
+              quotationNumber: 'BTS-Q-88',
+              quotationDate: '2026-12-04',
+              validUntil: '2026-12-20',
+              shippingCharges: '2000.00',
+              additionalCharges: '0.00',
+              totalAmount: '176000.00',
+              deliveryDays: 7,
+              warrantyTerms: '12 Months',
+              paymentTerms: 'Net 30',
+              status: 'received',
+              isSelected: false,
+              selectionLocked: false,
+              items: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-pur-sq', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/purchases/quotation-comparisons') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'comp-1',
+              comparisonNumber: 'QC-0007',
+              title: 'VVVF & Sheave Comparison',
+              rfqNumber: 'RFQ-0018',
+              prNumber: 'PR-0041',
+              status: 'approved',
+              selectionNotes: 'Best delivery SLA and lowest landed cost',
+              selections: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-pur-comp', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/purchases/budgets') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'bud-1',
+              budgetNumber: 'PBUD-2026-SVC',
+              financialYear: 'FY2026-27',
+              departmentId: 'dep-1',
+              departmentName: 'Service Operations',
+              projectCode: null,
+              projectName: null,
+              budgetCategory: 'AMC Spare Parts',
+              allocatedAmount: 1500000,
+              committedAmount: 450000,
+              actualAmount: 320000,
+              remainingAmount: 730000,
+              utilizationPercent: 51.3,
+              alertLevel: 'ok',
+              status: 'active',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-pur-bud', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/purchases/supplier-performance') {
+        return {
+          success: true,
+          data: [
+            {
+              supplierId: 'sup-1',
+              supplierCode: 'SUP-001',
+              supplierName: 'Bharat Traction Systems',
+              supplierCategory: 'Traction & Motors',
+              totalOrders: 9,
+              pendingOrders: 2,
+              totalPurchaseValue: 1200000,
+              outstandingPayables: 185000,
+              onTimeDeliveryPercent: 94,
+              delayedDeliveries: 1,
+              rejectedMaterialPercent: 1.2,
+              returnPercent: 0.5,
+              avgDeliveryDays: 6.5,
+              manualRating: 4.7,
+              latestEvaluationDate: '2026-12-01',
+              evaluationCount: 3,
+            },
+          ],
+          meta: { requestId: 'req-pur-perf' },
+        };
+      }
+      if (url === '/purchases/settings') {
+        return {
+          success: true,
+          data: {
+            prPrefix: 'PR-',
+            rfqPrefix: 'RFQ-',
+            poPrefix: 'PO-',
+            returnPrefix: 'PRET-',
+            financialYear: 'FY2026-27',
+            defaultPaymentTerms: 'Net 30',
+            defaultDeliveryTerms: 'FOR Central Warehouse',
+            defaultGstRatePercent: 18,
+            defaultWarehouseId: null,
+            allowSelfApproval: false,
+            autoCreateApprovalOnPrSubmit: true,
+            autoCreateApprovalOnPoCreate: true,
+            emergencyAutoEscalateRole: 'purchase_manager',
+            budgetWarningPercent: 75,
+            budgetCriticalPercent: 90,
+            enforceBudgetLimit: true,
+            sendEmailOnRfq: true,
+            sendEmailOnPoApproval: true,
+            poEmailTemplateSubject: 'Revotek PO Issued',
+            rfqEmailTemplateSubject: 'Revotek RFQ Invitation',
+          },
+          meta: { requestId: 'req-pur-set' },
+        };
+      }
+      if (url.startsWith('/purchases/reports')) {
+        return {
+          success: true,
+          data: {
+            reportType: 'purchase_summary',
+            title: 'Purchase Summary Report',
+            description: 'Summary by PO & department',
+            columns: [{ key: 'poNumber', header: 'PO #' }],
+            rows: [{ poNumber: 'PO-0011' }],
+            summary: [{ label: 'Total Spend', value: 'INR 4,20,000' }],
+          },
+          meta: { requestId: 'req-pur-rep' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-pur-fallback' } };
+    });
+
+    const dash = renderWithProviders(<App />, { initialEntries: ['/purchases/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Purchase Dashboard' })).toBeTruthy();
+      expect(screen.getByText('PO-0011')).toBeTruthy();
+      expect(screen.getByText('Bharat Traction Systems')).toBeTruthy();
+    });
+    dash.unmount();
+
+    const approvals = renderWithProviders(<App />, { initialEntries: ['/purchases/approvals'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Purchase Approvals' })).toBeTruthy();
+      expect(screen.getByText('PR-0041')).toBeTruthy();
+      expect(screen.getByText('Service Operations')).toBeTruthy();
+    });
+    approvals.unmount();
+
+    const rfqs = renderWithProviders(<App />, { initialEntries: ['/purchases/rfqs'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'RFQ Management' })).toBeTruthy();
+      expect(screen.getByText('RFQ-0018')).toBeTruthy();
+    });
+    rfqs.unmount();
+
+    const sq = renderWithProviders(<App />, { initialEntries: ['/purchases/quotations'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Supplier Quotations' })).toBeTruthy();
+      expect(screen.getByText('QUO-0022')).toBeTruthy();
+    });
+    sq.unmount();
+
+    const comp = renderWithProviders(<App />, { initialEntries: ['/purchases/comparisons'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Quotation Comparison' })).toBeTruthy();
+      expect(screen.getByText('QC-0007')).toBeTruthy();
+    });
+    comp.unmount();
+
+    const budgets = renderWithProviders(<App />, { initialEntries: ['/purchases/budgets'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Purchase Budgets' })).toBeTruthy();
+      expect(screen.getByText('PBUD-2026-SVC')).toBeTruthy();
+    });
+    budgets.unmount();
+
+    const perf = renderWithProviders(<App />, { initialEntries: ['/purchases/performance'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Supplier Performance' })).toBeTruthy();
+      expect(screen.getByText('SUP-001')).toBeTruthy();
+      expect(screen.getByText('Bharat Traction Systems')).toBeTruthy();
+    });
+    perf.unmount();
+
+    const reports = renderWithProviders(<App />, { initialEntries: ['/purchases/reports'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Purchase Reports' })).toBeTruthy();
+    });
+    reports.unmount();
+
+    renderWithProviders(<App />, { initialEntries: ['/purchases/settings'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Purchase Settings' })).toBeTruthy();
+      expect(screen.getByText('Save Purchase Settings')).toBeTruthy();
+    });
+  });
 });
