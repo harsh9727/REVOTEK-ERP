@@ -17,6 +17,14 @@ import {
   customers,
   employeeDocuments,
   employees,
+  goodsReceipts,
+  inventoryMaterialIssues,
+  inventoryMaterialReturns,
+  inventoryReminderLogs,
+  inventoryReservations,
+  inventorySerialBatches,
+  inventoryStockAdjustments,
+  inventoryTools,
   items,
   leadFollowUps,
   leads,
@@ -118,6 +126,7 @@ export const notificationsRepository = {
           amcVisitAlerts: pref.amcVisitAlerts,
           overdueTaskAlerts: pref.overdueTaskAlerts,
           lowStockAlerts: pref.lowStockAlerts,
+          inventoryWorkflowAlerts: pref.inventoryWorkflowAlerts,
           paymentDueAlerts: pref.paymentDueAlerts,
           hrLeaveAlerts: pref.hrLeaveAlerts,
           hrExpiryAlerts: pref.hrExpiryAlerts,
@@ -130,6 +139,7 @@ export const notificationsRepository = {
           amcVisitAlerts: true,
           overdueTaskAlerts: true,
           lowStockAlerts: true,
+          inventoryWorkflowAlerts: true,
           paymentDueAlerts: true,
           hrLeaveAlerts: true,
           hrExpiryAlerts: true,
@@ -395,28 +405,202 @@ export const notificationsRepository = {
       ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'store_manager', 'inventory_manager', 'service_manager'],
       (p) => p.lowStockAlerts,
     );
-    const activeItems = await db
-      .select({ id: items.id, sku: items.sku, name: items.name, reorderLevel: items.reorderLevel })
-      .from(items)
-      .where(and(isNull(items.deletedAt), eq(items.isActive, true)));
-    const balRows = await db
-      .select({
-        itemId: stockBalances.itemId,
-        qty: sql<string>`COALESCE(SUM(${stockBalances.quantityOnHand}), 0)::text`,
-      })
-      .from(stockBalances)
-      .groupBy(stockBalances.itemId);
-    const balMap = new Map(balRows.map((b) => [b.itemId, Number(b.qty)]));
+    const invWorkflowUsers = recipientsForRoles(
+      ['ceo_super_admin', 'system_admin', 'super_admin', 'admin', 'store_manager', 'inventory_manager', 'service_manager', 'accountant'],
+      (p) => p.inventoryWorkflowAlerts,
+    );
 
-    for (const item of activeItems.slice(0, 20)) {
-      const qty = balMap.get(item.id) ?? 0;
-      if (qty <= Number(item.reorderLevel)) {
-        pushForUsers(invUsers, {
+    const logInvReminder = async (
+      reminderKey: string,
+      entityType: string,
+      entityId: string,
+    ): Promise<boolean> => {
+      const inserted = await db
+        .insert(inventoryReminderLogs)
+        .values({ reminderKey, entityType, entityId, triggerDate: todayStr })
+        .onConflictDoNothing()
+        .returning({ id: inventoryReminderLogs.id });
+      return inserted.length > 0;
+    };
+
+    const [activeItems, balRows, pendingGrns, pendingIssues, pendingReturns, pendingAdj, overdueTools, expiringReservations, expiringWarranties] =
+      await Promise.all([
+        db
+          .select({ id: items.id, sku: items.sku, name: items.name, reorderLevel: items.reorderLevel })
+          .from(items)
+          .where(and(isNull(items.deletedAt), eq(items.isActive, true))),
+        db
+          .select({
+            itemId: stockBalances.itemId,
+            qty: sql<string>`COALESCE(SUM(${stockBalances.quantityOnHand}), 0)::text`,
+            reserved: sql<string>`COALESCE(SUM(${stockBalances.reservedQty}), 0)::text`,
+          })
+          .from(stockBalances)
+          .groupBy(stockBalances.itemId),
+        db
+          .select({ id: goodsReceipts.id, grnNumber: goodsReceipts.grnNumber })
+          .from(goodsReceipts)
+          .where(eq(goodsReceipts.status, 'pending_verification'))
+          .limit(30),
+        db
+          .select({ id: inventoryMaterialIssues.id, issueNumber: inventoryMaterialIssues.issueNumber, status: inventoryMaterialIssues.status })
+          .from(inventoryMaterialIssues)
+          .where(inArray(inventoryMaterialIssues.status, ['requested', 'approved']))
+          .limit(30),
+        db
+          .select({ id: inventoryMaterialReturns.id, returnNumber: inventoryMaterialReturns.returnNumber })
+          .from(inventoryMaterialReturns)
+          .where(eq(inventoryMaterialReturns.status, 'pending_verification'))
+          .limit(30),
+        db
+          .select({ id: inventoryStockAdjustments.id, adjustmentNumber: inventoryStockAdjustments.adjustmentNumber })
+          .from(inventoryStockAdjustments)
+          .where(eq(inventoryStockAdjustments.status, 'pending_approval'))
+          .limit(30),
+        db
+          .select({ id: inventoryTools.id, toolCode: inventoryTools.toolCode, toolName: inventoryTools.toolName, expectedReturnDate: inventoryTools.expectedReturnDate })
+          .from(inventoryTools)
+          .where(
+            and(
+              eq(inventoryTools.status, 'assigned'),
+              sql`${inventoryTools.expectedReturnDate} IS NOT NULL`,
+              sql`${inventoryTools.expectedReturnDate} < ${todayStr}`,
+            ),
+          )
+          .limit(30),
+        db
+          .select({ id: inventoryReservations.id, reservationNumber: inventoryReservations.reservationNumber, expiryDate: inventoryReservations.expiryDate })
+          .from(inventoryReservations)
+          .where(
+            and(
+              inArray(inventoryReservations.status, ['active', 'partially_issued']),
+              sql`${inventoryReservations.expiryDate} IS NOT NULL`,
+              sql`${inventoryReservations.expiryDate} <= ${in14Days}`,
+            ),
+          )
+          .limit(30),
+        db
+          .select({ id: inventorySerialBatches.id, serialNumber: inventorySerialBatches.serialNumber, warrantyEndDate: inventorySerialBatches.warrantyEndDate })
+          .from(inventorySerialBatches)
+          .where(
+            and(
+              sql`${inventorySerialBatches.warrantyEndDate} IS NOT NULL`,
+              sql`${inventorySerialBatches.warrantyEndDate} >= ${todayStr}`,
+              sql`${inventorySerialBatches.warrantyEndDate} <= ${in30Days}`,
+            ),
+          )
+          .limit(30),
+      ]);
+
+    const balMap = new Map(
+      balRows.map((b) => [b.itemId, { onHand: Number(b.qty), available: Math.max(0, Number(b.qty) - Number(b.reserved)) }]),
+    );
+
+    for (const item of activeItems) {
+      const stats = balMap.get(item.id) ?? { onHand: 0, available: 0 };
+      if (stats.onHand <= 0) {
+        if (await logInvReminder(`inv_out:${item.id}:${todayStr}`, 'item', item.id)) {
+          pushForUsers(invUsers, {
+            category: 'inventory',
+            severity: 'critical',
+            title: `Out of Stock: ${item.sku}`,
+            message: `${item.name} has zero stock on hand across warehouses.`,
+            actionPath: '/inventory/low-stock',
+          });
+        }
+      } else if (stats.available <= Number(item.reorderLevel)) {
+        if (await logInvReminder(`inv_low:${item.id}:${todayStr}`, 'item', item.id)) {
+          pushForUsers(invUsers, {
+            category: 'inventory',
+            severity: 'warning',
+            title: `Low Stock Alert: ${item.sku}`,
+            message: `${item.name} has ${stats.available} available units (on-hand ${stats.onHand}, reorder level ${item.reorderLevel}).`,
+            actionPath: '/inventory/low-stock',
+          });
+        }
+      }
+    }
+
+    for (const grn of pendingGrns) {
+      if (await logInvReminder(`inv_grn:${grn.id}:${todayStr}`, 'goods_receipt', grn.id)) {
+        pushForUsers(invWorkflowUsers, {
           category: 'inventory',
-          severity: 'critical',
-          title: `Low Stock Alert: ${item.sku}`,
-          message: `${item.name} is at ${qty} units (reorder threshold: ${item.reorderLevel}).`,
-          actionPath: '/inventory/low-stock',
+          severity: 'warning',
+          title: `GRN Verification Pending: ${grn.grnNumber}`,
+          message: `Goods receipt ${grn.grnNumber} awaits QA inspection and stock verification.`,
+          actionPath: '/inventory/grn',
+        });
+      }
+    }
+
+    for (const iss of pendingIssues) {
+      if (await logInvReminder(`inv_issue:${iss.id}:${iss.status}:${todayStr}`, 'material_issue', iss.id)) {
+        pushForUsers(invWorkflowUsers, {
+          category: 'inventory',
+          severity: 'info',
+          title: `Material Issue ${iss.status === 'requested' ? 'Approval' : 'Dispatch'} Pending: ${iss.issueNumber}`,
+          message: `Material issue ${iss.issueNumber} requires action.`,
+          actionPath: '/inventory/material-issues',
+        });
+      }
+    }
+
+    for (const ret of pendingReturns) {
+      if (await logInvReminder(`inv_return:${ret.id}:${todayStr}`, 'material_return', ret.id)) {
+        pushForUsers(invWorkflowUsers, {
+          category: 'inventory',
+          severity: 'info',
+          title: `Material Return Verification: ${ret.returnNumber}`,
+          message: `Material return ${ret.returnNumber} awaits storekeeper condition inspection.`,
+          actionPath: '/inventory/material-returns',
+        });
+      }
+    }
+
+    for (const adj of pendingAdj) {
+      if (await logInvReminder(`inv_adj:${adj.id}:${todayStr}`, 'stock_adjustment', adj.id)) {
+        pushForUsers(invWorkflowUsers, {
+          category: 'inventory',
+          severity: 'warning',
+          title: `Stock Adjustment Approval Pending: ${adj.adjustmentNumber}`,
+          message: `Adjustment ${adj.adjustmentNumber} requires manager approval.`,
+          actionPath: '/inventory/adjustments',
+        });
+      }
+    }
+
+    for (const tool of overdueTools) {
+      if (await logInvReminder(`inv_tool:${tool.id}:${todayStr}`, 'inventory_tool', tool.id)) {
+        pushForUsers(invWorkflowUsers, {
+          category: 'inventory',
+          severity: 'warning',
+          title: `Overdue Tool Return: ${tool.toolCode}`,
+          message: `${tool.toolName} was due back on ${tool.expectedReturnDate}.`,
+          actionPath: '/inventory/tools',
+        });
+      }
+    }
+
+    for (const res of expiringReservations) {
+      if (await logInvReminder(`inv_res:${res.id}:${todayStr}`, 'inventory_reservation', res.id)) {
+        pushForUsers(invWorkflowUsers, {
+          category: 'inventory',
+          severity: 'info',
+          title: `Stock Reservation Expiring: ${res.reservationNumber}`,
+          message: `Reservation ${res.reservationNumber} expires on ${res.expiryDate}.`,
+          actionPath: '/inventory/reservations',
+        });
+      }
+    }
+
+    for (const ser of expiringWarranties) {
+      if (await logInvReminder(`inv_warr:${ser.id}:${todayStr.slice(0, 7)}`, 'inventory_serial', ser.id)) {
+        pushForUsers(invWorkflowUsers, {
+          category: 'inventory',
+          severity: 'info',
+          title: `Component Warranty Expiring: ${ser.serialNumber ?? ser.id.slice(0, 8)}`,
+          message: `Tracked part warranty ends on ${ser.warrantyEndDate}.`,
+          actionPath: '/inventory/serials',
         });
       }
     }

@@ -1182,7 +1182,13 @@ export const tasksFieldRepository = {
         .where(eq(tasks.id, reqRow.taskId))
         .limit(1);
 
-      const qty = input.issuedQty ?? Number(reqRow.approvedQty ?? reqRow.requestedQty);
+      const maxAllowed = Number(reqRow.approvedQty ?? reqRow.requestedQty);
+      const qty = input.issuedQty ?? maxAllowed;
+      if (qty <= 0 || qty > maxAllowed + 0.001) {
+        throw new BadRequestError(
+          `Issued quantity (${qty}) cannot exceed authorized quantity (${maxAllowed}).`,
+        );
+      }
       const movement = await applyStockMovementInTx(
         tx,
         {
@@ -1190,6 +1196,7 @@ export const tasksFieldRepository = {
           itemId: reqRow.itemId,
           warehouseId: reqRow.warehouseId,
           taskId: reqRow.taskId,
+          employeeId: reqRow.requestedByEmployeeId,
           quantity: qty,
           referenceNo: taskRow?.taskNumber ?? reqRow.taskId,
           reason: input.remarks || `Spare part issued for ${taskRow?.taskNumber ?? 'task'}`,
@@ -1235,10 +1242,16 @@ export const tasksFieldRepository = {
       }
 
       const issued = Number(reqRow.issuedQty ?? 0);
-      const totalAccounted = input.consumedQty + input.returnedQty + input.damagedQty;
+      const prevConsumed = Number(reqRow.consumedQty ?? 0);
+      const prevReturned = Number(reqRow.returnedQty ?? 0);
+      const prevDamaged = Number(reqRow.damagedQty ?? 0);
+      const nextConsumed = Number((prevConsumed + input.consumedQty).toFixed(2));
+      const nextReturned = Number((prevReturned + input.returnedQty).toFixed(2));
+      const nextDamaged = Number((prevDamaged + input.damagedQty).toFixed(2));
+      const totalAccounted = nextConsumed + nextReturned + nextDamaged;
       if (totalAccounted > issued + 0.001) {
         throw new BadRequestError(
-          `Consumed (${input.consumedQty}) + returned (${input.returnedQty}) + damaged (${input.damagedQty}) cannot exceed issued quantity (${issued}).`,
+          `Total consumed (${nextConsumed}) + returned (${nextReturned}) + damaged (${nextDamaged}) cannot exceed issued quantity (${issued}).`,
         );
       }
 
@@ -1256,6 +1269,7 @@ export const tasksFieldRepository = {
             itemId: reqRow.itemId,
             warehouseId: reqRow.warehouseId,
             taskId: reqRow.taskId,
+            employeeId: reqRow.requestedByEmployeeId,
             quantity: input.returnedQty,
             referenceNo: taskRow?.taskNumber ?? reqRow.taskId,
             reason: input.remarks || `Unused material returned from ${taskRow?.taskNumber ?? 'task'}`,
@@ -1265,13 +1279,14 @@ export const tasksFieldRepository = {
         returnMovementId = returnMov!.id;
       }
 
+      const settledStatus = totalAccounted >= issued - 0.001 ? 'closed' : 'partially_returned';
       const [updated] = await tx
         .update(taskMaterialRequests)
         .set({
-          consumedQty: input.consumedQty.toFixed(2),
-          returnedQty: input.returnedQty.toFixed(2),
-          damagedQty: input.damagedQty.toFixed(2),
-          status: input.returnedQty > 0 && input.consumedQty === 0 ? 'partially_returned' : 'closed',
+          consumedQty: nextConsumed.toFixed(2),
+          returnedQty: nextReturned.toFixed(2),
+          damagedQty: nextDamaged.toFixed(2),
+          status: settledStatus,
           returnMovementId,
           remarks: input.remarks ?? reqRow.remarks,
           updatedAt: new Date(),

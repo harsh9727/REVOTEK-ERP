@@ -5,18 +5,20 @@ import {
   createItemCategorySchema,
   createUnitSchema,
   createWarehouseSchema,
+  INVENTORY_WAREHOUSE_TYPES,
   type CreateItemCategoryInput,
   type CreateUnitInput,
   type CreateWarehouseInput,
+  type EmployeeItem,
   type ItemCategoryItem,
   type UnitItem,
   type WarehouseItem,
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
-import { CheckboxField, TextInputField } from '@/components/shared/FormFields';
+import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
 import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
@@ -79,9 +81,15 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
     enabled: mode === 'warehouses',
   });
 
+  const employeesQuery = useQuery({
+    queryKey: ['hr', 'employees-wh'],
+    queryFn: () => apiGet<EmployeeItem[]>('/employees', { pageSize: 200 }),
+    enabled: mode === 'warehouses' && open,
+  });
+
   const categoryForm = useForm<CreateItemCategoryInput>({
-    resolver: zodResolver(createItemCategorySchema),
-    defaultValues: { code: '', name: '', description: '', isActive: true },
+    resolver: zodResolver(createItemCategorySchema) as unknown as Resolver<CreateItemCategoryInput>,
+    defaultValues: { code: '', name: '', parentId: null, description: '', sortOrder: 100, isActive: true },
   });
 
   const unitForm = useForm<CreateUnitInput>({
@@ -90,8 +98,18 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
   });
 
   const warehouseForm = useForm<CreateWarehouseInput>({
-    resolver: zodResolver(createWarehouseSchema),
-    defaultValues: { code: '', name: '', location: '', isActive: true },
+    resolver: zodResolver(createWarehouseSchema) as unknown as Resolver<CreateWarehouseInput>,
+    defaultValues: {
+      code: '',
+      name: '',
+      warehouseType: 'main',
+      location: '',
+      contactPerson: '',
+      contactNumber: '',
+      managerEmployeeId: null,
+      description: '',
+      isActive: true,
+    },
   });
 
   const createCategory = useMutation({
@@ -341,11 +359,40 @@ export function InventorySetupPage({ mode }: { mode: InventorySetupMode }) {
           ) : (
             <form
               className="space-y-4"
-              onSubmit={warehouseForm.handleSubmit((data) => createWarehouse.mutate(data))}
+              onSubmit={warehouseForm.handleSubmit((data) =>
+                createWarehouse.mutate({
+                  ...data,
+                  managerEmployeeId: data.managerEmployeeId || null,
+                }),
+              )}
             >
-              <TextInputField control={warehouseForm.control} name="code" label="Warehouse Code (Uppercase)" required placeholder="BLR-MAIN" />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextInputField control={warehouseForm.control} name="code" label="Warehouse Code (Uppercase)" required placeholder="BLR-MAIN" />
+                <SelectField
+                  control={warehouseForm.control}
+                  name="warehouseType"
+                  label="Warehouse Type"
+                  options={INVENTORY_WAREHOUSE_TYPES.map((t) => ({
+                    value: t,
+                    label: t.replace(/_/g, ' ').toUpperCase(),
+                  }))}
+                />
+              </div>
               <TextInputField control={warehouseForm.control} name="name" label="Warehouse Name" required placeholder="Bengaluru Central Store" />
               <TextInputField control={warehouseForm.control} name="location" label="Location / Address" />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextInputField control={warehouseForm.control} name="contactPerson" label="Storekeeper / Contact" />
+                <TextInputField control={warehouseForm.control} name="contactNumber" label="Contact Phone" />
+              </div>
+              <SelectField
+                control={warehouseForm.control}
+                name="managerEmployeeId"
+                label="Warehouse Manager (Optional)"
+                options={(employeesQuery.data?.data ?? []).map((e) => ({
+                  value: e.id,
+                  label: `${e.employeeCode} - ${e.fullName}`,
+                }))}
+              />
               <CheckboxField control={warehouseForm.control} name="isActive" label="Active Warehouse" />
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

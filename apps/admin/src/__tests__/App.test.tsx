@@ -2054,4 +2054,215 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('Save AMC Settings')).toBeTruthy();
     });
   });
+
+  it('renders Enterprise Inventory Management pages (Dashboard, Stock Overview, GRN, Issues, Adjustments, Tools, Settings)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/inventory/dashboard') {
+        return {
+          success: true,
+          data: {
+            kpis: {
+              totalItems: 42,
+              totalStockQuantity: 650,
+              totalInventoryValue: 1850000,
+              availableStock: 590,
+              reservedStock: 60,
+              lowStockItems: 4,
+              outOfStockItems: 1,
+              pendingPurchaseRequests: 2,
+              pendingGrns: 1,
+              pendingMaterialIssues: 3,
+              pendingMaterialReturns: 1,
+              damagedStock: 5,
+              toolsAssignedCount: 7,
+            },
+            warehouseStockValue: [{ warehouseName: 'Central Store', value: 1850000, quantity: 650 }],
+            categoryInventoryValue: [{ categoryName: 'Traction Motors', value: 1200000, itemCount: 10 }],
+            monthlyPurchaseVsConsumption: [{ month: '2026-12', purchasedValue: 400000, consumedValue: 220000 }],
+            topUsedItems: [{ itemSku: 'SKU-0001', itemName: 'Door Sensor Kit', consumedQty: 18 }],
+            recentMovements: [],
+          },
+          meta: { requestId: 'req-inv-dash' },
+        };
+      }
+      if (url === '/inventory/stock') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'bal-1',
+              itemId: 'i-1',
+              itemSku: 'SKU-0100',
+              itemName: 'VVVF Elevator Drive 15kW',
+              categoryName: 'Controllers',
+              unitCode: 'PCS',
+              warehouseId: 'wh-1',
+              warehouseCode: 'WH-MAIN',
+              warehouseName: 'Central Main Warehouse',
+              quantityOnHand: 12,
+              reservedQty: 2,
+              availableQty: 10,
+              damagedQty: 1,
+              inTransitQty: 0,
+              avgUnitCost: 42000,
+              stockValue: 504000,
+              reorderLevel: 3,
+              isLowStock: false,
+              isOutOfStock: false,
+            },
+          ],
+          meta: { requestId: 'req-inv-stock', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/inventory/grn') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'grn-1',
+              grnNumber: 'GRN-0009',
+              purchaseOrderId: 'po-1',
+              poNumber: 'PO-0011',
+              supplierId: 'sup-1',
+              supplierName: 'Bharat Traction Systems',
+              warehouseId: 'wh-1',
+              warehouseName: 'Central Main Warehouse',
+              receivedDate: '2026-12-03',
+              challanNumber: 'CH-889',
+              invoiceReference: null,
+              warrantySummary: null,
+              status: 'pending_verification',
+              notes: null,
+              verifiedAt: null,
+              items: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-inv-grn', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/inventory/material-issues') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'iss-1',
+              issueNumber: 'MIS-0005',
+              issueType: 'amc_service',
+              issueDate: '2026-12-03',
+              warehouseId: 'wh-1',
+              warehouseName: 'Central Main Warehouse',
+              employeeId: 'emp-1',
+              employeeName: 'Rajesh Kumar',
+              customerId: 'c-1',
+              customerName: 'Horizon Towers',
+              siteId: null,
+              siteName: 'Tower A',
+              elevatorId: null,
+              elevatorCode: null,
+              taskId: null,
+              taskNumber: 'TSK-0102',
+              amcContractId: null,
+              amcContractNumber: 'AMC-2026-0001',
+              purpose: 'Emergency door operator motor change',
+              status: 'issued',
+              acknowledgedAt: null,
+              items: [],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-inv-iss', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/inventory/tools') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'tool-1',
+              toolCode: 'TOOL-MM-01',
+              toolName: 'Fluke Digital Clamp Meter',
+              categoryName: 'Testing',
+              serialNumber: 'FLK-9910',
+              purchaseCost: '14500.00',
+              warehouseId: 'wh-1',
+              warehouseName: 'Central Main Warehouse',
+              assignedEmployeeId: 'emp-1',
+              assignedEmployeeName: 'Rajesh Kumar',
+              expectedReturnDate: '2026-12-10',
+              condition: 'Good',
+              nextMaintenanceDate: '2027-06-01',
+              status: 'assigned',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-inv-tools', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/inventory/settings') {
+        return {
+          success: true,
+          data: {
+            valuationMethod: 'weighted_average',
+            allowNegativeStock: false,
+            autoUpdateUnitCostOnGrn: true,
+            requireGrnVerificationBeforeStockPost: true,
+            requireIssueApprovalBeforeDispatch: true,
+            requireAdjustmentApproval: true,
+            defaultTaxRatePercent: 18,
+            lowStockReminderCooldownHours: 24,
+            reservationExpiryDaysDefault: 30,
+          },
+          meta: { requestId: 'req-inv-set' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-inv-lookup' } };
+    });
+
+    const invDash = renderWithProviders(<App />, { initialEntries: ['/inventory/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Inventory Dashboard' })).toBeTruthy();
+      expect(screen.getByText('Total Active SKUs')).toBeTruthy();
+      expect(screen.getByText('42')).toBeTruthy();
+    });
+    invDash.unmount();
+
+    const invStock = renderWithProviders(<App />, { initialEntries: ['/inventory/stock'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Stock Overview' })).toBeTruthy();
+      expect(screen.getByText('SKU-0100')).toBeTruthy();
+      expect(screen.getByText('VVVF Elevator Drive 15kW')).toBeTruthy();
+    });
+    invStock.unmount();
+
+    const invGrn = renderWithProviders(<App />, { initialEntries: ['/inventory/grn'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'GRN & Store Receipt' })).toBeTruthy();
+      expect(screen.getByText('GRN-0009')).toBeTruthy();
+      expect(screen.getByText('PO-0011')).toBeTruthy();
+    });
+    invGrn.unmount();
+
+    const invIssues = renderWithProviders(<App />, { initialEntries: ['/inventory/material-issues'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Material Issue' })).toBeTruthy();
+      expect(screen.getByText('MIS-0005')).toBeTruthy();
+      expect(screen.getByText('Rajesh Kumar')).toBeTruthy();
+    });
+    invIssues.unmount();
+
+    const invTools = renderWithProviders(<App />, { initialEntries: ['/inventory/tools'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Tools & Equipment Tracking' })).toBeTruthy();
+      expect(screen.getByText('TOOL-MM-01')).toBeTruthy();
+      expect(screen.getByText('Fluke Digital Clamp Meter')).toBeTruthy();
+    });
+    invTools.unmount();
+
+    renderWithProviders(<App />, { initialEntries: ['/inventory/settings'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Inventory Settings' })).toBeTruthy();
+      expect(screen.getByText('Save Inventory Policy')).toBeTruthy();
+    });
+  });
 });

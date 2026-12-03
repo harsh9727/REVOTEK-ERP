@@ -183,6 +183,13 @@
       "when": 1796285218415,
       "tag": "0025_supreme_raider",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796298507286,
+      "tag": "0026_nappy_jackal",
+      "breakpoints": true
     }
   ]
 }

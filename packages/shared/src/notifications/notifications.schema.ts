@@ -36,6 +36,7 @@ export const updateNotificationPreferencesSchema = z.object({
   amcVisitAlerts: z.boolean().default(true),
   overdueTaskAlerts: z.boolean(),
   lowStockAlerts: z.boolean(),
+  inventoryWorkflowAlerts: z.boolean().default(true),
   paymentDueAlerts: z.boolean(),
   hrLeaveAlerts: z.boolean().default(true),
   hrExpiryAlerts: z.boolean().default(true),
@@ -69,6 +70,7 @@ export interface NotificationPreferenceItem {
   amcVisitAlerts?: boolean;
   overdueTaskAlerts: boolean;
   lowStockAlerts: boolean;
+  inventoryWorkflowAlerts?: boolean;
   paymentDueAlerts: boolean;
   hrLeaveAlerts: boolean;
   hrExpiryAlerts: boolean;

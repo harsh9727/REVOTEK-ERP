@@ -5,6 +5,7 @@ import {
   inArray,
   isNull,
   ne,
+  sql,
 } from 'drizzle-orm';
 import type {
   AmcCalendarQuery,
@@ -27,6 +28,7 @@ import {
   items,
   serviceComplaints,
   sites,
+  stockMovements,
   taskMaterialRequests,
   tasks,
 } from '../../db/schema/index.js';
@@ -645,13 +647,14 @@ export const amcAnalyticsRepository = {
           sku: items.sku,
           consumedQty: taskMaterialRequests.consumedQty,
           issuedQty: taskMaterialRequests.issuedQty,
-          unitCost: items.unitCost,
+          unitCost: sql<string>`COALESCE(${stockMovements.unitCost}, ${items.unitCost})::text`,
           status: taskMaterialRequests.status,
         })
         .from(taskMaterialRequests)
         .innerJoin(tasks, eq(taskMaterialRequests.taskId, tasks.id))
         .innerJoin(amcContracts, eq(tasks.amcContractId, amcContracts.id))
         .innerJoin(items, eq(taskMaterialRequests.itemId, items.id))
+        .leftJoin(stockMovements, eq(taskMaterialRequests.issueMovementId, stockMovements.id))
         .where(isNull(amcContracts.deletedAt))
         .orderBy(desc(taskMaterialRequests.createdAt))
         .limit(100);

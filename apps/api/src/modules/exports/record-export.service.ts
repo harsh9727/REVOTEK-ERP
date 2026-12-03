@@ -2498,6 +2498,9 @@ export const recordExportService = {
           warehouseCode: warehouses.code,
           warehouseName: warehouses.name,
           qty: stockBalances.quantityOnHand,
+          reservedQty: stockBalances.reservedQty,
+          damagedQty: stockBalances.damagedQty,
+          avgUnitCost: stockBalances.avgUnitCost,
         })
         .from(stockBalances)
         .innerJoin(warehouses, eq(stockBalances.warehouseId, warehouses.id))
@@ -2520,6 +2523,7 @@ export const recordExportService = {
             { label: 'Item Name', value: row.name },
             { label: 'Category', value: str(cat?.name) },
             { label: 'Unit', value: unit ? `${unit.name} (${unit.code})` : row.unitId },
+            { label: 'Tracking Type', value: str(row.trackingType) },
             { label: 'Reorder Level', value: String(row.reorderLevel) },
             { label: 'Unit Cost', value: formatMoney(row.unitCost) },
             { label: 'Active', value: row.isActive ? 'Yes' : 'No' },
@@ -2533,13 +2537,24 @@ export const recordExportService = {
           columns: [
             { header: 'Warehouse Code', key: 'code' },
             { header: 'Warehouse Name', key: 'name' },
-            { header: 'Qty On Hand', key: 'qty' },
+            { header: 'On Hand', key: 'qty' },
+            { header: 'Reserved', key: 'reservedQty' },
+            { header: 'Available', key: 'availableQty' },
+            { header: 'Damaged', key: 'damagedQty' },
+            { header: 'WAC Cost', key: 'avgUnitCost' },
           ],
-          rows: balances.map((b) => ({
-            code: b.warehouseCode,
-            name: b.warehouseName,
-            qty: String(b.qty),
-          })),
+          rows: balances.map((b) => {
+            const avail = Math.max(0, Number(b.qty) - Number(b.reservedQty ?? 0)).toFixed(2);
+            return {
+              code: b.warehouseCode,
+              name: b.warehouseName,
+              qty: String(b.qty),
+              reservedQty: String(b.reservedQty ?? '0.00'),
+              availableQty: avail,
+              damagedQty: String(b.damagedQty ?? '0.00'),
+              avgUnitCost: formatMoney(b.avgUnitCost ?? row.unitCost),
+            };
+          }),
         },
       ];
       return { document: doc, logoBuffer, photoBuffer: null };

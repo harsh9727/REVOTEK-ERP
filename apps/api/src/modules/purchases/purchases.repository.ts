@@ -239,6 +239,21 @@ export const purchasesRepository = {
   async createPurchaseOrder(input: CreatePurchaseOrderInput, actorUserId: string) {
     const db = getDb();
     return db.transaction(async (tx) => {
+      if (input.purchaseRequestId) {
+        const [pr] = await tx
+          .select()
+          .from(purchaseRequests)
+          .where(and(eq(purchaseRequests.id, input.purchaseRequestId), isNull(purchaseRequests.deletedAt)))
+          .limit(1);
+        if (!pr) throw new NotFoundError('Purchase request not found');
+        if (pr.status !== 'approved') {
+          throw new BadRequestError(
+            `Purchase request ${pr.requestNumber} must be approved before conversion (current: ${pr.status})`,
+          );
+        }
+      }
+
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(73011)`);
       const [c] = await tx.select({ count: sql<number>`count(*)::int` }).from(purchaseOrders);
       const poNumber = `PO-${String((c?.count ?? 0) + 1).padStart(4, '0')}`;
 
@@ -377,9 +392,11 @@ export const purchasesRepository = {
       const poLines = await tx
         .select()
         .from(purchaseOrderItems)
-        .where(eq(purchaseOrderItems.purchaseOrderId, po.id));
+        .where(eq(purchaseOrderItems.purchaseOrderId, po.id))
+        .for('update');
       const lineById = new Map(poLines.map((l) => [l.id, l]));
 
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(73012)`);
       const [c] = await tx.select({ count: sql<number>`count(*)::int` }).from(goodsReceipts);
       const grnNumber = `GRN-${String((c?.count ?? 0) + 1).padStart(4, '0')}`;
 

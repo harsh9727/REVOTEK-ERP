@@ -2,6 +2,7 @@ import {
   boolean,
   date,
   index,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -115,19 +116,36 @@ export const purchaseOrderItems = pgTable(
   (table) => [index('idx_po_items_order_id').on(table.purchaseOrderId)],
 );
 
+export const grnStatusEnum = pgEnum('grn_status', [
+  'draft',
+  'pending_verification',
+  'partially_received',
+  'fully_received',
+  'rejected',
+  'completed',
+]);
+
 export const goodsReceipts = pgTable('goods_receipts', {
   id: uuid('id').defaultRandom().primaryKey(),
   grnNumber: varchar('grn_number', { length: 32 }).notNull().unique(),
   purchaseOrderId: uuid('purchase_order_id')
     .notNull()
     .references(() => purchaseOrders.id, { onDelete: 'restrict' }),
+  supplierId: uuid('supplier_id').references(() => suppliers.id, { onDelete: 'set null' }),
   warehouseId: uuid('warehouse_id')
     .notNull()
     .references(() => warehouses.id, { onDelete: 'restrict' }),
   receivedDate: date('received_date').notNull(),
   challanNumber: varchar('challan_number', { length: 80 }),
+  invoiceReference: varchar('invoice_reference', { length: 80 }),
+  warrantySummary: varchar('warranty_summary', { length: 300 }),
+  attachmentMediaId: uuid('attachment_media_id'),
+  status: grnStatusEnum('status').default('completed').notNull(),
   notes: text('notes'),
   receivedBy: uuid('received_by').notNull(),
+  verifiedByUserId: uuid('verified_by_user_id'),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  rejectionReason: text('rejection_reason'),
   ...auditTimestamps,
 });
 
@@ -142,7 +160,16 @@ export const goodsReceiptItems = pgTable('goods_receipt_items', {
   itemId: uuid('item_id')
     .notNull()
     .references(() => items.id, { onDelete: 'restrict' }),
+  orderedQuantity: numeric('ordered_quantity', { precision: 14, scale: 2 }).default('0').notNull(),
   receivedQuantity: numeric('received_quantity', { precision: 14, scale: 2 }).notNull(),
+  acceptedQuantity: numeric('accepted_quantity', { precision: 14, scale: 2 }).default('0').notNull(),
+  rejectedQuantity: numeric('rejected_quantity', { precision: 14, scale: 2 }).default('0').notNull(),
+  damagedQuantity: numeric('damaged_quantity', { precision: 14, scale: 2 }).default('0').notNull(),
+  pendingQuantity: numeric('pending_quantity', { precision: 14, scale: 2 }).default('0').notNull(),
+  batchNumber: varchar('batch_number', { length: 80 }),
+  serialNumbers: jsonb('serial_numbers').$type<string[]>().default([]).notNull(),
+  unitCost: numeric('unit_cost', { precision: 14, scale: 2 }).default('0').notNull(),
+  remarks: text('remarks'),
 });
 
 export const supplierInvoices = pgTable('supplier_invoices', {

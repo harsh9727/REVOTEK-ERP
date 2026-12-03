@@ -3,13 +3,15 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createInventoryItemSchema,
+  INVENTORY_TRACKING_TYPES,
   type CreateInventoryItemInput,
   type InventoryItemRecord,
   type ItemCategoryItem,
   type UnitItem,
+  type WarehouseItem,
 } from '@revotek/shared';
 import { AlertTriangle, Plus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
@@ -18,7 +20,6 @@ import {
   type FilterValuesMap,
 } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
-import { RecordDetailDialog } from '@/components/shared/RecordDetailDialog';
 import { PageHeader } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import { useConfirmDeleteState, useRecordDownload } from '@/components/shared/useCrudHelpers';
@@ -34,6 +35,14 @@ import {
 } from '@/components/ui/dialog';
 import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
+import { formatStatusLabel, hasAnyPerm } from './inventory-helpers';
+import { InventoryItemDetailDialog } from './InventoryItemDetailDialog';
+
+interface SupplierLookup {
+  id: string;
+  supplierCode: string;
+  companyName: string;
+}
 
 export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: boolean }) {
   const queryClient = useQueryClient();
@@ -41,7 +50,7 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
   const { hasPermission } = useAuth();
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<InventoryItemRecord | null>(null);
-  const [viewing, setViewing] = React.useState<InventoryItemRecord | null>(null);
+  const [detailItemId, setDetailItemId] = React.useState<string | null>(null);
   const handleRecordDownload = useRecordDownload();
   const deleteState = useConfirmDeleteState<InventoryItemRecord>({
     buildUrl: (r) => `/inventory/items/${r.id}`,
@@ -86,20 +95,51 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
     queryFn: () => apiGet<UnitItem[]>('/inventory/units'),
   });
 
+  const warehousesQuery = useQuery({
+    queryKey: ['inventory', 'warehouses'],
+    enabled: open && !editing,
+    queryFn: () => apiGet<WarehouseItem[]>('/inventory/warehouses'),
+  });
+
+  const suppliersQuery = useQuery({
+    queryKey: ['purchases', 'suppliers-lookup'],
+    enabled: open,
+    queryFn: () => apiGet<SupplierLookup[]>('/purchases/suppliers'),
+  });
+
   const categories = React.useMemo(
     () => (categoriesQuery.data?.data ?? []).filter((c) => c.isActive),
     [categoriesQuery.data],
   );
   const units = React.useMemo(() => unitsQuery.data?.data ?? [], [unitsQuery.data]);
+  const warehouses = React.useMemo(
+    () => (warehousesQuery.data?.data ?? []).filter((w) => w.isActive),
+    [warehousesQuery.data],
+  );
+  const suppliers = React.useMemo(() => suppliersQuery.data?.data ?? [], [suppliersQuery.data]);
 
   const form = useForm<CreateInventoryItemInput>({
-    resolver: zodResolver(createInventoryItemSchema),
+    resolver: zodResolver(createInventoryItemSchema) as unknown as Resolver<CreateInventoryItemInput>,
     defaultValues: {
+      sku: '',
       name: '',
       categoryId: '',
       unitId: '',
+      brand: '',
+      modelNumber: '',
+      hsnCode: '',
+      gstRatePercent: 18,
+      minStock: 0,
+      maxStock: 0,
       reorderLevel: 5,
+      openingStock: 0,
+      openingWarehouseId: null,
       unitCost: 0,
+      sellingPrice: null,
+      preferredSupplierId: null,
+      warrantyMonths: 0,
+      trackingType: 'quantity',
+      description: '',
       isActive: true,
     },
   });
@@ -114,38 +154,69 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
       setOpen(false);
       setEditing(null);
       form.reset();
-      void queryClient.invalidateQueries({ queryKey: ['inventory', 'items'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
     onError: (err) => toast.error('Save failed', err.message),
   });
+
+  const canWrite = hasAnyPerm(hasPermission, ['inventory.write', 'inventory.items.manage', 'inventory.create']);
 
   const columns: DataTableColumn<InventoryItemRecord>[] = [
     {
       key: 'sku',
       header: 'SKU',
       exportValue: (r) => r.sku,
-      render: (r) => <span className="font-mono text-xs font-semibold">{r.sku}</span>,
+      render: (r) => (
+        <button
+          type="button"
+          className="font-mono text-xs font-semibold text-primary hover:underline"
+          onClick={() => setDetailItemId(r.id)}
+        >
+          {r.sku}
+        </button>
+      ),
     },
     {
       key: 'name',
       header: 'Item / Material',
       exportValue: (r) => r.name,
-      render: (r) => <span className="font-medium">{r.name}</span>,
+      render: (r) => (
+        <div>
+          <p className="font-medium">{r.name}</p>
+          {(r.brand || r.modelNumber) && (
+            <p className="text-xs text-muted-foreground">
+              {[r.brand, r.modelNumber].filter(Boolean).join(' • ')}
+            </p>
+          )}
+        </div>
+      ),
     },
     {
       key: 'categoryName',
       header: 'Category',
       exportValue: (r) => r.categoryName,
-      render: (r) => r.categoryName,
+      render: (r) => (
+        <div>
+          <p>{r.categoryName}</p>
+          {r.trackingType && r.trackingType !== 'quantity' && (
+            <p className="text-xs text-muted-foreground">{formatStatusLabel(r.trackingType)}</p>
+          )}
+        </div>
+      ),
     },
     {
       key: 'totalOnHand',
       header: 'On Hand',
       exportValue: (r) => `${r.totalOnHand} ${r.unitCode}`,
       render: (r) => (
-        <span className="font-mono text-xs font-semibold">
-          {r.totalOnHand} {r.unitCode}
-        </span>
+        <div>
+          <span className="font-mono text-xs font-semibold">
+            {r.totalOnHand} {r.unitCode}
+          </span>
+          {typeof r.totalAvailable === 'number' && r.totalAvailable !== r.totalOnHand && (
+            <p className="font-mono text-xs text-muted-foreground">Avail: {r.totalAvailable}</p>
+          )}
+        </div>
       ),
     },
     {
@@ -187,10 +258,10 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
         description={
           lowStockOnly
             ? 'Elevator spare parts, ropes, motors, and controllers at or below reorder threshold.'
-            : 'Manage elevator installation and maintenance SKUs, categories, and reorder thresholds.'
+            : 'Manage elevator installation and maintenance SKUs, HSN/GST, serial tracking, and reorder thresholds.'
         }
         actions={
-          !lowStockOnly && hasPermission('inventory.write') ? (
+          !lowStockOnly && canWrite ? (
             <Button type="button" onClick={() => setOpen(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Add Item SKU
@@ -208,7 +279,7 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
         errorMessage={itemsQuery.error?.message}
         onRetry={() => void itemsQuery.refetch()}
         onRefresh={() => void itemsQuery.refetch()}
-        searchPlaceholder="Search SKU, item name, or category..."
+        searchPlaceholder="Search SKU, item name, brand, category..."
         filterConfig={
           [
             {
@@ -239,22 +310,33 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
         filterValues={filterValues}
         onFilterValuesChange={setFilterValues}
         crudActions={{
-          onView: (r) => setViewing(r),
+          onView: (r) => setDetailItemId(r.id),
           onEdit: (r) => {
             setEditing(r);
             form.reset({
+              sku: r.sku,
               name: r.name,
               categoryId: r.categoryId,
               unitId: r.unitId,
+              brand: r.brand ?? '',
+              modelNumber: r.modelNumber ?? '',
+              hsnCode: r.hsnCode ?? '',
+              gstRatePercent: Number(r.gstRatePercent ?? 18),
+              minStock: Number(r.minStock ?? 0),
+              maxStock: Number(r.maxStock ?? 0),
               reorderLevel: Number(r.reorderLevel),
               unitCost: Number(r.unitCost),
+              sellingPrice: r.sellingPrice ? Number(r.sellingPrice) : null,
+              preferredSupplierId: r.preferredSupplierId ?? null,
+              warrantyMonths: r.warrantyMonths ?? 0,
+              trackingType: r.trackingType ?? 'quantity',
               isActive: r.isActive,
             });
             setOpen(true);
           },
-          canEdit: hasPermission('inventory.write'),
+          canEdit: canWrite,
           onDelete: (r) => deleteState.setTarget(r),
-          canDelete: hasPermission('inventory.write'),
+          canDelete: canWrite,
           onDownload: (r, format) =>
             handleRecordDownload('inventory_item', r.id, format, `${r.sku}_Inventory_Item`),
           canDownload: hasPermission('inventory.read'),
@@ -275,7 +357,7 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
           if (!next) setEditing(null);
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? `Edit ${editing.sku}` : 'Create Inventory Item'}</DialogTitle>
             <DialogDescription>
@@ -284,10 +366,27 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
           </DialogHeader>
           <form
             className="space-y-4"
-            onSubmit={form.handleSubmit((data) => createMutation.mutate(data))}
+            onSubmit={form.handleSubmit((data) =>
+              createMutation.mutate({
+                ...data,
+                openingWarehouseId: data.openingWarehouseId || null,
+                preferredSupplierId: data.preferredSupplierId || null,
+              }),
+            )}
           >
-            <TextInputField control={form.control} name="name" label="Item Name" required />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <TextInputField
+                control={form.control}
+                name="sku"
+                label="SKU (Blank = Auto)"
+                placeholder="SKU-0001"
+              />
+              <div className="sm:col-span-2">
+                <TextInputField control={form.control} name="name" label="Item Name" required />
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
               <SelectField
                 control={form.control}
                 name="categoryId"
@@ -302,23 +401,63 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
                 required
                 options={units.map((u) => ({ value: u.id, label: `${u.code} - ${u.name}` }))}
               />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextInputField
+              <SelectField
                 control={form.control}
-                name="reorderLevel"
-                label="Reorder Level"
-                type="number"
-                required
-              />
-              <TextInputField
-                control={form.control}
-                name="unitCost"
-                label="Standard Unit Cost (INR)"
-                type="number"
-                required
+                name="trackingType"
+                label="Tracking Mode"
+                options={INVENTORY_TRACKING_TYPES.map((t) => ({
+                  value: t,
+                  label: formatStatusLabel(t),
+                }))}
               />
             </div>
+
+            <div className="grid gap-4 sm:grid-cols-4">
+              <TextInputField control={form.control} name="brand" label="Brand" />
+              <TextInputField control={form.control} name="modelNumber" label="Model #" />
+              <TextInputField control={form.control} name="hsnCode" label="HSN Code" />
+              <TextInputField control={form.control} name="gstRatePercent" label="GST (%)" type="number" />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-4">
+              <TextInputField control={form.control} name="minStock" label="Min Stock" type="number" />
+              <TextInputField control={form.control} name="reorderLevel" label="Reorder Level" type="number" required />
+              <TextInputField control={form.control} name="maxStock" label="Max Stock" type="number" />
+              <TextInputField control={form.control} name="warrantyMonths" label="Warranty (Mo)" type="number" />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <TextInputField control={form.control} name="unitCost" label="Purchase / Unit Cost (INR)" type="number" required />
+              <TextInputField control={form.control} name="sellingPrice" label="Selling / Billing Price" type="number" />
+              <SelectField
+                control={form.control}
+                name="preferredSupplierId"
+                label="Preferred Supplier"
+                options={suppliers.map((s) => ({
+                  value: s.id,
+                  label: `${s.supplierCode} - ${s.companyName}`,
+                }))}
+              />
+            </div>
+
+            {!editing && (
+              <div className="grid gap-4 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
+                <TextInputField
+                  control={form.control}
+                  name="openingStock"
+                  label="Opening Stock Qty"
+                  type="number"
+                />
+                <SelectField
+                  control={form.control}
+                  name="openingWarehouseId"
+                  label="Opening Stock Warehouse"
+                  options={warehouses.map((w) => ({ value: w.id, label: `${w.code} - ${w.name}` }))}
+                />
+              </div>
+            )}
+
+            <TextInputField control={form.control} name="description" label="Technical Specification / Notes" />
             <CheckboxField control={form.control} name="isActive" label="Active SKU" />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
@@ -332,29 +471,10 @@ export function InventoryItemsPage({ lowStockOnly = false }: { lowStockOnly?: bo
         </DialogContent>
       </Dialog>
 
-      <RecordDetailDialog
-        open={Boolean(viewing)}
-        onOpenChange={(o) => !o && setViewing(null)}
-        title={viewing ? `${viewing.sku} — ${viewing.name}` : 'Inventory Item'}
-        sections={
-          viewing
-            ? [
-                {
-                  title: 'Item & Stock Summary',
-                  fields: [
-                    { label: 'SKU', value: viewing.sku },
-                    { label: 'Category', value: viewing.categoryName },
-                    { label: 'Unit', value: viewing.unitCode },
-                    { label: 'Total On Hand', value: String(viewing.totalOnHand) },
-                    { label: 'Reorder Level', value: viewing.reorderLevel },
-                    { label: 'Unit Cost', value: `INR ${Number(viewing.unitCost).toFixed(2)}` },
-                    { label: 'Low Stock', value: viewing.isLowStock ? 'Yes' : 'No' },
-                    { label: 'Status', value: viewing.isActive ? 'Active' : 'Inactive' },
-                  ],
-                },
-              ]
-            : []
-        }
+      <InventoryItemDetailDialog
+        itemId={detailItemId}
+        open={Boolean(detailItemId)}
+        onOpenChange={(o) => !o && setDetailItemId(null)}
       />
 
       <ConfirmDeleteDialog

@@ -49,6 +49,7 @@ import {
   items,
   serviceComplaints,
   sites,
+  stockMovements,
   taskMaterialRequests,
   tasks,
   users,
@@ -397,11 +398,12 @@ export const amcOpsRepository = {
         .select({
           consumedQty: taskMaterialRequests.consumedQty,
           issuedQty: taskMaterialRequests.issuedQty,
-          unitCost: items.unitCost,
+          unitCost: sql<string>`COALESCE(${stockMovements.unitCost}, ${items.unitCost})::text`,
         })
         .from(taskMaterialRequests)
         .innerJoin(tasks, eq(taskMaterialRequests.taskId, tasks.id))
         .innerJoin(items, eq(taskMaterialRequests.itemId, items.id))
+        .leftJoin(stockMovements, eq(taskMaterialRequests.issueMovementId, stockMovements.id))
         .where(
           and(
             eq(tasks.amcContractId, contractId),

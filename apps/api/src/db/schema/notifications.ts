@@ -54,6 +54,7 @@ export const notificationPreferences = pgTable('notification_preferences', {
   amcVisitAlerts: boolean('amc_visit_alerts').default(true).notNull(),
   overdueTaskAlerts: boolean('overdue_task_alerts').default(true).notNull(),
   lowStockAlerts: boolean('low_stock_alerts').default(true).notNull(),
+  inventoryWorkflowAlerts: boolean('inventory_workflow_alerts').default(true).notNull(),
   paymentDueAlerts: boolean('payment_due_alerts').default(true).notNull(),
   hrLeaveAlerts: boolean('hr_leave_alerts').default(true).notNull(),
   hrExpiryAlerts: boolean('hr_expiry_alerts').default(true).notNull(),

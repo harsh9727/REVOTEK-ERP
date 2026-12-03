@@ -59,9 +59,21 @@ import { OnboardingPage } from '@/features/hr/OnboardingPage';
 import { PerformanceManagementPage } from '@/features/hr/PerformanceManagementPage';
 import { RecruitmentPage } from '@/features/hr/RecruitmentPage';
 import { TrainingSkillsPage } from '@/features/hr/TrainingSkillsPage';
+import { InventoryAdjustmentsPage } from '@/features/inventory/InventoryAdjustmentsPage';
+import { InventoryDashboardPage } from '@/features/inventory/InventoryDashboardPage';
+import { InventoryGrnPage } from '@/features/inventory/InventoryGrnPage';
 import { InventoryItemsPage } from '@/features/inventory/InventoryItemsPage';
+import { InventoryMaterialIssuesPage } from '@/features/inventory/InventoryMaterialIssuesPage';
+import { InventoryMaterialReturnsPage } from '@/features/inventory/InventoryMaterialReturnsPage';
 import { InventoryMovementsPage } from '@/features/inventory/InventoryMovementsPage';
+import { InventoryReportsPage } from '@/features/inventory/InventoryReportsPage';
+import { InventoryReservationsPage } from '@/features/inventory/InventoryReservationsPage';
+import { InventorySerialBatchPage } from '@/features/inventory/InventorySerialBatchPage';
+import { InventorySettingsPage } from '@/features/inventory/InventorySettingsPage';
 import { InventorySetupPage } from '@/features/inventory/InventorySetupPage';
+import { InventoryStockOverviewPage } from '@/features/inventory/InventoryStockOverviewPage';
+import { InventoryToolsPage } from '@/features/inventory/InventoryToolsPage';
+import { InventoryTransfersPage } from '@/features/inventory/InventoryTransfersPage';
 import { ModuleRoutePage } from '@/features/modules/ModuleRoutePage';
 import { NotificationsPage } from '@/features/notifications/NotificationsPage';
 import { AdvancesLoansPage } from '@/features/payroll/AdvancesLoansPage';
@@ -169,16 +181,27 @@ export const IMPLEMENTED_PATHS = new Set([
   '/amc/packages',
   '/amc/reports',
   '/amc/settings',
+  '/inventory/dashboard',
   '/inventory/items',
   '/inventory/categories',
   '/inventory/units',
   '/inventory/warehouses',
+  '/inventory/stock',
   '/inventory/stock-in',
   '/inventory/stock-out',
+  '/inventory/grn',
+  '/inventory/material-issues',
+  '/inventory/material-returns',
   '/inventory/transfers',
+  '/inventory/adjustments',
+  '/inventory/reservations',
+  '/inventory/tools',
+  '/inventory/serials',
   '/inventory/allocations',
   '/inventory/ledger',
   '/inventory/low-stock',
+  '/inventory/reports',
+  '/inventory/settings',
   '/purchases/suppliers',
   '/purchases/requests',
   '/purchases/orders',
@@ -964,6 +987,94 @@ export function App() {
             }
           />
           <Route
+            path="/inventory/dashboard"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/stock"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryStockOverviewPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/grn"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryGrnPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/material-issues"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryMaterialIssuesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/material-returns"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryMaterialReturnsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/adjustments"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryAdjustmentsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/reservations"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryReservationsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/tools"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryToolsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/serials"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventorySerialBatchPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/reports"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventoryReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/inventory/settings"
+            element={
+              <RequirePermission permission="inventory.read">
+                <InventorySettingsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/inventory/items"
             element={
               <RequirePermission permission="inventory.read">
@@ -1015,7 +1126,7 @@ export function App() {
             path="/inventory/transfers"
             element={
               <RequirePermission permission="inventory.write">
-                <InventoryMovementsPage mode="transfer" />
+                <InventoryTransfersPage />
               </RequirePermission>
             }
           />
