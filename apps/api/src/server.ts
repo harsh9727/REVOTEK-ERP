@@ -1,7 +1,7 @@
 import { createApp } from './app.js';
 import { getEnv } from './config/env.js';
 import { closeDatabase } from './db/index.js';
-import { notificationsRepository } from './modules/notifications/notifications.repository.js';
+import { notificationSchedulerService } from './modules/notifications/notification-scheduler.service.js';
 import { getLogger } from './shared/logger/logger.js';
 import { validateSmtpStartup } from './shared/mail/mailer.js';
 
@@ -18,17 +18,17 @@ function startServer(): void {
     );
   });
 
-  // Periodic background reminder sync (DMS document expiries, AMC & HR expirations)
-  const REMINDER_INTERVAL_MS = 6 * 60 * 60 * 1000;
-  const reminderTimer = setInterval(() => {
-    void notificationsRepository.syncSystemReminders().catch((err) => {
-      logger.warn({ err }, 'Scheduled reminder sync skipped or failed');
+  // Persistent Notification Scheduler Tick (60s polling for schedules, retries, escalations & daily sync)
+  const SCHEDULER_TICK_MS = 60 * 1000;
+  const schedulerTimer = setInterval(() => {
+    void notificationSchedulerService.runTick().catch((err) => {
+      logger.warn({ err }, 'Notification scheduler tick skipped or failed');
     });
-  }, REMINDER_INTERVAL_MS);
-  reminderTimer.unref();
+  }, SCHEDULER_TICK_MS);
+  schedulerTimer.unref();
 
   const shutdown = (signal: string) => {
-    clearInterval(reminderTimer);
+    clearInterval(schedulerTimer);
     logger.info({ signal }, 'Graceful shutdown initiated');
     server.close(async (closeErr) => {
       if (closeErr) {

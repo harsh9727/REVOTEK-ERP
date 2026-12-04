@@ -22,6 +22,7 @@ import type {
 } from '@revotek/shared';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { purchasesAnalyticsRepository } from './purchases-analytics.repository.js';
 import { purchasesOpsRepository } from './purchases-ops.repository.js';
 import { getPurchaseSettings, savePurchaseSettings } from './purchases-seed.helper.js';
@@ -118,6 +119,19 @@ export const purchasesService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'purchases',
+      eventType: `purchases.pr_${status}`,
+      priority: status === 'rejected' ? 'high' : 'normal',
+      title: `Purchase Request ${status.toUpperCase()}: ${updated?.requestNumber ?? id.slice(0, 8)}`,
+      message: `Purchase request decision recorded: ${status}.`,
+      actionPath: '/purchases/requests',
+      relatedEntityType: 'purchase_request',
+      relatedEntityId: id,
+      requiredPermission: 'purchases.read',
+      recipients: { roleCodes: ['purchase_manager', 'purchase_executive'] },
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return updated;
   },
 
@@ -277,6 +291,19 @@ export const purchasesService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'purchases',
+      eventType: 'purchases.po_approved',
+      priority: 'normal',
+      title: `Purchase Order Approved: ${updated?.poNumber ?? id.slice(0, 8)}`,
+      message: `PO has been approved and is ready to dispatch to supplier.`,
+      actionPath: '/purchases/orders',
+      relatedEntityType: 'purchase_order',
+      relatedEntityId: id,
+      requiredPermission: 'purchases.read',
+      recipients: { roleCodes: ['purchase_manager', 'purchase_executive', 'store_manager'] },
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return updated;
   },
 

@@ -204,6 +204,20 @@
       "when": 1796374229407,
       "tag": "0028_tiresome_night_nurse",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796379301776,
+      "tag": "0029_shiny_midnight",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796380190643,
+      "tag": "0030_natural_warlock",
+      "breakpoints": true
     }
   ]
 }

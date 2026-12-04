@@ -18,6 +18,7 @@ import type {
   UpdateFinanceSettingsInput,
 } from '@revotek/shared';
 import { recordAuditEvent } from '../audit/audit.service.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { financeAccountingRepository } from './finance-accounting.repository.js';
 import { financeAnalyticsRepository } from './finance-analytics.repository.js';
 import { financeInvoicesRepository } from './finance-invoices.repository.js';
@@ -104,6 +105,19 @@ export const financeService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'finance',
+      eventType: `finance.expense_${status}`,
+      priority: status === 'rejected' ? 'high' : 'normal',
+      title: `Expense ${status.toUpperCase()}: ${updated?.expenseNumber ?? id.slice(0, 8)}`,
+      message: `Expense ${updated?.expenseNumber ?? ''} status updated to ${status}.`,
+      actionPath: '/finance/expenses',
+      relatedEntityType: 'expense',
+      relatedEntityId: id,
+      requiredPermission: 'expenses.read',
+      recipients: { roleCodes: ['finance_manager', 'accountant'] },
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return updated;
   },
 
@@ -267,6 +281,19 @@ export const financeService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'finance',
+      eventType: 'finance.customer_payment_received',
+      priority: 'normal',
+      title: `Customer Payment Received: INR ${Number(input.amount).toFixed(2)}`,
+      message: `Receipt ${created?.receiptNumber ?? ''} recorded (${input.paymentMode}).`,
+      actionPath: '/finance/payments',
+      relatedEntityType: 'customer_payment',
+      relatedEntityId: created?.id ?? null,
+      requiredPermission: 'payments.read',
+      recipients: { roleCodes: ['finance_manager', 'accountant'] },
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return created;
   },
   async recordMultiCustomerPayment(

@@ -24,11 +24,11 @@ import { getDb } from '../../db/index.js';
 import {
   dmsActivityLogs,
   dmsDocumentVersions,
-  notifications,
 } from '../../db/schema/index.js';
 import { ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { mediaService } from '../media/media.service.js';
+import { notificationsRepository } from '../notifications/notifications.repository.js';
 import { dmsAnalyticsRepository } from './dms-analytics.repository.js';
 import { dmsOpsRepository } from './dms-ops.repository.js';
 import { ensureDmsDefaultsSeeded, getDmsSettingsRecord, upsertDmsSettingsRecord } from './dms-seed.helper.js';
@@ -130,14 +130,20 @@ export const dmsService = {
     });
 
     if (doc.status === 'pending_approval' && settings.notifyOnApproval && input.assignedApproverUserId) {
-      const db = getDb();
-      await db.insert(notifications).values({
-        recipientUserId: input.assignedApproverUserId,
+      await notificationsRepository.emitForUsers({
+        userIds: [input.assignedApproverUserId],
         category: 'documents',
+        module: 'documents',
+        eventType: 'document.approval_pending',
+        priority: 'high',
         severity: 'info',
         title: `Approval Pending: ${doc.documentNumber}`,
         message: `${auth.user.fullName} submitted "${doc.title}" for approval.`,
         actionPath: '/documents/approvals',
+        relatedEntityType: 'dms_document',
+        relatedEntityId: doc.id,
+        requiredPermission: 'dms.read',
+        createdByUserId: auth.user.id,
       });
     }
 
@@ -325,6 +331,25 @@ export const dmsService = {
       requestId: meta.requestId,
       remarks: input.remarks || 'Submitted for approval',
     });
+
+    const settings = await getDmsSettingsRecord();
+    if (settings.notifyOnApproval && input.assignedApproverUserId) {
+      await notificationsRepository.emitForUsers({
+        userIds: [input.assignedApproverUserId],
+        category: 'documents',
+        module: 'documents',
+        eventType: 'document.approval_pending',
+        priority: 'high',
+        severity: 'info',
+        title: `Approval Pending: ${doc.documentNumber}`,
+        message: `${auth.user.fullName} submitted "${doc.title}" for approval.`,
+        actionPath: '/documents/approvals',
+        relatedEntityType: 'dms_document',
+        relatedEntityId: doc.id,
+        requiredPermission: 'dms.read',
+        createdByUserId: auth.user.id,
+      });
+    }
     const scope = await resolveDmsAccessScope(auth);
     return dmsRepository.getDocumentBundle(docId, scope);
   },
@@ -344,14 +369,20 @@ export const dmsService = {
     });
 
     if (doc.uploadedByUserId && doc.uploadedByUserId !== auth.user.id) {
-      const db = getDb();
-      await db.insert(notifications).values({
-        recipientUserId: doc.uploadedByUserId,
+      await notificationsRepository.emitForUsers({
+        userIds: [doc.uploadedByUserId],
         category: 'documents',
+        module: 'documents',
+        eventType: 'document.approved',
+        priority: 'normal',
         severity: 'info',
         title: `Document Approved: ${doc.documentNumber}`,
         message: `"${doc.title}" was approved by ${auth.user.fullName}.`,
         actionPath: '/documents/library',
+        relatedEntityType: 'dms_document',
+        relatedEntityId: doc.id,
+        requiredPermission: 'dms.read',
+        createdByUserId: auth.user.id,
       });
     }
 
@@ -380,10 +411,12 @@ export const dmsService = {
     });
 
     if (doc.uploadedByUserId && doc.uploadedByUserId !== auth.user.id) {
-      const db = getDb();
-      await db.insert(notifications).values({
-        recipientUserId: doc.uploadedByUserId,
+      await notificationsRepository.emitForUsers({
+        userIds: [doc.uploadedByUserId],
         category: 'documents',
+        module: 'documents',
+        eventType: mode === 'reject' ? 'document.rejected' : 'document.changes_requested',
+        priority: mode === 'reject' ? 'high' : 'normal',
         severity: mode === 'reject' ? 'warning' : 'info',
         title:
           mode === 'reject'
@@ -391,6 +424,10 @@ export const dmsService = {
             : `Changes Requested: ${doc.documentNumber}`,
         message: `"${doc.title}": ${input.remarks}`,
         actionPath: '/documents/library',
+        relatedEntityType: 'dms_document',
+        relatedEntityId: doc.id,
+        requiredPermission: 'dms.read',
+        createdByUserId: auth.user.id,
       });
     }
 
@@ -516,14 +553,20 @@ export const dmsService = {
     if (input.shareType === 'internal' && input.recipientUserId) {
       const settings = await getDmsSettingsRecord();
       if (settings.notifyOnShare) {
-        const db = getDb();
-        await db.insert(notifications).values({
-          recipientUserId: input.recipientUserId,
+        await notificationsRepository.emitForUsers({
+          userIds: [input.recipientUserId],
           category: 'documents',
+          module: 'documents',
+          eventType: 'document.shared',
+          priority: 'normal',
           severity: 'info',
           title: `Document Shared: ${raw.documentNumber}`,
           message: `${auth.user.fullName} shared "${raw.title}" with you.`,
           actionPath: '/documents/shared',
+          relatedEntityType: 'dms_document',
+          relatedEntityId: raw.id,
+          requiredPermission: 'dms.read',
+          createdByUserId: auth.user.id,
         });
       }
     }

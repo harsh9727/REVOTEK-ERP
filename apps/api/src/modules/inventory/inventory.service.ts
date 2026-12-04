@@ -33,6 +33,7 @@ import type {
 } from '@revotek/shared';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { inventoryAnalyticsRepository } from './inventory-analytics.repository.js';
 import { inventoryOpsRepository } from './inventory-ops.repository.js';
 import {
@@ -304,6 +305,19 @@ export const inventoryService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'inventory',
+      eventType: 'inventory.grn_verified',
+      priority: 'normal',
+      title: `GRN Verified: ${grnId.slice(0, 8)}`,
+      message: `Goods receipt inspection completed.`,
+      actionPath: '/inventory/grn',
+      relatedEntityType: 'goods_receipt',
+      relatedEntityId: grnId,
+      requiredPermission: 'inventory.read',
+      recipients: { roleCodes: ['inventory_manager', 'store_manager', 'purchase_manager'] },
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return updated;
   },
 
@@ -358,6 +372,19 @@ export const inventoryService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'inventory',
+      eventType: `inventory.material_issue_${input.decision}`,
+      priority: input.decision === 'rejected' ? 'high' : 'normal',
+      title: `Material Issue ${input.decision.toUpperCase()}`,
+      message: `Material issue decision recorded (${input.decision}).`,
+      actionPath: '/inventory/material-issues',
+      relatedEntityType: 'material_issue',
+      relatedEntityId: issueId,
+      requiredPermission: 'inventory.read',
+      recipients: { roleCodes: ['store_manager', 'service_manager'] },
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return updated;
   },
   async acknowledgeMaterialIssue(

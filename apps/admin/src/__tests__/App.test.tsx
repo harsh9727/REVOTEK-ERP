@@ -2973,4 +2973,377 @@ describe('Admin App Phase 2 & Phase 3', () => {
     const finModule = NAV_MODULES.find((m) => m.id === 'finance');
     expect(finModule?.items).toHaveLength(17);
   });
+
+  it('renders Phase 1 Notification Bell, All/My/History pages, and all 12 synchronized preferences', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/notifications/preferences') {
+        return {
+          success: true,
+          data: {
+            amcExpiryAlerts: true,
+            amcVisitAlerts: true,
+            overdueTaskAlerts: true,
+            lowStockAlerts: true,
+            inventoryWorkflowAlerts: true,
+            purchaseWorkflowAlerts: false,
+            paymentDueAlerts: true,
+            hrLeaveAlerts: true,
+            hrExpiryAlerts: true,
+            payrollAlerts: true,
+            documentAlerts: true,
+            emailDigestEnabled: false,
+          },
+          meta: { requestId: 'req-notif-prefs' },
+        };
+      }
+      if (url === '/notifications/devices') {
+        return { success: true, data: [], meta: { requestId: 'req-ndev' } };
+      }
+      if (url === '/notifications/settings') {
+        return { success: true, data: { providers: {} }, meta: { requestId: 'req-nset1' } };
+      }
+      if (url.startsWith('/notifications')) {
+        return {
+          success: true,
+          data: {
+            unreadCount: 1,
+            totalItems: 1,
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+            items: [
+              {
+                id: '22222222-2222-4222-8222-222222222222',
+                category: 'purchases',
+                module: 'purchases',
+                eventType: 'purchases.po_approval_pending',
+                severity: 'warning',
+                priority: 'high',
+                title: 'PO Approval Pending: PO-0042',
+                message: 'Purchase order requires authorization.',
+                actionPath: '/purchases/approvals',
+                relatedEntityType: 'purchase_order',
+                relatedEntityId: '33333333-3333-4333-8333-333333333333',
+                isRead: false,
+                readAt: null,
+                isArchived: false,
+                archivedAt: null,
+                canOpenRelatedRecord: true,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          },
+          meta: { requestId: 'req-notif-list' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const allView = renderWithProviders(<App />, { initialEntries: ['/notifications'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'All Notifications' })).toBeTruthy();
+      expect(screen.getByText('PO Approval Pending: PO-0042')).toBeTruthy();
+      expect(screen.getByText('HIGH')).toBeTruthy();
+    });
+    allView.unmount();
+
+    const myView = renderWithProviders(<App />, { initialEntries: ['/notifications/my'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'My Notifications' })).toBeTruthy();
+    });
+    myView.unmount();
+
+    const histView = renderWithProviders(<App />, { initialEntries: ['/notifications/history'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notification History & Archive' })).toBeTruthy();
+    });
+    histView.unmount();
+
+    const settingsView = renderWithProviders(<App />, { initialEntries: ['/notifications/settings'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notification Settings' })).toBeTruthy();
+      expect(screen.getByText('AMC scheduled & overdue PM visit alerts')).toBeTruthy();
+      expect(screen.getByText('Inventory GRN, issues, returns & tool alerts')).toBeTruthy();
+      expect(screen.getByText('Purchase PR/PO approvals, bills & budget alerts')).toBeTruthy();
+      expect(screen.getByText('Document approval, sharing & expiry alerts')).toBeTruthy();
+    });
+    settingsView.unmount();
+  });
+
+  it('renders all 10 Notification Management Enterprise routes & sidebar items', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/notifications/dashboard') {
+        return {
+          success: true,
+          data: {
+            kpis: {
+              totalNotifications: 42,
+              unreadNotifications: 6,
+              readNotifications: 36,
+              criticalNotifications: 2,
+              pendingDeliveries: 1,
+              scheduledJobs: 3,
+              sentDeliveries: 18,
+              deliveredCount: 40,
+              failedDeliveries: 2,
+            },
+            charts: {
+              dailyTrend: [{ date: '2026-12-04', total: 10, critical: 1 }],
+              byModule: [{ module: 'amc', count: 12 }],
+              byPriority: [{ priority: 'high', count: 8 }],
+              byChannel: [{ channel: 'in_app', sent: 10, delivered: 40, failed: 0 }],
+              readVsUnread: [{ name: 'Read', value: 36 }, { name: 'Unread', value: 6 }],
+              failedAnalysis: [{ reason: 'SMTP not configured', count: 2 }],
+            },
+          },
+          meta: { requestId: 'req-nd' },
+        };
+      }
+      if (url === '/notifications/templates') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 't-1',
+              templateKey: 'task.assigned',
+              name: 'Task Assigned (English)',
+              module: 'task',
+              eventType: 'task.assigned',
+              channel: 'email',
+              language: 'en',
+              subject: 'New Task Assigned',
+              body: 'Hello {{employee_name}}',
+              variables: ['employee_name'],
+              isActive: true,
+              isSystemDefault: true,
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-nt' },
+        };
+      }
+      if (url === '/notifications/rules') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'r-1',
+              name: 'Emergency Elevator Breakdown Alert',
+              module: 'complaints',
+              eventType: 'complaint.emergency',
+              defaultPriority: 'critical',
+              channels: ['in_app', 'email'],
+              recipientTypes: ['assigned_employee', 'service_manager'],
+              roleCodes: ['service_manager'],
+              departmentIds: [],
+              specificUserIds: [],
+              escalationEnabled: true,
+              escalationAfterMinutes: 30,
+              escalateToRoles: ['ceo_super_admin'],
+              cooldownMinutes: 0,
+              isActive: true,
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-nr' },
+        };
+      }
+      if (url === '/notifications/schedules') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 's-1',
+              name: 'Daily AMC Renewal Check',
+              module: 'amc',
+              eventType: 'amc.expiring',
+              scheduleType: 'recurring',
+              priority: 'medium',
+              channels: ['in_app'],
+              recipientRoleCodes: ['service_manager'],
+              recipientUserIds: [],
+              title: 'AMC Check',
+              message: 'Daily AMC expiry scan',
+              actionPath: '/amc/renewals',
+              timezone: 'Asia/Kolkata',
+              nextRunAt: new Date().toISOString(),
+              lastRunAt: null,
+              lastStatus: 'completed',
+              intervalMinutes: 1440,
+              isPaused: false,
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-ns' },
+        };
+      }
+      if (url.startsWith('/notifications/delivery-logs')) {
+        return {
+          success: true,
+          data: {
+            items: [
+              {
+                id: 'd-1',
+                notificationId: 'n-1',
+                notificationTitle: 'Test Delivery',
+                module: 'finance',
+                priority: 'high',
+                recipientUserId: 'u-1',
+                recipientName: 'CEO Admin',
+                targetAddress: 'ceo@revotek.in',
+                channel: 'email',
+                status: 'failed',
+                providerName: 'smtp',
+                providerMessageId: null,
+                attempts: 1,
+                maxAttempts: 3,
+                lastAttemptAt: new Date().toISOString(),
+                nextRetryAt: null,
+                deliveredAt: null,
+                readAt: null,
+                failureReason: 'SMTP not configured',
+                isPermanentFailure: true,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            totalItems: 1,
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+          meta: { requestId: 'req-ndl' },
+        };
+      }
+      if (url.startsWith('/notifications/reports')) {
+        return {
+          success: true,
+          data: {
+            reportType: 'daily_notifications',
+            title: 'Daily Notification Report',
+            description: 'Volume trend',
+            columns: [{ key: 'period', header: 'Date' }, { key: 'total', header: 'Total Alerts' }],
+            rows: [{ period: '2026-12-04', total: 42 }],
+            summary: [{ label: 'Total Notifications', value: '42' }],
+          },
+          meta: { requestId: 'req-nrep' },
+        };
+      }
+      if (url === '/notifications/settings') {
+        return {
+          success: true,
+          data: {
+            globalEnabled: true,
+            inAppEnabled: true,
+            emailEnabled: true,
+            whatsappEnabled: false,
+            smsEnabled: false,
+            browserPushEnabled: false,
+            mobilePushEnabled: false,
+            defaultPriority: 'normal',
+            amcReminderDays: [30, 15, 7, 1, 0],
+            invoiceReminderDays: [7, 3, 1],
+            supplierBillReminderDays: [7, 3, 1],
+            taskReminderDays: [1],
+            hrDocumentReminderDays: [30, 15, 7],
+            retryMaxAttempts: 3,
+            retryBackoffMinutes: 10,
+            escalationDefaultMinutes: 240,
+            quietHoursPolicyEnabled: false,
+            quietHoursStart: '22:00',
+            quietHoursEnd: '08:00',
+            retentionDays: 180,
+            enforceCriticalSecurityAlerts: true,
+            enabledModules: {},
+            providers: {
+              smtpConfigured: false,
+              whatsappConfigured: false,
+              smsConfigured: false,
+              browserPushConfigured: false,
+              mobilePushConfigured: false,
+              vapidPublicKey: null,
+            },
+          },
+          meta: { requestId: 'req-nset' },
+        };
+      }
+      if (url === '/notifications/preferences') {
+        return {
+          success: true,
+          data: {
+            amcExpiryAlerts: true,
+            amcVisitAlerts: true,
+            overdueTaskAlerts: true,
+            lowStockAlerts: true,
+            inventoryWorkflowAlerts: true,
+            purchaseWorkflowAlerts: true,
+            paymentDueAlerts: true,
+            hrLeaveAlerts: true,
+            hrExpiryAlerts: true,
+            payrollAlerts: true,
+            documentAlerts: true,
+            emailDigestEnabled: false,
+          },
+          meta: { requestId: 'req-npref' },
+        };
+      }
+      if (url === '/notifications/job-runs' || url === '/notifications/devices') {
+        return { success: true, data: [], meta: { requestId: 'req-narr' } };
+      }
+      if (url.startsWith('/notifications')) {
+        return {
+          success: true,
+          data: { unreadCount: 0, items: [] },
+          meta: { requestId: 'req-nb' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const dash = renderWithProviders(<App />, { initialEntries: ['/notifications/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notification Management Dashboard' })).toBeTruthy();
+      expect(screen.getByText('42')).toBeTruthy();
+    });
+    dash.unmount();
+
+    const tpl = renderWithProviders(<App />, { initialEntries: ['/notifications/templates'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notification Templates' })).toBeTruthy();
+      expect(screen.getByText('Task Assigned (English)')).toBeTruthy();
+    });
+    tpl.unmount();
+
+    const rul = renderWithProviders(<App />, { initialEntries: ['/notifications/rules'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notification Rules & Escalations' })).toBeTruthy();
+      expect(screen.getByText('Emergency Elevator Breakdown Alert')).toBeTruthy();
+    });
+    rul.unmount();
+
+    const sch = renderWithProviders(<App />, { initialEntries: ['/notifications/scheduled'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Scheduled Notifications & Reminder Engine' })).toBeTruthy();
+      expect(screen.getByText('Daily AMC Renewal Check')).toBeTruthy();
+    });
+    sch.unmount();
+
+    const dlog = renderWithProviders(<App />, { initialEntries: ['/notifications/delivery-logs'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notification Delivery Logs' })).toBeTruthy();
+      expect(screen.getByText('Test Delivery')).toBeTruthy();
+    });
+    dlog.unmount();
+
+    const failed = renderWithProviders(<App />, { initialEntries: ['/notifications/failed'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Failed Notifications Queue' })).toBeTruthy();
+    });
+    failed.unmount();
+
+    const rep = renderWithProviders(<App />, { initialEntries: ['/notifications/reports'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Notification Reports' })).toBeTruthy();
+      expect(screen.getByText('2026-12-04')).toBeTruthy();
+    });
+    rep.unmount();
+
+    const notifModule = NAV_MODULES.find((m) => m.id === 'notifications');
+    expect(notifModule?.items).toHaveLength(10);
+  });
 });

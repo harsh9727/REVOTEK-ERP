@@ -88,6 +88,13 @@ import { InventoryStockOverviewPage } from '@/features/inventory/InventoryStockO
 import { InventoryToolsPage } from '@/features/inventory/InventoryToolsPage';
 import { InventoryTransfersPage } from '@/features/inventory/InventoryTransfersPage';
 import { ModuleRoutePage } from '@/features/modules/ModuleRoutePage';
+import { NotificationDashboardPage } from '@/features/notifications/NotificationDashboardPage';
+import { NotificationDeliveryLogsPage } from '@/features/notifications/NotificationDeliveryLogsPage';
+import { NotificationReportsPage } from '@/features/notifications/NotificationReportsPage';
+import { NotificationRulesPage } from '@/features/notifications/NotificationRulesPage';
+import { NotificationSchedulesPage } from '@/features/notifications/NotificationSchedulesPage';
+import { NotificationSettingsPage } from '@/features/notifications/NotificationSettingsPage';
+import { NotificationTemplatesPage } from '@/features/notifications/NotificationTemplatesPage';
 import { NotificationsPage } from '@/features/notifications/NotificationsPage';
 import { AdvancesLoansPage } from '@/features/payroll/AdvancesLoansPage';
 import { MonthlyPayrollPage } from '@/features/payroll/MonthlyPayrollPage';
@@ -264,7 +271,15 @@ export const IMPLEMENTED_PATHS = new Set([
   '/finance/recurring',
   '/finance/reports',
   '/finance/settings',
+  '/notifications/dashboard',
   '/notifications',
+  '/notifications/my',
+  '/notifications/scheduled',
+  '/notifications/templates',
+  '/notifications/rules',
+  '/notifications/delivery-logs',
+  '/notifications/failed',
+  '/notifications/reports',
   '/notifications/history',
   '/notifications/settings',
   '/reports/hr',
@@ -1518,9 +1533,66 @@ export function App() {
               </RequirePermission>
             }
           />
+          <Route
+            path="/notifications/dashboard"
+            element={
+              <RequirePermission permission="notifications.read">
+                <NotificationDashboardPage />
+              </RequirePermission>
+            }
+          />
           <Route path="/notifications" element={<NotificationsPage mode="all" />} />
+          <Route path="/notifications/my" element={<NotificationsPage mode="my" />} />
+          <Route
+            path="/notifications/scheduled"
+            element={
+              <RequirePermission permission="notifications.manage">
+                <NotificationSchedulesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/notifications/templates"
+            element={
+              <RequirePermission permission="notifications.templates.manage">
+                <NotificationTemplatesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/notifications/rules"
+            element={
+              <RequirePermission permission="notifications.rules.manage">
+                <NotificationRulesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/notifications/delivery-logs"
+            element={
+              <RequirePermission permission="notifications.manage">
+                <NotificationDeliveryLogsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/notifications/failed"
+            element={
+              <RequirePermission permission="notifications.manage">
+                <NotificationDeliveryLogsPage failedOnly />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/notifications/reports"
+            element={
+              <RequirePermission permission="notifications.reports.view">
+                <NotificationReportsPage />
+              </RequirePermission>
+            }
+          />
           <Route path="/notifications/history" element={<NotificationsPage mode="history" />} />
-          <Route path="/notifications/settings" element={<NotificationsPage mode="settings" />} />
+          <Route path="/notifications/settings" element={<NotificationSettingsPage />} />
           <Route path="/reports/hr" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="hr" /></RequirePermission>} />
           <Route path="/reports/attendance" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="attendance" /></RequirePermission>} />
           <Route path="/reports/payroll" element={<RequirePermission permission="payroll.export"><OperationalReportPage domain="payroll" /></RequirePermission>} />

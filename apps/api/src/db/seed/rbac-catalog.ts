@@ -82,7 +82,15 @@ export const PERMISSION_CATALOG: PermissionSeedDefinition[] = [
   { code: 'hr_assets.allocate', module: 'hr_assets', action: 'update', description: 'Allocate and return employee tools, uniforms, and devices' },
   { code: 'hr.settings.read', module: 'hr', action: 'read', description: 'View HR module policies and settings' },
   { code: 'hr.settings.update', module: 'hr', action: 'update', description: 'Modify HR module policies and settings' },
+  { code: 'notifications.read', module: 'notifications', action: 'read', description: 'View personal notifications, detail drawer, and preferences' },
+  { code: 'notifications.view_all', module: 'notifications', action: 'read', description: 'View organization-wide notification feed across permitted modules' },
   { code: 'notifications.sync', module: 'notifications', action: 'update', description: 'Run operational and HR reminder sync' },
+  { code: 'notifications.manage', module: 'notifications', action: 'update', description: 'Archive, delete, retry, and administer notifications' },
+  { code: 'notifications.send', module: 'notifications', action: 'create', description: 'Send manual, test, and scheduled notifications' },
+  { code: 'notifications.templates.manage', module: 'notifications', action: 'update', description: 'Manage multilingual notification templates' },
+  { code: 'notifications.rules.manage', module: 'notifications', action: 'update', description: 'Manage notification recipient and escalation rules' },
+  { code: 'notifications.reports.view', module: 'notifications', action: 'read', description: 'View notification analytics and delivery reports' },
+  { code: 'notifications.settings.manage', module: 'notifications', action: 'update', description: 'Configure global notification policies and reminder schedules' },
   // Payroll
   { code: 'payroll.read', module: 'payroll', action: 'read', description: 'View salary structures and payroll runs' },
   { code: 'payroll.create', module: 'payroll', action: 'create', description: 'Generate monthly payroll runs' },
@@ -253,6 +261,8 @@ const SENSITIVE_READ_CODES = new Set([
   'payslips.read',
   'audit_logs.read',
   'finance.account.bank_details',
+  'notifications.view_all',
+  'notifications.reports.view',
 ]);
 const READ_ONLY_CODES = PERMISSION_CATALOG.filter(
   (p) => p.action === 'read' && !SENSITIVE_READ_CODES.has(p.code),
@@ -283,7 +293,10 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'documents.read', 'documents.create', 'documents.update', 'documents.export',
       'dms.read', 'dms.create', 'dms.update', 'dms.approve', 'dms.archive', 'dms.delete',
       'dms.share', 'dms.categories.manage', 'dms.folders.manage', 'dms.retention.manage',
-      'dms.settings.manage', 'dms.export', 'media.upload', 'media.delete', 'notifications.sync',
+      'dms.settings.manage', 'dms.export', 'media.upload', 'media.delete',
+      'notifications.read', 'notifications.view_all', 'notifications.sync', 'notifications.manage',
+      'notifications.send', 'notifications.templates.manage', 'notifications.rules.manage',
+      'notifications.reports.view', 'notifications.settings.manage',
     ],
   },
   {
@@ -305,7 +318,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'exit.read', 'exit.create', 'exit.update', 'exit.approve',
       'training.read', 'training.create', 'training.update',
       'hr_assets.read', 'hr_assets.allocate',
-      'hr.settings.read', 'hr.settings.update', 'notifications.sync',
+      'hr.settings.read', 'hr.settings.update', 'notifications.read', 'notifications.view_all', 'notifications.sync', 'notifications.reports.view',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.assign', 'tasks.approve', 'tasks.field_execute', 'tasks.export',
       'payroll.read', 'payslips.read', 'reports.read',
       'purchases.read', 'purchase.view', 'purchase.request.create', 'purchase.request.update', 'purchase.request.submit',
@@ -330,7 +343,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'training.read', 'training.create', 'training.update',
       'hr_assets.read', 'hr_assets.allocate',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.field_execute',
-      'hr.settings.read', 'reports.read',
+      'hr.settings.read', 'reports.read', 'notifications.read',
     ],
   },
   {
@@ -349,6 +362,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'exit.read', 'payslips.read', 'reports.read',
       'purchases.read', 'purchase.view', 'purchase.request.create', 'purchase.request.update',
       'purchase.request.submit', 'purchase.request.approve', 'purchase.request.reject', 'purchase.budget.view',
+      'notifications.read',
     ],
   },
   {
@@ -373,7 +387,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'inventory.read', 'inventory.valuation.view', 'inventory.reports.view', 'inventory.reports.export',
       'amc.read', 'amc.billing.manage', 'amc.export',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.field_execute',
-      'finance.export', 'reports.read',
+      'finance.export', 'reports.read', 'notifications.read', 'notifications.view_all',
     ],
   },
   {
@@ -398,7 +412,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'finance.approval.decide', 'finance.settings.manage',
       'inventory.read', 'inventory.valuation.view', 'inventory.reports.view', 'inventory.reports.export',
       'amc.read', 'amc.billing.manage', 'amc.export',
-      'finance.export', 'reports.read',
+      'finance.export', 'reports.read', 'notifications.read', 'notifications.view_all', 'notifications.sync', 'notifications.reports.view',
     ],
   },
   {
@@ -418,7 +432,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'contracts.read', 'amc.read', 'amc.create', 'amc.update', 'amc.export',
       'dms.read', 'dms.create', 'dms.update', 'dms.approve', 'dms.share', 'dms.folders.manage', 'dms.export',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.assign', 'tasks.approve', 'tasks.field_execute', 'tasks.export',
-      'reports.read',
+      'reports.read', 'notifications.read', 'notifications.view_all',
     ],
   },
   {
@@ -432,6 +446,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'customer_contacts.read', 'customer_contacts.manage', 'customer_documents.read', 'customer_documents.manage',
       'sites.read', 'sites.create', 'elevators.read', 'documents.read', 'documents.create', 'documents.update', 'estimates.read', 'contracts.read',
       'dms.read', 'dms.create', 'dms.update', 'dms.share', 'amc.read', 'media.upload', 'tasks.read', 'tasks.create', 'tasks.update', 'tasks.field_execute',
+      'notifications.read',
     ],
   },
   {
@@ -445,7 +460,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'customer_contacts.read', 'customer_contacts.manage', 'customer_documents.read', 'media.upload',
       'sites.read', 'elevators.read', 'complaints.read', 'complaints.create', 'complaints.update',
       'amc.read', 'tasks.read', 'tasks.create', 'tasks.update', 'documents.read', 'estimates.read', 'service_reports.read',
-      'dms.read', 'dms.create',
+      'dms.read', 'dms.create', 'notifications.read',
     ],
   },
   {
@@ -458,7 +473,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'tasks.field_execute', 'tasks.approve', 'tasks.delete', 'tasks.export',
       'tasks.materials.request', 'tasks.materials.approve', 'tasks.checklists.manage', 'tasks.recurring.manage',
       'complaints.read', 'complaints.create', 'complaints.update',
-      'employees.read', 'departments.read', 'attendance.read', 'media.upload', 'notifications.sync',
+      'employees.read', 'departments.read', 'attendance.read', 'media.upload', 'notifications.read', 'notifications.view_all', 'notifications.sync', 'notifications.reports.view',
       'customers.read', 'customer_contacts.read', 'customer_documents.read',
       'sites.read', 'sites.update', 'elevators.read', 'elevators.create', 'elevators.update',
       'documents.read', 'work_orders.read', 'service_reports.read',
@@ -479,7 +494,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'complaints.read', 'complaints.create', 'complaints.update',
       'employees.read', 'departments.read', 'media.upload',
       'customers.read', 'sites.read', 'elevators.read', 'documents.read', 'dms.read', 'dms.create', 'work_orders.read', 'service_reports.read',
-      'amc.read', 'amc.update', 'amc.visits.assign', 'inventory.read',
+      'amc.read', 'amc.update', 'amc.visits.assign', 'inventory.read', 'notifications.read',
     ],
   },
   {
@@ -497,7 +512,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'inventory.settings.manage', 'purchases.read', 'purchases.approve',
       'purchase.view', 'purchase.request.create', 'purchase.request.submit', 'purchase.receipt.view', 'purchase.return.manage',
       'documents.read', 'dms.read', 'dms.create', 'dms.update', 'media.upload',
-      'suppliers.read', 'tasks.read', 'tasks.materials.approve', 'reports.read',
+      'suppliers.read', 'tasks.read', 'tasks.materials.approve', 'reports.read', 'notifications.read', 'notifications.view_all',
     ],
   },
   {
@@ -515,6 +530,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'purchase.reports.view', 'purchase.reports.export', 'purchase.settings.manage',
       'inventory.read', 'inventory.stock.view', 'departments.read', 'customers.read', 'sites.read', 'elevators.read',
       'amc.read', 'tasks.read', 'documents.read', 'dms.read', 'dms.create', 'dms.update', 'media.upload', 'reports.read',
+      'notifications.read', 'notifications.view_all',
     ],
   },
   {
@@ -529,6 +545,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'purchase.order.create', 'purchase.order.update', 'purchase.receipt.view', 'purchase.return.manage',
       'purchase.budget.view', 'purchase.reports.view',
       'inventory.read', 'departments.read', 'documents.read', 'dms.read', 'dms.create', 'media.upload',
+      'notifications.read',
     ],
   },
   {
@@ -541,7 +558,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'inventory.stock.inward', 'inventory.grn.manage', 'inventory.material.issue',
       'inventory.material.return', 'inventory.transfer.manage', 'inventory.reservation.manage',
       'inventory.tools.manage', 'inventory.reports.view', 'purchases.read', 'suppliers.read',
-      'tasks.read', 'tasks.materials.approve', 'employees.read', 'media.upload',
+      'tasks.read', 'tasks.materials.approve', 'employees.read', 'media.upload', 'notifications.read',
     ],
   },
   {
@@ -557,7 +574,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'documents.read', 'dms.read', 'dms.create', 'work_orders.read', 'service_reports.read', 'media.upload',
       'attendance.read', 'attendance.create', 'leave.read', 'leave.create', 'holidays.read', 'shifts.read',
       'employee_documents.read', 'employee_documents.create', 'performance.read', 'training.read',
-      'hr_assets.read', 'exit.read', 'exit.create', 'payslips.read',
+      'hr_assets.read', 'exit.read', 'exit.create', 'payslips.read', 'notifications.read',
     ],
   },
   {
@@ -571,7 +588,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'attendance.read', 'attendance.create',
       'leave.read', 'leave.create', 'holidays.read', 'shifts.read',
       'employee_documents.read', 'employee_documents.create', 'performance.read',
-      'training.read', 'hr_assets.read', 'exit.read', 'exit.create', 'payslips.read',
+      'training.read', 'hr_assets.read', 'exit.read', 'exit.create', 'payslips.read', 'notifications.read',
     ],
   },
   {

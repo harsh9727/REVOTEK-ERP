@@ -28,6 +28,7 @@ import {
   NotFoundError,
 } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { crudOpsService } from '../crud-ops/crud-ops.service.js';
 import { customersRepository } from '../customers/customers.repository.js';
@@ -245,6 +246,21 @@ export const amcService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    if (input.technicianEmployeeId) {
+      void dispatchDomainEvent({
+        module: 'amc',
+        eventType: 'amc.visit_assigned',
+        priority: 'normal',
+        title: `AMC Visit Assigned (${result.updatedVisitsCount} visit${result.updatedVisitsCount === 1 ? '' : 's'})`,
+        message: `You have been assigned to preventive maintenance AMC visit(s)${input.scheduledDate ? ` scheduled on ${input.scheduledDate}` : ''}.`,
+        actionPath: '/amc/visits',
+        relatedEntityType: 'amc_visit',
+        relatedEntityId: visitId,
+        requiredPermission: 'amc.read',
+        recipients: { assignedEmployeeIds: [input.technicianEmployeeId] },
+        createdByUserId: meta.actorUserId,
+      }).catch(() => {});
+    }
     return result;
   },
 
@@ -280,6 +296,21 @@ export const amcService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    if (input.status === 'missed' || input.status === 'completed' || input.status === 'verified') {
+      void dispatchDomainEvent({
+        module: 'amc',
+        eventType: `amc.visit_${input.status}`,
+        priority: input.status === 'missed' ? 'high' : 'normal',
+        title: `AMC Visit ${input.status.toUpperCase()}: ${existingRow.visit.visitNumber ?? existingRow.contract.contractNumber}`,
+        message: `Preventive visit status updated to ${input.status} for contract ${existingRow.contract.contractNumber}.`,
+        actionPath: '/amc/visits',
+        relatedEntityType: 'amc_visit',
+        relatedEntityId: visitId,
+        requiredPermission: 'amc.read',
+        recipients: { roleCodes: ['service_manager', 'service_coordinator'] },
+        createdByUserId: meta.actorUserId,
+      }).catch(() => {});
+    }
     return updated;
   },
 

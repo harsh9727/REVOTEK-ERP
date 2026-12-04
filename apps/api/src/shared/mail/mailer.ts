@@ -148,12 +148,25 @@ export async function verifySmtpConnection(): Promise<void> {
   await transporter.verify();
 }
 
+export interface MailAttachmentInput {
+  filename: string;
+  content?: string | Buffer;
+  path?: string;
+  contentType?: string;
+}
+
+export interface MailSendResult {
+  messageId: string;
+  response: string;
+}
+
 export async function sendMailMessage(input: {
   to: string;
   subject: string;
   text: string;
   html: string;
-}): Promise<void> {
+  attachments?: MailAttachmentInput[];
+}): Promise<MailSendResult> {
   const logger = getLogger();
   const status = inspectSmtpConfiguration();
 
@@ -172,13 +185,18 @@ export async function sendMailMessage(input: {
   const transporter = createSmtpTransporter();
 
   try {
-    await transporter.sendMail({
+    const info = await transporter.sendMail({
       from: status.fromAddress,
       to: input.to,
       subject: input.subject,
       text: input.text,
       html: input.html,
+      attachments: input.attachments,
     });
+    return {
+      messageId: info.messageId ?? '',
+      response: typeof info.response === 'string' ? info.response : 'accepted',
+    };
   } catch (err) {
     const env = getEnv();
     const smtpErr = err as {

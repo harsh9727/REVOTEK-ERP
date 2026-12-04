@@ -10,6 +10,7 @@ import type {
 import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { payrollRepository } from './payroll.repository.js';
 import { renderPayslipPdf } from './payslip-pdf.js';
 
@@ -181,6 +182,21 @@ export const payrollService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    if (updated) {
+      void dispatchDomainEvent({
+        module: 'payroll',
+        eventType: `payroll.${status}`,
+        priority: 'normal',
+        title: `Payroll Run ${status.toUpperCase()}: ${updated.runNumber}`,
+        message: `Payroll run ${updated.runNumber} (${updated.payrollMonth}) is now ${status}.`,
+        actionPath: '/payroll/monthly',
+        relatedEntityType: 'payroll_run',
+        relatedEntityId: id,
+        requiredPermission: 'payroll.read',
+        recipients: { roleCodes: ['hr_manager', 'finance_manager', 'accountant'] },
+        createdByUserId: meta.actorUserId,
+      }).catch(() => {});
+    }
     return updated;
   },
 

@@ -162,11 +162,13 @@ export async function notifyUsersForCrmEvent(params: {
     if (userIds.size > 0) {
       await notificationsRepository.emitForUsers({
         userIds: Array.from(userIds),
-        category: 'system',
+        category: 'crm',
+        module: 'crm',
         severity: params.severity ?? 'info',
         title: params.title,
         message: params.message,
         actionPath: params.actionPath,
+        requiredPermission: 'crm.read',
       });
     }
 

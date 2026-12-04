@@ -35,12 +35,12 @@ import {
   dmsFolders,
   employeeDocuments,
   mediaAssets,
-  notifications,
   taskAttachments,
   userRoles,
   roles,
 } from '../../db/schema/index.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { notificationsRepository } from '../notifications/notifications.repository.js';
 import { ensureDmsDefaultsSeeded, getDmsSettingsRecord } from './dms-seed.helper.js';
 
 function slugifyFolder(name: string): string {
@@ -723,19 +723,24 @@ export const dmsOpsRepository = {
             const recipients = Array.from(
               new Set([doc.uploadedByUserId, ...adminUserIds].filter((x): x is string => Boolean(x))),
             );
-            for (const uid of recipients) {
-              await db.insert(notifications).values({
-                recipientUserId: uid,
-                category: 'documents',
-                severity: diffDays <= 7 ? 'critical' : 'warning',
-                title:
-                  diffDays === 0
-                    ? `Document Expiring Today: ${doc.documentNumber}`
-                    : `Document Expiring in ${diffDays}d: ${doc.documentNumber}`,
-                message: `${doc.title} expires on ${doc.expiryDate}. Please upload a renewed version.`,
-                actionPath: '/documents/expiring',
-              });
-            }
+            await notificationsRepository.emitForUsers({
+              userIds: recipients,
+              category: 'documents',
+              module: 'documents',
+              eventType: diffDays === 0 ? 'document.expired' : 'document.expiring',
+              priority: diffDays <= 7 ? 'high' : 'medium',
+              severity: diffDays <= 7 ? 'critical' : 'warning',
+              title:
+                diffDays === 0
+                  ? `Document Expiring Today: ${doc.documentNumber}`
+                  : `Document Expiring in ${diffDays}d: ${doc.documentNumber}`,
+              message: `${doc.title} expires on ${doc.expiryDate}. Please upload a renewed version.`,
+              actionPath: '/documents/expiring',
+              relatedEntityType: 'dms_document',
+              relatedEntityId: doc.id,
+              requiredPermission: 'dms.read',
+              idempotencyKey: `dms_expiry:${doc.id}:${interval}:${doc.expiryDate}`,
+            });
             createdReminders += 1;
           }
           break;

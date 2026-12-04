@@ -14,6 +14,7 @@ import { BadRequestError, UnauthorizedError } from '../../shared/errors/app-erro
 import { getLogger } from '../../shared/logger/logger.js';
 import { sendPasswordResetOtpEmail } from '../../shared/mail/mailer.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { authRepository } from './auth.repository.js';
 import {
   generateOpaqueToken,
@@ -175,6 +176,19 @@ export const authService = {
         failureReason: 'invalid_password',
         requestId: meta.requestId,
       });
+      if (lockedUntil) {
+        void dispatchDomainEvent({
+          module: 'system',
+          eventType: 'security.account_locked',
+          priority: 'critical',
+          title: `Account Temporarily Locked: ${user.email}`,
+          message: `Account ${user.email} reached ${nextAttempts} failed login attempts and was locked for ${LOCK_DURATION_MINUTES} minutes.`,
+          actionPath: '/admin/users',
+          relatedEntityType: 'user',
+          relatedEntityId: user.id,
+          requiredPermission: 'users.read',
+        }).catch(() => {});
+      }
       throw new UnauthorizedError('Invalid email or password');
     }
 

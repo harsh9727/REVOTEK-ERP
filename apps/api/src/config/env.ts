@@ -52,6 +52,21 @@ const envSchema = z.object({
   SMTP_FROM: z.string().trim().optional().default(''),
   RESET_OTP_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
   RESET_OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+  WHATSAPP_API_URL: z.string().trim().optional().default(''),
+  WHATSAPP_ACCESS_TOKEN: z.string().trim().optional().default(''),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().trim().optional().default(''),
+  SMS_PROVIDER_URL: z.string().trim().optional().default(''),
+  SMS_API_KEY: z.string().trim().optional().default(''),
+  SMS_FROM: z.string().trim().optional().default(''),
+  TWILIO_ACCOUNT_SID: z.string().trim().optional().default(''),
+  TWILIO_AUTH_TOKEN: z.string().trim().optional().default(''),
+  TWILIO_FROM: z.string().trim().optional().default(''),
+  VAPID_PUBLIC_KEY: z.string().trim().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().trim().optional().default(''),
+  VAPID_SUBJECT: z.string().trim().optional().default('mailto:support@revotek.in'),
+  MOBILE_PUSH_WEBHOOK_URL: z.string().trim().optional().default(''),
+  MOBILE_PUSH_API_KEY: z.string().trim().optional().default(''),
+  NOTIFICATION_WEBHOOK_SECRET: z.string().trim().optional().default(''),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

@@ -24,6 +24,7 @@ import {
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { hrRepository } from '../hr/hr.repository.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import {
   assertNotSelfApproval,
   assertReadableEmployee,
@@ -428,6 +429,18 @@ export const attendanceService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'hr',
+      eventType: 'leave.submitted',
+      priority: 'high',
+      title: `Leave Request Submitted: ${emp.fullName}`,
+      message: `${emp.fullName} submitted a leave request from ${input.startDate} to ${input.endDate}.`,
+      actionPath: '/hr/leave',
+      relatedEntityType: 'leave_request',
+      relatedEntityId: created?.id ?? null,
+      requiredPermission: 'leave.read',
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return created;
   },
 
@@ -471,6 +484,20 @@ export const attendanceService = {
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
+    void dispatchDomainEvent({
+      module: 'hr',
+      eventType: 'leave.decision',
+      priority: input.decision === 'rejected' ? 'high' : 'normal',
+      title: `Leave Request ${updated.status.toUpperCase()}`,
+      message: `Your leave request status is now ${updated.status}.`,
+      actionPath: '/hr/leave',
+      relatedEntityType: 'leave_request',
+      relatedEntityId: requestId,
+      requiredPermission: 'leave.read',
+      variables: { approval_status: updated.status },
+      recipients: { specificEmployeeIds: [existing.employeeId] },
+      createdByUserId: meta.actorUserId,
+    }).catch(() => {});
     return updated;
   },
 

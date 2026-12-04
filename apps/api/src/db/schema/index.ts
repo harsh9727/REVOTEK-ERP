@@ -24,4 +24,5 @@ export * from './payroll.js';
 export * from './finance.js';
 export * from './finance-ops.js';
 export * from './notifications.js';
+export * from './notifications-ops.js';
 export * from './admin.js';

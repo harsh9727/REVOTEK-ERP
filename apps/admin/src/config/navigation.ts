@@ -265,12 +265,19 @@ export const NAV_MODULES: NavModule[] = [
   },
   {
     id: 'notifications',
-    label: 'Notifications',
+    label: 'Notification Management',
     icon: Bell,
     items: [
-      { id: 'notif-all', label: 'All Notifications', path: '/notifications', phaseLabel: 'Phase 16' },
-      { id: 'notif-history', label: 'Notification History', path: '/notifications/history', phaseLabel: 'Phase 16' },
-      { id: 'notif-settings', label: 'Notification Settings', path: '/notifications/settings', phaseLabel: 'Phase 16' },
+      { id: 'notif-dashboard', label: 'Dashboard', path: '/notifications/dashboard', permission: 'notifications.read', phaseLabel: 'Notifications' },
+      { id: 'notif-all', label: 'All Notifications', path: '/notifications', phaseLabel: 'Notifications' },
+      { id: 'notif-my', label: 'My Notifications', path: '/notifications/my', phaseLabel: 'Notifications' },
+      { id: 'notif-scheduled', label: 'Scheduled Notifications', path: '/notifications/scheduled', permission: 'notifications.manage', phaseLabel: 'Notifications' },
+      { id: 'notif-templates', label: 'Notification Templates', path: '/notifications/templates', permission: 'notifications.templates.manage', phaseLabel: 'Notifications' },
+      { id: 'notif-rules', label: 'Notification Rules', path: '/notifications/rules', permission: 'notifications.rules.manage', phaseLabel: 'Notifications' },
+      { id: 'notif-delivery-logs', label: 'Delivery Logs', path: '/notifications/delivery-logs', permission: 'notifications.manage', phaseLabel: 'Notifications' },
+      { id: 'notif-failed', label: 'Failed Notifications', path: '/notifications/failed', permission: 'notifications.manage', phaseLabel: 'Notifications' },
+      { id: 'notif-reports', label: 'Notification Reports', path: '/notifications/reports', permission: 'notifications.reports.view', phaseLabel: 'Notifications' },
+      { id: 'notif-settings', label: 'Notification Settings', path: '/notifications/settings', phaseLabel: 'Notifications' },
     ],
   },
   {

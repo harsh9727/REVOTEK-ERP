@@ -1,12 +1,19 @@
-import { useQuery } from '@tanstack/react-query';
-import type { NotificationFeedResponse } from '@revotek/shared';
+import * as React from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { NotificationFeedResponse, NotificationItem } from '@revotek/shared';
 import {
+  Archive,
   Bell,
+  Check,
+  CheckCheck,
   ChevronDown,
+  Loader2,
   LogOut,
+  MailOpen,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   Search,
   Settings,
   User,
@@ -25,7 +32,17 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { findBreadcrumbTrail } from '@/config/navigation';
-import { apiGet } from '@/lib/api/client';
+import {
+  broadcastNotificationSync,
+  formatNotificationTime,
+  getCategoryLabel,
+  getEffectivePriority,
+  getPriorityBadgeVariant,
+  getPriorityDotClass,
+  subscribeNotificationSync,
+} from '@/features/notifications/notification-helpers';
+import { useNotificationStream } from '@/features/notifications/useNotificationStream';
+import { apiGet, apiPatch } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 import { Breadcrumbs } from './Breadcrumbs';
 
@@ -44,18 +61,72 @@ export function Header({
 }: HeaderProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user, logout } = useAuth();
   const { toast } = useToast();
+  const [popoverOpen, setPopoverOpen] = React.useState(false);
   const breadcrumbs = findBreadcrumbTrail(location.pathname);
+
+  useNotificationStream(Boolean(user), true);
 
   const notificationsQuery = useQuery({
     queryKey: ['notifications', 'header'],
-    queryFn: () => apiGet<NotificationFeedResponse>('/notifications?unreadOnly=true'),
+    queryFn: () => apiGet<NotificationFeedResponse>('/notifications?unreadOnly=true&pageSize=8'),
     enabled: Boolean(user),
-    staleTime: 30_000,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   });
+
+  React.useEffect(() => {
+    return subscribeNotificationSync(() => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    });
+  }, [queryClient]);
+
+  const markReadMutation = useMutation({
+    mutationFn: ({ id, isRead }: { id: string; isRead: boolean }) =>
+      apiPatch(`/notifications/${id}/${isRead ? 'read' : 'unread'}`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      broadcastNotificationSync();
+    },
+    onError: (err) => toast.error('Action failed', err.message),
+  });
+
+  const markAllMutation = useMutation({
+    mutationFn: () => apiPatch('/notifications/read-all', {}),
+    onSuccess: () => {
+      toast.success('All notifications marked read');
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      broadcastNotificationSync();
+    },
+    onError: (err) => toast.error('Failed to mark all read', err.message),
+  });
+
+  const archiveMutation = useMutation({
+    mutationFn: (id: string) => apiPatch(`/notifications/${id}/archive`, { archived: true }),
+    onSuccess: () => {
+      toast.info('Notification archived');
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      broadcastNotificationSync();
+    },
+    onError: (err) => toast.error('Archive failed', err.message),
+  });
+
   const unreadCount = notificationsQuery.data?.data?.unreadCount ?? 0;
-  const recentAlerts = notificationsQuery.data?.data?.items?.slice(0, 4) ?? [];
+  const recentAlerts = notificationsQuery.data?.data?.items?.slice(0, 6) ?? [];
+
+  const handleOpenNotification = (alert: NotificationItem) => {
+    if (!alert.isRead) {
+      markReadMutation.mutate({ id: alert.id, isRead: true });
+    }
+    setPopoverOpen(false);
+    if (alert.actionPath && alert.canOpenRelatedRecord !== false) {
+      navigate(alert.actionPath);
+    } else {
+      navigate(`/notifications?detail=${encodeURIComponent(alert.id)}`);
+    }
+  };
 
   const handleSignOut = async () => {
     try {
@@ -116,7 +187,7 @@ export function Header({
           </kbd>
         </Button>
 
-        <Popover>
+        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
           <PopoverTrigger asChild>
             <Button
               type="button"
@@ -128,48 +199,152 @@ export function Header({
               <Bell className="h-5 w-5" />
               {unreadCount > 0 ? (
                 <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                  {unreadCount > 9 ? '9+' : unreadCount}
+                  {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               ) : null}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-80 p-0">
+          <PopoverContent align="end" className="w-96 p-0">
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <p className="text-sm font-semibold text-foreground">Notifications</p>
-              <Badge variant={unreadCount > 0 ? 'destructive' : 'secondary'}>
-                {unreadCount} unread
-              </Badge>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-semibold text-foreground">Notifications</p>
+                <Badge variant={unreadCount > 0 ? 'destructive' : 'secondary'}>
+                  {unreadCount} unread
+                </Badge>
+              </div>
+              {unreadCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  disabled={markAllMutation.isPending}
+                  onClick={() => markAllMutation.mutate()}
+                >
+                  <CheckCheck className="mr-1 h-3.5 w-3.5" /> Mark all read
+                </Button>
+              ) : null}
             </div>
-            {recentAlerts.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs text-muted-foreground">
-                You have no unread alerts.
+
+            {notificationsQuery.isLoading ? (
+              <div className="flex items-center justify-center gap-2 px-4 py-8 text-xs text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading alerts...
+              </div>
+            ) : notificationsQuery.isError ? (
+              <div className="space-y-2 px-4 py-6 text-center text-xs text-destructive">
+                <p>Unable to load notifications.</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void notificationsQuery.refetch()}
+                >
+                  <RefreshCw className="mr-1 h-3.5 w-3.5" /> Retry
+                </Button>
+              </div>
+            ) : recentAlerts.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-muted-foreground">
+                All caught up — you have no unread alerts.
               </div>
             ) : (
-              <div className="divide-y divide-border">
-                {recentAlerts.map((alert) => (
-                  <button
-                    key={alert.id}
-                    type="button"
-                    className="w-full px-4 py-2.5 text-left transition-colors hover:bg-muted/60"
-                    onClick={() => navigate(alert.actionPath ?? '/notifications')}
-                  >
-                    <p className="text-xs font-semibold text-foreground">{alert.title}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
-                      {alert.message}
-                    </p>
-                  </button>
-                ))}
+              <div className="max-h-80 divide-y divide-border overflow-y-auto">
+                {recentAlerts.map((alert) => {
+                  const priority = getEffectivePriority(alert);
+                  return (
+                    <div
+                      key={alert.id}
+                      className="flex items-start gap-2 px-3 py-2.5 transition-colors hover:bg-muted/50"
+                    >
+                      <span
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${getPriorityDotClass(priority)}`}
+                        aria-hidden="true"
+                      />
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 text-left"
+                        onClick={() => handleOpenNotification(alert)}
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant={getPriorityBadgeVariant(priority)}
+                            className="px-1.5 py-0 text-[10px]"
+                          >
+                            {priority.toUpperCase()}
+                          </Badge>
+                          <span className="text-[10px] font-medium uppercase text-muted-foreground">
+                            {getCategoryLabel(alert.module ?? alert.category)}
+                          </span>
+                          <span className="ml-auto text-[10px] text-muted-foreground">
+                            {formatNotificationTime(alert.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-xs font-semibold text-foreground">
+                          {alert.title}
+                        </p>
+                        <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
+                          {alert.message}
+                        </p>
+                      </button>
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6"
+                          title={alert.isRead ? 'Mark as unread' : 'Mark as read'}
+                          aria-label={alert.isRead ? 'Mark as unread' : 'Mark as read'}
+                          onClick={() =>
+                            markReadMutation.mutate({ id: alert.id, isRead: !alert.isRead })
+                          }
+                        >
+                          {alert.isRead ? (
+                            <MailOpen className="h-3.5 w-3.5 text-muted-foreground" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5 text-primary" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6"
+                          title="Archive notification"
+                          aria-label="Archive notification"
+                          onClick={() => archiveMutation.mutate(alert.id)}
+                        >
+                          <Archive className="h-3.5 w-3.5 text-muted-foreground" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
-            <div className="border-t border-border p-2">
+
+            <div className="flex items-center justify-between gap-2 border-t border-border p-2">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="w-full justify-center text-xs"
-                onClick={() => navigate('/notifications')}
+                className="flex-1 justify-center text-xs"
+                onClick={() => {
+                  setPopoverOpen(false);
+                  navigate('/notifications/my');
+                }}
               >
-                View Notification Center
+                My Notifications
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="flex-1 justify-center text-xs font-medium text-primary"
+                onClick={() => {
+                  setPopoverOpen(false);
+                  navigate('/notifications');
+                }}
+              >
+                View All Notifications
               </Button>
             </div>
           </PopoverContent>
