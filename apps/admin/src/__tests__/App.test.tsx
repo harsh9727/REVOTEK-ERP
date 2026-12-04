@@ -2579,4 +2579,398 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByText('Save Purchase Settings')).toBeTruthy();
     });
   });
+
+  it('renders Finance Phase 1 Dashboard, Settings, and all 17 Finance sidebar routes', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/finance/dashboard') {
+        return {
+          success: true,
+          data: {
+            accountingBasis: {
+              mode: 'indian_accrual_with_cash_tracking',
+              revenueBasisNote: 'Recognized GST invoices plus non-invoice direct income.',
+              profitBasisNote: 'Net Profit equals recognized revenue minus expenses and supplier bills.',
+              doubleCountPreventionNote: 'Linked invoices/bills deduplicated.',
+            },
+            range: {
+              period: 'this_fy',
+              fromDate: '2026-04-01',
+              toDate: '2026-12-04',
+              financialYear: 'FY2026-27',
+            },
+            kpis: {
+              totalRevenue: 4500000,
+              totalExpenses: 1850000,
+              totalIncome: 250000,
+              totalPaymentsReceived: 3900000,
+              totalPaymentsMade: 1600000,
+              customerOutstanding: 600000,
+              supplierOutstanding: 250000,
+              netProfitLoss: 2650000,
+              cashInHand: 85000,
+              totalBankBalance: 1420000,
+              overdueReceivables: 120000,
+              overduePayables: 45000,
+              currentMonthRevenue: 520000,
+              currentMonthExpenses: 210000,
+            },
+            charts: {
+              monthlyRevenueVsExpenses: [{ month: '2026-12', revenue: 520000, expenses: 210000 }],
+              incomeVsExpenseTrend: [{ month: '2026-12', income: 40000, expense: 210000 }],
+              profitLossSeries: [{ month: '2026-12', netProfit: 310000 }],
+              cashFlowSeries: [{ month: '2026-12', inflow: 480000, outflow: 190000 }],
+              customerOutstandingAnalysis: [{ customerName: 'Orion Residency', outstanding: 350000, overdue: 120000 }],
+              supplierOutstandingAnalysis: [{ supplierName: 'Bharat Traction Systems', outstanding: 250000, overdue: 45000 }],
+              expenseCategoryBreakdown: [{ categoryName: 'Salary Expenses', total: 950000 }],
+              paymentCollectionTrend: [{ month: '2026-12', collected: 480000, billed: 520000 }],
+              departmentWiseExpenses: [{ departmentName: 'Field Service', total: 420000 }],
+              amcVsInstallationRevenue: [
+                { segment: 'AMC Revenue', revenue: 2100000 },
+                { segment: 'Installation & Modernization', revenue: 2400000 },
+              ],
+            },
+          },
+          meta: { requestId: 'req-fin-dash' },
+        };
+      }
+      if (url === '/finance/settings') {
+        return {
+          success: true,
+          data: {
+            companyLegalName: 'Revotek Elevators Pvt. Ltd.',
+            companyGstin: '24AABCR1234F1Z5',
+            companyPan: 'AABCR1234F',
+            companyStateCode: '24',
+            companyStateName: 'Gujarat',
+            companyAddress: 'Ahmedabad, Gujarat',
+            financialYear: 'FY2026-27',
+            financialYearStartMonth: 4,
+            currencyCode: 'INR',
+            roundingPolicy: 'half_up',
+            invoicePrefix: 'INV-',
+            receiptPrefix: 'RCPT-',
+            paymentVoucherPrefix: 'SPAY-',
+            journalVoucherPrefix: 'JV-',
+            creditNotePrefix: 'CN-',
+            debitNotePrefix: 'DN-',
+            incomePrefix: 'INC-',
+            expensePrefix: 'EXP-',
+            defaultGstRatePercent: 18,
+            defaultPaymentTerms: 'Net 30 Days',
+            defaultCreditPeriodDays: 30,
+            defaultInvoiceTerms: 'Standard Revotek GST terms',
+            defaultReceiptNotes: 'Thank you',
+            allowSelfApproval: false,
+            level1ApprovalLimit: 25000,
+            level2ApprovalLimit: 100000,
+            requireApprovalForExpenses: true,
+            requireApprovalForInvoices: false,
+            requireApprovalForSupplierPayments: false,
+            enableOverduePaymentAlerts: true,
+            overdueReminderDaysBefore: 3,
+            autoPostApprovedJournals: true,
+          },
+          meta: { requestId: 'req-fin-set' },
+        };
+      }
+      if (url === '/finance/income') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'inc-1',
+              incomeNumber: 'INC-0001',
+              category: 'service_charges',
+              subcategory: 'Emergency Inspection',
+              incomeDate: '2026-12-04',
+              customerId: 'c-1',
+              customerName: 'Orion Residency',
+              amcContractNumber: null,
+              projectCode: null,
+              invoiceNumber: null,
+              amount: '15000.00',
+              discountAmount: '0.00',
+              taxableAmount: '15000.00',
+              gstAmount: '2700.00',
+              totalAmount: '17700.00',
+              receivedAmount: '17700.00',
+              paymentMode: 'upi',
+              transactionRef: 'UPI-998',
+              description: 'Non-contract breakdown inspection fee',
+              status: 'approved',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-fin-inc', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/finance/invoices') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'inv-1',
+              documentNumber: 'INV-2026-27-0001',
+              invoiceType: 'amc',
+              financialYear: 'FY2026-27',
+              customerId: 'c-1',
+              customerName: 'Orion Residency',
+              issueDate: '2026-12-01',
+              dueDate: '2026-12-31',
+              subtotalAmount: '100000.00',
+              cgstAmount: '9000.00',
+              sgstAmount: '9000.00',
+              igstAmount: '0.00',
+              taxAmount: '18000.00',
+              totalAmount: '118000.00',
+              paidAmount: '50000.00',
+              balanceDue: 68000,
+              status: 'partially_paid',
+            },
+          ],
+          meta: { requestId: 'req-fin-inv', pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } },
+        };
+      }
+      if (url === '/finance/receivables') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'inv-1',
+              documentNumber: 'INV-2026-27-0001',
+              customerId: 'c-1',
+              partyName: 'Orion Residency',
+              issueDate: '2026-12-01',
+              dueDate: '2026-12-31',
+              totalAmount: '118000.00',
+              paidAmount: '50000.00',
+              balanceDue: 68000,
+              daysOverdue: 0,
+              ageingBucket: 'current',
+              status: 'partially_paid',
+            },
+          ],
+          meta: { requestId: 'req-fin-ar' },
+        };
+      }
+      if (url === '/finance/payables') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'bill-1',
+              documentNumber: 'SINV-0004',
+              supplierId: 'sup-1',
+              partyName: 'Bharat Traction Systems',
+              supplierBillNo: 'BTS-552',
+              dueDate: '2026-12-20',
+              totalAmount: '250000.00',
+              paidAmount: '0.00',
+              balanceDue: 250000,
+              daysOverdue: 0,
+              ageingBucket: 'current',
+              status: 'pending',
+              verificationStatus: 'verified',
+            },
+          ],
+          meta: { requestId: 'req-fin-ap' },
+        };
+      }
+      if (url === '/finance/accounts') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'acc-cash',
+              code: '1001',
+              name: 'Cash in Hand (Main Office)',
+              groupType: 'assets',
+              accountNature: 'cash',
+              bankName: null,
+              maskedAccountNumber: null,
+              ifscCode: null,
+              branchName: null,
+              openingBalance: '50000.00',
+              openingBalanceType: 'debit',
+              currentBalance: 85000,
+              isSystem: true,
+              isActive: true,
+            },
+          ],
+          meta: { requestId: 'req-fin-acc' },
+        };
+      }
+      if (url === '/finance/journals') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'jv-1',
+              voucherNumber: 'JV-0001',
+              voucherType: 'journal',
+              entryDate: '2026-12-04',
+              narration: 'Month end adjustment',
+              totalDebit: '15000.00',
+              totalCredit: '15000.00',
+              status: 'posted',
+              sourceModule: 'manual',
+              sourceEntityType: null,
+              sourceEntityId: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-fin-jv' },
+        };
+      }
+      if (url === '/finance/gst/summary') {
+        return {
+          success: true,
+          data: {
+            filingNotice: 'GSTR preparation summary',
+            summary: { outputTaxable: 100000, outputCgst: 9000, outputSgst: 9000, outputIgst: 0, outputGstTotal: 18000, inputTaxable: 50000, inputGstTotal: 9000, netGstPayable: 9000 },
+            gstr1SalesRows: [],
+            gstr3bPurchaseRows: [],
+          },
+          meta: { requestId: 'req-fin-gst' },
+        };
+      }
+      if (url === '/finance/credit-debit-notes') {
+        return {
+          success: true,
+          data: [
+            { id: 'cn-1', noteNumber: 'CN-0001', noteType: 'customer_credit_note', noteDate: '2026-12-04', partyName: 'Orion Residency', originalReference: 'INV-0001', taxableAmount: '5000.00', cgstAmount: '450.00', sgstAmount: '450.00', igstAmount: '0.00', totalAmount: '5900.00', status: 'approved', reason: 'Discount', createdAt: new Date().toISOString() },
+            { id: 'dn-1', noteNumber: 'DN-0001', noteType: 'supplier_debit_note', noteDate: '2026-12-04', partyName: 'Bharat Traction Systems', originalReference: 'SINV-0004', taxableAmount: '4000.00', cgstAmount: '360.00', sgstAmount: '360.00', igstAmount: '0.00', totalAmount: '4720.00', status: 'approved', reason: 'Short delivery', createdAt: new Date().toISOString() },
+          ],
+          meta: { requestId: 'req-fin-cdn' },
+        };
+      }
+      if (url === '/finance/budgets') {
+        return {
+          success: true,
+          data: [
+            { id: 'fb-1', budgetNumber: 'FBUD-0001', financialYear: 'FY2026-27', periodMonth: null, scopeType: 'department', scopeLabel: 'Field Service', allocatedAmount: 1000000, committedAmount: 150000, actualAmount: 650000, remainingAmount: 200000, utilizationPercent: 80, alertLevel: 'warning_75', status: 'active', createdAt: new Date().toISOString() },
+          ],
+          meta: { requestId: 'req-fin-bud' },
+        };
+      }
+      if (url === '/finance/recurring') {
+        return {
+          success: true,
+          data: [
+            { id: 'rec-1', templateCode: 'REC-0001', title: 'Ahmedabad Office Rent', direction: 'expense', frequency: 'monthly', startDate: '2026-04-01', endDate: null, nextExecutionDate: '2027-01-01', amount: '45000.00', isPaused: false, lastRunAt: null, lastRunStatus: null },
+          ],
+          meta: { requestId: 'req-fin-rec' },
+        };
+      }
+      if (url.startsWith('/finance/reports')) {
+        return {
+          success: true,
+          data: { reportType: 'profit_loss', title: 'Profit & Loss Statement', description: 'Live P&L', accountingBasis: 'Indian Accrual', columns: [{ key: 'month', header: 'Month' }], rows: [{ month: '2026-12' }], summary: [{ label: 'Total Revenue', value: '4500000.00' }] },
+          meta: { requestId: 'req-fin-rep' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-fin-fallback' } };
+    });
+
+    const dash = renderWithProviders(<App />, { initialEntries: ['/finance/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Finance Dashboard' })).toBeTruthy();
+      expect(screen.getByText('Orion Residency')).toBeTruthy();
+      expect(screen.getByText('Bharat Traction Systems')).toBeTruthy();
+    });
+    dash.unmount();
+
+    const income = renderWithProviders(<App />, { initialEntries: ['/finance/income'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Income Management' })).toBeTruthy();
+      expect(screen.getByText('INC-0001')).toBeTruthy();
+    });
+    income.unmount();
+
+    const inv = renderWithProviders(<App />, { initialEntries: ['/finance/sales-invoices'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Sales Invoices' })).toBeTruthy();
+      expect(screen.getByText('INV-2026-27-0001')).toBeTruthy();
+    });
+    inv.unmount();
+
+    const ar = renderWithProviders(<App />, { initialEntries: ['/finance/receivables'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Accounts Receivable' })).toBeTruthy();
+      expect(screen.getByText('INV-2026-27-0001')).toBeTruthy();
+    });
+    ar.unmount();
+
+    const ap = renderWithProviders(<App />, { initialEntries: ['/finance/payables'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Accounts Payable' })).toBeTruthy();
+      expect(screen.getByText('SINV-0004')).toBeTruthy();
+    });
+    ap.unmount();
+
+    const cb = renderWithProviders(<App />, { initialEntries: ['/finance/cash-bank'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Cash & Bank Management' })).toBeTruthy();
+      expect(screen.getByText('Cash in Hand (Main Office)')).toBeTruthy();
+    });
+    cb.unmount();
+
+    const acc = renderWithProviders(<App />, { initialEntries: ['/finance/accounting'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Accounting & Ledgers' })).toBeTruthy();
+      expect(screen.getByText('JV-0001')).toBeTruthy();
+    });
+    acc.unmount();
+
+    const gst = renderWithProviders(<App />, { initialEntries: ['/finance/gst'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'GST & Tax Management' })).toBeTruthy();
+    });
+    gst.unmount();
+
+    const cn = renderWithProviders(<App />, { initialEntries: ['/finance/credit-notes'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Credit Notes' })).toBeTruthy();
+      expect(screen.getByText('CN-0001')).toBeTruthy();
+    });
+    cn.unmount();
+
+    const dn = renderWithProviders(<App />, { initialEntries: ['/finance/debit-notes'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Debit Notes' })).toBeTruthy();
+      expect(screen.getByText('DN-0001')).toBeTruthy();
+    });
+    dn.unmount();
+
+    const bud = renderWithProviders(<App />, { initialEntries: ['/finance/budgets'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Budget Management' })).toBeTruthy();
+      expect(screen.getByText('FBUD-0001')).toBeTruthy();
+    });
+    bud.unmount();
+
+    const rec = renderWithProviders(<App />, { initialEntries: ['/finance/recurring'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Recurring Transactions' })).toBeTruthy();
+      expect(screen.getByText('REC-0001')).toBeTruthy();
+      expect(screen.getByText('Ahmedabad Office Rent')).toBeTruthy();
+    });
+    rec.unmount();
+
+    const rep = renderWithProviders(<App />, { initialEntries: ['/finance/reports'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Financial Reports' })).toBeTruthy();
+    });
+    rep.unmount();
+
+    const settings = renderWithProviders(<App />, { initialEntries: ['/finance/settings'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Finance Settings' })).toBeTruthy();
+      expect(screen.getByText('Save Finance Settings')).toBeTruthy();
+    });
+    settings.unmount();
+
+    const finModule = NAV_MODULES.find((m) => m.id === 'finance');
+    expect(finModule?.items).toHaveLength(17);
+  });
 });

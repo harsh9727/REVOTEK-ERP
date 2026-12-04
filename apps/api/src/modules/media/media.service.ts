@@ -327,6 +327,19 @@ export const mediaService = {
       ) {
         return true;
       }
+      if (
+        (row.category === 'finance_document' ||
+          ['finance', 'expense', 'finance_income', 'supplier_invoice', 'customer_payment', 'supplier_payment'].includes(
+            row.relatedEntityType,
+          )) &&
+        (auth.permissions.includes('finance.read') ||
+          auth.permissions.includes('expenses.read') ||
+          auth.permissions.includes('payments.read') ||
+          auth.permissions.includes('finance.income.read') ||
+          auth.permissions.includes('invoices.read'))
+      ) {
+        return true;
+      }
       return false;
     });
 
@@ -449,7 +462,16 @@ export const mediaService = {
         (asset.relatedEntityType === 'task' &&
           (auth.permissions.includes('tasks.assign') ||
             auth.permissions.includes('tasks.approve') ||
-            auth.permissions.includes('tasks.read')));
+            auth.permissions.includes('tasks.read'))) ||
+        ((asset.category === 'finance_document' ||
+          ['finance', 'expense', 'finance_income', 'supplier_invoice', 'customer_payment', 'supplier_payment'].includes(
+            asset.relatedEntityType,
+          )) &&
+          (auth.permissions.includes('finance.read') ||
+            auth.permissions.includes('expenses.read') ||
+            auth.permissions.includes('payments.read') ||
+            auth.permissions.includes('finance.income.read') ||
+            auth.permissions.includes('invoices.read')));
 
       if (!allowed) {
         throw new ForbiddenError('You do not have permission to access this confidential asset.');

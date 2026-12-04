@@ -44,9 +44,22 @@ import { DmsFoldersCategoriesPage } from '@/features/documents/DmsFoldersCategor
 import { DmsReportsPage } from '@/features/documents/DmsReportsPage';
 import { DmsSettingsPage } from '@/features/documents/DmsSettingsPage';
 import { DocumentLibraryPage } from '@/features/documents/DocumentLibraryPage';
+import { AccountingLedgersPage } from '@/features/finance/AccountingLedgersPage';
+import { AccountsPayablePage } from '@/features/finance/AccountsPayablePage';
+import { AccountsReceivablePage } from '@/features/finance/AccountsReceivablePage';
+import { CashBankPage } from '@/features/finance/CashBankPage';
+import { CreditDebitNotesPage } from '@/features/finance/CreditDebitNotesPage';
 import { ExpensesPage } from '@/features/finance/ExpensesPage';
+import { FinanceBudgetsPage } from '@/features/finance/FinanceBudgetsPage';
+import { FinanceDashboardPage } from '@/features/finance/FinanceDashboardPage';
+import { FinanceIncomePage } from '@/features/finance/FinanceIncomePage';
+import { FinanceReportsPage } from '@/features/finance/FinanceReportsPage';
+import { FinanceSettingsPage } from '@/features/finance/FinanceSettingsPage';
+import { GstTaxPage } from '@/features/finance/GstTaxPage';
 import { OutstandingReportsPage } from '@/features/finance/OutstandingReportsPage';
 import { PaymentsPage } from '@/features/finance/PaymentsPage';
+import { RecurringTransactionsPage } from '@/features/finance/RecurringTransactionsPage';
+import { SalesInvoicesPage } from '@/features/finance/SalesInvoicesPage';
 import { DepartmentsPage } from '@/features/hr/DepartmentsPage';
 import { DesignationsPage } from '@/features/hr/DesignationsPage';
 import { EmployeeAssetsPage } from '@/features/hr/EmployeeAssetsPage';
@@ -232,12 +245,25 @@ export const IMPLEMENTED_PATHS = new Set([
   '/payroll/loans',
   '/payroll/payslips',
   '/payroll/reports',
+  '/finance/dashboard',
+  '/finance/income',
   '/finance/expenses',
   '/finance/expense-categories',
+  '/finance/sales-invoices',
   '/finance/customer-payments',
   '/finance/supplier-payments',
+  '/finance/receivables',
+  '/finance/payables',
   '/finance/outstanding',
+  '/finance/cash-bank',
+  '/finance/accounting',
+  '/finance/gst',
+  '/finance/credit-notes',
+  '/finance/debit-notes',
+  '/finance/budgets',
+  '/finance/recurring',
   '/finance/reports',
+  '/finance/settings',
   '/notifications',
   '/notifications/history',
   '/notifications/settings',
@@ -1341,6 +1367,22 @@ export function App() {
             }
           />
           <Route
+            path="/finance/dashboard"
+            element={
+              <RequirePermission permission="finance.read">
+                <FinanceDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/income"
+            element={
+              <RequirePermission permission="finance.read">
+                <FinanceIncomePage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/finance/expenses"
             element={
               <RequirePermission permission="expenses.read">
@@ -1353,6 +1395,14 @@ export function App() {
             element={
               <RequirePermission permission="expenses.read">
                 <ExpensesPage mode="categories" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/sales-invoices"
+            element={
+              <RequirePermission permission="invoices.read">
+                <SalesInvoicesPage />
               </RequirePermission>
             }
           />
@@ -1373,6 +1423,22 @@ export function App() {
             }
           />
           <Route
+            path="/finance/receivables"
+            element={
+              <RequirePermission permission="payments.read">
+                <AccountsReceivablePage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/payables"
+            element={
+              <RequirePermission permission="payments.read">
+                <AccountsPayablePage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/finance/outstanding"
             element={
               <RequirePermission permission="payments.read">
@@ -1381,10 +1447,74 @@ export function App() {
             }
           />
           <Route
+            path="/finance/cash-bank"
+            element={
+              <RequirePermission permission="finance.read">
+                <CashBankPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/accounting"
+            element={
+              <RequirePermission permission="finance.read">
+                <AccountingLedgersPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/gst"
+            element={
+              <RequirePermission permission="finance.read">
+                <GstTaxPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/credit-notes"
+            element={
+              <RequirePermission permission="finance.read">
+                <CreditDebitNotesPage mode="credit" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/debit-notes"
+            element={
+              <RequirePermission permission="finance.read">
+                <CreditDebitNotesPage mode="debit" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/budgets"
+            element={
+              <RequirePermission permission="finance.read">
+                <FinanceBudgetsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/recurring"
+            element={
+              <RequirePermission permission="finance.read">
+                <RecurringTransactionsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/finance/reports"
             element={
               <RequirePermission permission="finance.export">
-                <OutstandingReportsPage mode="reports" />
+                <FinanceReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/finance/settings"
+            element={
+              <RequirePermission permission="finance.read">
+                <FinanceSettingsPage />
               </RequirePermission>
             }
           />

@@ -17,6 +17,7 @@ import {
   customers,
   employeeDocuments,
   employees,
+  financeReminderLogs,
   goodsReceipts,
   inventoryMaterialIssues,
   inventoryMaterialReturns,
@@ -399,13 +400,54 @@ export const notificationsRepository = {
       .limit(10);
 
     for (const inv of openInvoices) {
-      pushForUsers(finUsers, {
-        category: 'finance',
-        severity: 'warning',
-        title: `Overdue Invoice: ${inv.documentNumber}`,
-        message: `Customer invoice ${inv.documentNumber} passed due date ${inv.dueDate}.`,
-        actionPath: '/finance/outstanding',
-      });
+      const remKey = `fin:inv-overdue:${inv.documentNumber}:${todayStr}`;
+      const inserted = await db
+        .insert(financeReminderLogs)
+        .values({ reminderKey: remKey })
+        .onConflictDoNothing()
+        .returning({ id: financeReminderLogs.id });
+      if (inserted.length > 0) {
+        pushForUsers(finUsers, {
+          category: 'finance',
+          severity: 'warning',
+          title: `Overdue Invoice: ${inv.documentNumber}`,
+          message: `Customer invoice ${inv.documentNumber} passed due date ${inv.dueDate}.`,
+          actionPath: '/finance/receivables',
+        });
+      }
+    }
+
+    const overdueBills = await db
+      .select({
+        invoiceNumber: supplierInvoices.invoiceNumber,
+        dueDate: supplierInvoices.dueDate,
+      })
+      .from(supplierInvoices)
+      .where(
+        and(
+          isNull(supplierInvoices.deletedAt),
+          sql`${supplierInvoices.status} IN ('pending', 'partially_paid')`,
+          sql`${supplierInvoices.dueDate} < ${todayStr}`,
+        ),
+      )
+      .limit(10);
+
+    for (const bill of overdueBills) {
+      const remKey = `fin:bill-overdue:${bill.invoiceNumber}:${todayStr}`;
+      const inserted = await db
+        .insert(financeReminderLogs)
+        .values({ reminderKey: remKey })
+        .onConflictDoNothing()
+        .returning({ id: financeReminderLogs.id });
+      if (inserted.length > 0) {
+        pushForUsers(finUsers, {
+          category: 'finance',
+          severity: 'warning',
+          title: `Overdue Supplier Bill: ${bill.invoiceNumber}`,
+          message: `Supplier bill ${bill.invoiceNumber} passed due date ${bill.dueDate}.`,
+          actionPath: '/finance/payables',
+        });
+      }
     }
 
     const invUsers = recipientsForRoles(

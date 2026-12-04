@@ -30,7 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { apiGet, apiPost } from '@/lib/api/client';
+import { apiGet, apiPatch, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
@@ -40,6 +40,8 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
   const [open, setOpen] = React.useState(false);
   const [viewingCust, setViewingCust] = React.useState<CustomerPaymentItem | null>(null);
   const [viewingSup, setViewingSup] = React.useState<SupplierPaymentItem | null>(null);
+  const [reversingPay, setReversingPay] = React.useState<CustomerPaymentItem | null>(null);
+  const [reverseReason, setReverseReason] = React.useState('');
   const handleRecordDownload = useRecordDownload();
 
   const custPayQuery = useQuery({
@@ -114,6 +116,19 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
     onError: (err) => toast.error('Payment failed', err.message),
   });
 
+  const reverseCustPay = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      apiPatch(`/finance/customer-payments/${id}/reverse`, { reason }),
+    onSuccess: () => {
+      toast.success('Customer receipt reversed and invoice balance restored');
+      setReversingPay(null);
+      setReverseReason('');
+      void queryClient.invalidateQueries({ queryKey: ['finance'] });
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+    },
+    onError: (err) => toast.error('Reversal failed', err.message),
+  });
+
   const custColumns: DataTableColumn<CustomerPaymentItem>[] = [
     { key: 'receiptNumber', header: 'Receipt #', exportValue: (r) => r.receiptNumber, render: (r) => <span className="font-mono text-xs font-semibold">{r.receiptNumber}</span> },
     { key: 'customerName', header: 'Customer', exportValue: (r) => r.customerName, render: (r) => r.customerName },
@@ -184,6 +199,21 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
               handleRecordDownload('customer_payment', r.id, format, `${r.receiptNumber}_Customer_Receipt`),
             canDownload: hasPermission('payments.read'),
           }}
+          rowActions={
+            hasPermission('expenses.approve')
+              ? [
+                  {
+                    label: 'Reverse Receipt',
+                    destructive: true,
+                    disabled: (r) => r.status === 'reversed',
+                    onClick: (r) => {
+                      setReversingPay(r);
+                      setReverseReason('');
+                    },
+                  },
+                ]
+              : []
+          }
           exportFilename="revotek-customer-payments"
           emptyTitle="No customer receipts recorded"
         />
@@ -294,6 +324,33 @@ export function PaymentsPage({ mode }: { mode: 'customer' | 'supplier' }) {
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(reversingPay)} onOpenChange={(o) => !o && setReversingPay(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reverse Customer Receipt {reversingPay?.receiptNumber}</DialogTitle>
+            <DialogDescription>Reverses invoice allocations and preserves receipt audit history.</DialogDescription>
+          </DialogHeader>
+          <textarea
+            className="w-full rounded-md border bg-background p-2.5 text-sm"
+            rows={3}
+            placeholder="Mandatory reversal reason..."
+            value={reverseReason}
+            onChange={(e) => setReverseReason(e.target.value)}
+          />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setReversingPay(null)}>Close</Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={reverseReason.trim().length < 3 || reverseCustPay.isPending}
+              onClick={() => reversingPay && reverseCustPay.mutate({ id: reversingPay.id, reason: reverseReason })}
+            >
+              Confirm Reversal
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

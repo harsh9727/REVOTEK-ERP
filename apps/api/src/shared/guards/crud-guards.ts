@@ -25,7 +25,7 @@ export function assertPayrollRunDeletable(status: string): void {
 }
 
 export function assertExpenseEditableOrDeletable(status: string): void {
-  if (status !== 'pending') {
+  if (!['draft', 'pending', 'pending_approval', 'submitted'].includes(status)) {
     throw new ConflictError(
       `Expenses in '${status}' status cannot be edited or deleted to preserve financial transaction history.`,
     );

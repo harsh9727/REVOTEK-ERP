@@ -22,5 +22,6 @@ export * from './purchases.js';
 export * from './purchases-ops.js';
 export * from './payroll.js';
 export * from './finance.js';
+export * from './finance-ops.js';
 export * from './notifications.js';
 export * from './admin.js';
