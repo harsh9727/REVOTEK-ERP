@@ -3,7 +3,7 @@ CREATE TYPE "public"."dms_document_status" AS ENUM('draft', 'pending_approval', 
 CREATE TYPE "public"."dms_grantee_type" AS ENUM('employee', 'user', 'department', 'role', 'designation');--> statement-breakpoint
 CREATE TYPE "public"."dms_related_module" AS ENUM('hr', 'employee', 'customer', 'site', 'building', 'elevator', 'amc', 'sales', 'finance', 'purchase', 'inventory', 'service', 'legal', 'company', 'other');--> statement-breakpoint
 CREATE TYPE "public"."dms_version_status" AS ENUM('active', 'superseded', 'restored');--> statement-breakpoint
-ALTER TYPE "public"."notification_category" ADD VALUE 'documents' BEFORE 'task';--> statement-breakpoint
+ALTER TYPE "public"."notification_category" ADD VALUE IF NOT EXISTS 'documents' BEFORE 'task';--> statement-breakpoint
 CREATE TABLE "dms_activity_logs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"document_id" uuid NOT NULL,

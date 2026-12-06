@@ -4,20 +4,20 @@ CREATE TYPE "public"."amc_schedule_mode" AS ENUM('per_elevator', 'grouped_site')
 CREATE TYPE "public"."amc_visit_type" AS ENUM('preventive_maintenance', 'breakdown', 'emergency', 'inspection', 'safety_audit', 'callback');--> statement-breakpoint
 CREATE TYPE "public"."amc_billing_milestone_status" AS ENUM('pending', 'invoiced', 'partially_paid', 'paid', 'waived', 'cancelled');--> statement-breakpoint
 CREATE TYPE "public"."amc_renewal_followup_status" AS ENUM('open', 'proposal_sent', 'negotiating', 'won', 'lost', 'deferred');--> statement-breakpoint
-ALTER TYPE "public"."amc_billing_frequency" ADD VALUE 'one_time';--> statement-breakpoint
-ALTER TYPE "public"."amc_billing_frequency" ADD VALUE 'custom';--> statement-breakpoint
-ALTER TYPE "public"."amc_status" ADD VALUE 'pending_approval' BEFORE 'active';--> statement-breakpoint
-ALTER TYPE "public"."amc_status" ADD VALUE 'on_hold' BEFORE 'expired';--> statement-breakpoint
-ALTER TYPE "public"."amc_status" ADD VALUE 'terminated' BEFORE 'cancelled';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_frequency" ADD VALUE 'weekly' BEFORE 'monthly';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_frequency" ADD VALUE 'fortnightly' BEFORE 'monthly';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_frequency" ADD VALUE 'half_yearly';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_frequency" ADD VALUE 'yearly';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_frequency" ADD VALUE 'custom';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_status" ADD VALUE 'assigned' BEFORE 'completed';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_status" ADD VALUE 'in_progress' BEFORE 'completed';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_status" ADD VALUE 'verified' BEFORE 'missed';--> statement-breakpoint
-ALTER TYPE "public"."amc_visit_status" ADD VALUE 'cancelled';--> statement-breakpoint
+ALTER TYPE "public"."amc_billing_frequency" ADD VALUE IF NOT EXISTS 'one_time';--> statement-breakpoint
+ALTER TYPE "public"."amc_billing_frequency" ADD VALUE IF NOT EXISTS 'custom';--> statement-breakpoint
+ALTER TYPE "public"."amc_status" ADD VALUE IF NOT EXISTS 'pending_approval' BEFORE 'active';--> statement-breakpoint
+ALTER TYPE "public"."amc_status" ADD VALUE IF NOT EXISTS 'on_hold' BEFORE 'expired';--> statement-breakpoint
+ALTER TYPE "public"."amc_status" ADD VALUE IF NOT EXISTS 'terminated' BEFORE 'cancelled';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_frequency" ADD VALUE IF NOT EXISTS 'weekly' BEFORE 'monthly';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_frequency" ADD VALUE IF NOT EXISTS 'fortnightly' BEFORE 'monthly';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_frequency" ADD VALUE IF NOT EXISTS 'half_yearly';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_frequency" ADD VALUE IF NOT EXISTS 'yearly';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_frequency" ADD VALUE IF NOT EXISTS 'custom';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_status" ADD VALUE IF NOT EXISTS 'assigned' BEFORE 'completed';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_status" ADD VALUE IF NOT EXISTS 'in_progress' BEFORE 'completed';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_status" ADD VALUE IF NOT EXISTS 'verified' BEFORE 'missed';--> statement-breakpoint
+ALTER TYPE "public"."amc_visit_status" ADD VALUE IF NOT EXISTS 'cancelled';--> statement-breakpoint
 CREATE TABLE "amc_billing_schedules" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"amc_contract_id" uuid NOT NULL,

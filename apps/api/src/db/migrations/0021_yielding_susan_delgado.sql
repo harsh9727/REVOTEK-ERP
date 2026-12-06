@@ -8,47 +8,47 @@ CREATE TYPE "public"."service_complaint_severity" AS ENUM('low', 'normal', 'high
 CREATE TYPE "public"."service_complaint_status" AS ENUM('open', 'task_created', 'in_progress', 'resolved', 'closed');--> statement-breakpoint
 CREATE TYPE "public"."task_material_request_status" AS ENUM('requested', 'approved', 'rejected', 'issued', 'partially_returned', 'closed');--> statement-breakpoint
 CREATE TYPE "public"."task_recurrence_frequency" AS ENUM('daily', 'weekly', 'monthly', 'quarterly', 'half_yearly', 'yearly', 'custom');--> statement-breakpoint
-ALTER TYPE "public"."task_priority" ADD VALUE 'normal' BEFORE 'medium';--> statement-breakpoint
-ALTER TYPE "public"."task_priority" ADD VALUE 'emergency';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'draft' BEFORE 'pending';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'new' BEFORE 'pending';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'accepted' BEFORE 'in_progress';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'scheduled' BEFORE 'in_progress';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'dispatched' BEFORE 'in_progress';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'pending_material' BEFORE 'completed';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'pending_customer' BEFORE 'completed';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'submitted_for_review' BEFORE 'verified';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'approved' BEFORE 'verified';--> statement-breakpoint
-ALTER TYPE "public"."task_status" ADD VALUE 'reopened' BEFORE 'cancelled';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'general_office';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'hr_task';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'accounts_task';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'sales_followup';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'customer_followup';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'documentation';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'purchase_followup';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'inventory_work';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'admin_task';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'internal_meeting';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'emergency_breakdown';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'elevator_repair';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'preventive_maintenance';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'routine_inspection';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'testing_commissioning';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'safety_inspection';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'material_delivery';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'material_replacement';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'revisit';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'technical_inspection';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'material_planning';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'material_dispatch';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'installation_prep';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'mechanical_install';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'electrical_install';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'controller_config';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'door_install';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'handover';--> statement-breakpoint
-ALTER TYPE "public"."task_type" ADD VALUE 'custom';--> statement-breakpoint
+ALTER TYPE "public"."task_priority" ADD VALUE IF NOT EXISTS 'normal' BEFORE 'medium';--> statement-breakpoint
+ALTER TYPE "public"."task_priority" ADD VALUE IF NOT EXISTS 'emergency';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'draft' BEFORE 'pending';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'new' BEFORE 'pending';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'accepted' BEFORE 'in_progress';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'scheduled' BEFORE 'in_progress';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'dispatched' BEFORE 'in_progress';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'pending_material' BEFORE 'completed';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'pending_customer' BEFORE 'completed';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'submitted_for_review' BEFORE 'verified';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'approved' BEFORE 'verified';--> statement-breakpoint
+ALTER TYPE "public"."task_status" ADD VALUE IF NOT EXISTS 'reopened' BEFORE 'cancelled';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'general_office';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'hr_task';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'accounts_task';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'sales_followup';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'customer_followup';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'documentation';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'purchase_followup';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'inventory_work';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'admin_task';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'internal_meeting';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'emergency_breakdown';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'elevator_repair';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'preventive_maintenance';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'routine_inspection';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'testing_commissioning';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'safety_inspection';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'material_delivery';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'material_replacement';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'revisit';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'technical_inspection';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'material_planning';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'material_dispatch';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'installation_prep';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'mechanical_install';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'electrical_install';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'controller_config';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'door_install';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'handover';--> statement-breakpoint
+ALTER TYPE "public"."task_type" ADD VALUE IF NOT EXISTS 'custom';--> statement-breakpoint
 CREATE TABLE "field_team_members" (
 	"team_id" uuid NOT NULL,
 	"employee_id" uuid NOT NULL,

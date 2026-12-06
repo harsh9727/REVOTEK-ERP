@@ -5,11 +5,11 @@ CREATE TYPE "public"."purchase_approval_decision" AS ENUM('pending', 'approved',
 CREATE TYPE "public"."purchase_budget_status" AS ENUM('draft', 'pending_approval', 'approved', 'rejected', 'revised');--> statement-breakpoint
 CREATE TYPE "public"."purchase_quotation_status" AS ENUM('draft', 'submitted', 'selected', 'partially_selected', 'not_selected', 'expired');--> statement-breakpoint
 CREATE TYPE "public"."purchase_rfq_status" AS ENUM('draft', 'sent', 'awaiting_response', 'partially_responded', 'fully_responded', 'closed', 'cancelled');--> statement-breakpoint
-ALTER TYPE "public"."purchase_order_status" ADD VALUE 'sent_to_supplier' BEFORE 'partially_received';--> statement-breakpoint
-ALTER TYPE "public"."purchase_order_status" ADD VALUE 'acknowledged' BEFORE 'partially_received';--> statement-breakpoint
-ALTER TYPE "public"."purchase_order_status" ADD VALUE 'in_progress' BEFORE 'partially_received';--> statement-breakpoint
-ALTER TYPE "public"."purchase_order_status" ADD VALUE 'closed' BEFORE 'cancelled';--> statement-breakpoint
-ALTER TYPE "public"."notification_category" ADD VALUE 'purchases' BEFORE 'finance';--> statement-breakpoint
+ALTER TYPE "public"."purchase_order_status" ADD VALUE IF NOT EXISTS 'sent_to_supplier' BEFORE 'partially_received';--> statement-breakpoint
+ALTER TYPE "public"."purchase_order_status" ADD VALUE IF NOT EXISTS 'acknowledged' BEFORE 'partially_received';--> statement-breakpoint
+ALTER TYPE "public"."purchase_order_status" ADD VALUE IF NOT EXISTS 'in_progress' BEFORE 'partially_received';--> statement-breakpoint
+ALTER TYPE "public"."purchase_order_status" ADD VALUE IF NOT EXISTS 'closed' BEFORE 'cancelled';--> statement-breakpoint
+ALTER TYPE "public"."notification_category" ADD VALUE IF NOT EXISTS 'purchases' BEFORE 'finance';--> statement-breakpoint
 CREATE TABLE "purchase_approvals" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"entity_type" varchar(48) NOT NULL,

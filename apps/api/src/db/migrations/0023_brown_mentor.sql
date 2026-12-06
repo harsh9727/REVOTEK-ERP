@@ -1,12 +1,12 @@
 CREATE TYPE "public"."customer_address_type" AS ENUM('billing', 'communication', 'registered', 'branch');--> statement-breakpoint
 CREATE TYPE "public"."customer_document_category" AS ENUM('agreement', 'amc_contract', 'gst_certificate', 'pan_document', 'purchase_order', 'work_order', 'technical_doc', 'site_photo', 'elevator_doc', 'inspection_report', 'other');--> statement-breakpoint
 CREATE TYPE "public"."customer_document_status" AS ENUM('active', 'expired', 'archived');--> statement-breakpoint
-ALTER TYPE "public"."customer_type" ADD VALUE 'hotel' BEFORE 'industrial';--> statement-breakpoint
-ALTER TYPE "public"."customer_type" ADD VALUE 'office' BEFORE 'industrial';--> statement-breakpoint
-ALTER TYPE "public"."customer_type" ADD VALUE 'shopping_mall' BEFORE 'industrial';--> statement-breakpoint
-ALTER TYPE "public"."customer_type" ADD VALUE 'government' BEFORE 'individual';--> statement-breakpoint
-ALTER TYPE "public"."customer_type" ADD VALUE 'other';--> statement-breakpoint
-ALTER TYPE "public"."notification_category" ADD VALUE 'customer' BEFORE 'task';--> statement-breakpoint
+ALTER TYPE "public"."customer_type" ADD VALUE IF NOT EXISTS 'hotel' BEFORE 'industrial';--> statement-breakpoint
+ALTER TYPE "public"."customer_type" ADD VALUE IF NOT EXISTS 'office' BEFORE 'industrial';--> statement-breakpoint
+ALTER TYPE "public"."customer_type" ADD VALUE IF NOT EXISTS 'shopping_mall' BEFORE 'industrial';--> statement-breakpoint
+ALTER TYPE "public"."customer_type" ADD VALUE IF NOT EXISTS 'government' BEFORE 'individual';--> statement-breakpoint
+ALTER TYPE "public"."customer_type" ADD VALUE IF NOT EXISTS 'other';--> statement-breakpoint
+ALTER TYPE "public"."notification_category" ADD VALUE IF NOT EXISTS 'customer' BEFORE 'task';--> statement-breakpoint
 CREATE TABLE "customer_activity_logs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"customer_id" uuid NOT NULL,

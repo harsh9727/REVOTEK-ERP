@@ -8,35 +8,35 @@ CREATE TYPE "public"."crm_enquiry_category" AS ENUM('new_installation', 'elevato
 CREATE TYPE "public"."crm_enquiry_stage" AS ENUM('new', 'assigned', 'contacted', 'requirement_understood', 'site_visit_required', 'site_inspection', 'quotation_preparation', 'quotation_sent', 'negotiation', 'converted', 'lost');--> statement-breakpoint
 CREATE TYPE "public"."crm_pipeline_stage" AS ENUM('new_lead', 'contacted', 'qualified', 'site_visit', 'requirement_confirmed', 'quotation_preparation', 'quotation_sent', 'negotiation', 'won', 'lost');--> statement-breakpoint
 CREATE TYPE "public"."customer_status" AS ENUM('potential', 'active', 'inactive', 'on_hold', 'blacklisted');--> statement-breakpoint
-ALTER TYPE "public"."follow_up_status" ADD VALUE 'pending' BEFORE 'completed';--> statement-breakpoint
-ALTER TYPE "public"."follow_up_status" ADD VALUE 'rescheduled' BEFORE 'missed';--> statement-breakpoint
-ALTER TYPE "public"."follow_up_status" ADD VALUE 'cancelled' BEFORE 'missed';--> statement-breakpoint
-ALTER TYPE "public"."follow_up_type" ADD VALUE 'first_contact';--> statement-breakpoint
-ALTER TYPE "public"."follow_up_type" ADD VALUE 'quotation_followup';--> statement-breakpoint
-ALTER TYPE "public"."follow_up_type" ADD VALUE 'payment_followup';--> statement-breakpoint
-ALTER TYPE "public"."follow_up_type" ADD VALUE 'amc_renewal_followup';--> statement-breakpoint
-ALTER TYPE "public"."follow_up_type" ADD VALUE 'general';--> statement-breakpoint
-ALTER TYPE "public"."lead_requirement_type" ADD VALUE 'repair_maintenance';--> statement-breakpoint
-ALTER TYPE "public"."lead_requirement_type" ADD VALUE 'replacement';--> statement-breakpoint
-ALTER TYPE "public"."lead_requirement_type" ADD VALUE 'emergency_breakdown';--> statement-breakpoint
-ALTER TYPE "public"."lead_requirement_type" ADD VALUE 'inspection';--> statement-breakpoint
-ALTER TYPE "public"."lead_requirement_type" ADD VALUE 'spare_parts';--> statement-breakpoint
-ALTER TYPE "public"."lead_requirement_type" ADD VALUE 'maintenance_contract';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'interested' BEFORE 'site_visit';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'qualified' BEFORE 'site_visit';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'site_visit_required' BEFORE 'site_visit';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'site_visit_scheduled' BEFORE 'site_visit';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'quotation_pending' BEFORE 'proposal_sent';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'quotation_sent' BEFORE 'negotiation';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'not_interested';--> statement-breakpoint
-ALTER TYPE "public"."lead_stage" ADD VALUE 'on_hold';--> statement-breakpoint
-ALTER TYPE "public"."commercial_document_status" ADD VALUE 'sent' BEFORE 'partially_paid';--> statement-breakpoint
-ALTER TYPE "public"."commercial_document_status" ADD VALUE 'viewed' BEFORE 'partially_paid';--> statement-breakpoint
-ALTER TYPE "public"."commercial_document_status" ADD VALUE 'negotiation' BEFORE 'partially_paid';--> statement-breakpoint
-ALTER TYPE "public"."commercial_document_status" ADD VALUE 'accepted' BEFORE 'partially_paid';--> statement-breakpoint
-ALTER TYPE "public"."commercial_document_status" ADD VALUE 'rejected' BEFORE 'partially_paid';--> statement-breakpoint
-ALTER TYPE "public"."commercial_document_status" ADD VALUE 'expired' BEFORE 'partially_paid';--> statement-breakpoint
-ALTER TYPE "public"."commercial_document_status" ADD VALUE 'revised' BEFORE 'partially_paid';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_status" ADD VALUE IF NOT EXISTS 'pending' BEFORE 'completed';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_status" ADD VALUE IF NOT EXISTS 'rescheduled' BEFORE 'missed';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_status" ADD VALUE IF NOT EXISTS 'cancelled' BEFORE 'missed';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_type" ADD VALUE IF NOT EXISTS 'first_contact';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_type" ADD VALUE IF NOT EXISTS 'quotation_followup';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_type" ADD VALUE IF NOT EXISTS 'payment_followup';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_type" ADD VALUE IF NOT EXISTS 'amc_renewal_followup';--> statement-breakpoint
+ALTER TYPE "public"."follow_up_type" ADD VALUE IF NOT EXISTS 'general';--> statement-breakpoint
+ALTER TYPE "public"."lead_requirement_type" ADD VALUE IF NOT EXISTS 'repair_maintenance';--> statement-breakpoint
+ALTER TYPE "public"."lead_requirement_type" ADD VALUE IF NOT EXISTS 'replacement';--> statement-breakpoint
+ALTER TYPE "public"."lead_requirement_type" ADD VALUE IF NOT EXISTS 'emergency_breakdown';--> statement-breakpoint
+ALTER TYPE "public"."lead_requirement_type" ADD VALUE IF NOT EXISTS 'inspection';--> statement-breakpoint
+ALTER TYPE "public"."lead_requirement_type" ADD VALUE IF NOT EXISTS 'spare_parts';--> statement-breakpoint
+ALTER TYPE "public"."lead_requirement_type" ADD VALUE IF NOT EXISTS 'maintenance_contract';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'interested' BEFORE 'site_visit';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'qualified' BEFORE 'site_visit';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'site_visit_required' BEFORE 'site_visit';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'site_visit_scheduled' BEFORE 'site_visit';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'quotation_pending' BEFORE 'proposal_sent';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'quotation_sent' BEFORE 'negotiation';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'not_interested';--> statement-breakpoint
+ALTER TYPE "public"."lead_stage" ADD VALUE IF NOT EXISTS 'on_hold';--> statement-breakpoint
+ALTER TYPE "public"."commercial_document_status" ADD VALUE IF NOT EXISTS 'sent' BEFORE 'partially_paid';--> statement-breakpoint
+ALTER TYPE "public"."commercial_document_status" ADD VALUE IF NOT EXISTS 'viewed' BEFORE 'partially_paid';--> statement-breakpoint
+ALTER TYPE "public"."commercial_document_status" ADD VALUE IF NOT EXISTS 'negotiation' BEFORE 'partially_paid';--> statement-breakpoint
+ALTER TYPE "public"."commercial_document_status" ADD VALUE IF NOT EXISTS 'accepted' BEFORE 'partially_paid';--> statement-breakpoint
+ALTER TYPE "public"."commercial_document_status" ADD VALUE IF NOT EXISTS 'rejected' BEFORE 'partially_paid';--> statement-breakpoint
+ALTER TYPE "public"."commercial_document_status" ADD VALUE IF NOT EXISTS 'expired' BEFORE 'partially_paid';--> statement-breakpoint
+ALTER TYPE "public"."commercial_document_status" ADD VALUE IF NOT EXISTS 'revised' BEFORE 'partially_paid';--> statement-breakpoint
 CREATE TABLE "crm_activity_logs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"entity_type" varchar(64) NOT NULL,
