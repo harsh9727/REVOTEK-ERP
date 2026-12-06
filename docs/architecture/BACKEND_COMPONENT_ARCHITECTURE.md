@@ -1,0 +1,88 @@
+# Revotek ERP — Backend Component-Wise Architecture
+
+**Audit Phase:** Phase 1 (Read-Only Backend Audit — No Source Files Modified)  
+**Date:** 2026-12-06  
+**Application Root:** `apps/api/src/` (`24` domain modules, `675` registered route handlers, `6` middleware modules, `10` shared backend utilities)  
+**Runtime:** Node.js + Express 5 + TypeScript + Drizzle ORM + PostgreSQL
+
+---
+
+## 1. Layered Request Lifecycle & Middleware Pipeline
+
+[app.ts](file:///D:/Revotek-ERP/apps/api/src/app.ts) constructs the Express application cleanly with global middleware executing in strict sequence before mounting `apiRouter` under `/api/v1`:
+
+| Order | Component / File | Responsibility | Notes |
+|---|---|---|---|
+| 1 | `app.disable('x-powered-by')` + `TRUST_PROXY` ([app.ts](file:///D:/Revotek-ERP/apps/api/src/app.ts)) | Suppresses server fingerprint & resolves real client IP behind reverse proxies | Configurable hops via `TRUST_PROXY` env var |
+| 2 | `requestIdMiddleware` ([request-id.ts](file:///D:/Revotek-ERP/apps/api/src/middleware/request-id.ts)) | Reads `X-Request-Id` header or generates `randomUUID()`, binds to `WeakMap`, sets response `X-Request-Id` | Used across logs, error envelopes, and audit records |
+| 3 | `createHttpLogger()` ([http-logger.ts](file:///D:/Revotek-ERP/apps/api/src/middleware/http-logger.ts)) | `pino-http` structured HTTP logging keyed by `getRequestId(req)` | Levels: `error` (>=500), `warn` (>=400), `info` |
+| 4 | `helmet()` + `cors({ origin, credentials: true })` | Security headers & credentialed CORS allowlist (`env.CORS_ORIGIN`) | Supports multi-origin comma-separated env |
+| 5 | `cookieParser()` | Parses HTTP-only session cookie (`SESSION_COOKIE_NAME`) | Enables cookie auth + CSRF workflow |
+| 6 | `createApiRateLimiter()` ([rate-limit.ts](file:///D:/Revotek-ERP/apps/api/src/middleware/rate-limit.ts)) | Global `/api/v1` IP rate limiter running **before** JSON body parsers | Skipped in `NODE_ENV === 'test'`; returns `429 RATE_LIMIT_EXCEEDED` |
+| 7 | `express.json({ limit: '1mb' })` & `express.urlencoded({ limit: '1mb' })` | Payload parsing bounded to `1 MB` | Malformed JSON caught by `errorHandler` (`400 INVALID_JSON`) |
+| 8 | Route-Level Auth (`requireAuth` in [auth.ts](file:///D:/Revotek-ERP/apps/api/src/middleware/auth.ts)) | Extracts Bearer token OR session cookie; hashes & queries `findActiveSessionContext`; validates CSRF header (`timingSafeEqual`) on cookie writes; checks idle timeout & `mustChangePassword`; attaches `AuthContext` | `/auth/*` login/OTP endpoints and `/health` and `/notifications/webhooks/delivery` bypass `requireAuth` |
+| 9 | Route-Level RBAC (`requirePermission` / `requireAnyPermission`) | Allows `ceo_super_admin` wildcard or exact permission match; rejects with `ForbiddenError` (403) | Further record/field scoping happens inside service `*.scope.ts` guards |
+| 10 | `notFoundHandler` ([not-found.ts](file:///D:/Revotek-ERP/apps/api/src/middleware/not-found.ts)) & `errorHandler` ([error-handler.ts](file:///D:/Revotek-ERP/apps/api/src/middleware/error-handler.ts)) | Maps unmatched routes (`404`), `ZodError` (`422`), `AppError` (`400–409`), `SyntaxError` (`400`), unknown errors (`500` masked) | Zero stack traces leaked in HTTP responses |
+
+*(Additional endpoint-specific rate limiters exist inside `auth.routes.ts`: `loginLimiter` and `passwordResetIpLimiter`.)*
+
+---
+
+## 2. Backend Module Layering Pattern
+
+Revotek ERP adheres to a clean **Router → Controller → Service → Scope/Guard + Repository → PostgreSQL** architecture across almost all modules, with small architectural variations noted in the table below:
+
+- **Routes (`*.routes.ts`):** Define HTTP paths, apply `requireAuth` and `requirePermission` / `requireAnyPermission`. **Exception:** `admin.routes.ts` and `notifications.routes.ts` mix inline async route handlers + Zod parsing + business logic instead of delegating to separate `*.controller.ts` files.
+- **Controllers (`*.controller.ts`):** Parse route params/queries/bodies via `@revotek/shared` Zod schemas, extract actor metadata (`actorUserId`, `ipAddress`, `requestId`), invoke services, and respond via `sendSuccess()` or stream binary PDF/CSV/ZIP buffers.
+- **Services (`*.service.ts`):** Enforce business rules, state transition validation, RBAC scope assertions (`*.scope.ts`), audit event logging (`recordAuditEvent`), and domain event notifications (`dispatchDomainEvent`).
+- **Repositories (`*.repository.ts`, `*-ops.repository.ts`, `*-analytics.repository.ts`):** Execute Drizzle ORM SQL queries, explicit `db.transaction` blocks (`140+` across the API), advisory locks for unique document numbering, and SQL analytics.
+- **Shared Cross-Module CRUD Layer (`modules/crud-ops/`):** Centralizes `PATCH`/`DELETE` operations across `11` sub-routers (`createHrCrudRouter`, `createAttendanceCrudRouter`, `createCrmCrudRouter`, `createCustomersCrudRouter`, `createAmcCrudRouter`, `createInventoryCrudRouter`, `createPurchasesCrudRouter`, `createFinanceCrudRouter`, `createDocumentsCrudRouter`, `createPayrollCrudRouter`, `createAdminCrudRouter`) backed by [crud-guards.ts](file:///D:/Revotek-ERP/apps/api/src/shared/guards/crud-guards.ts) so historical financial/HR/payroll records cannot be corrupted by unsafe deletes.
+
+---
+
+## 3. Module-Wise Backend Architecture Inventory (24 Modules)
+
+| Module | Files (Routes / Ctrl / Service / Repo / Scope / Helpers) | Handlers | `db.transaction` Calls | Key Responsibilities & Special Patterns |
+|---|---|---|---|---|
+| **admin** | `admin.routes.ts`, `admin.repository.ts`, `admin-dashboard.service.ts`, `admin-operations.service.ts`, `admin-organization.service.ts`, `admin-security.service.ts`, `access-requests.service.ts` | `41` (+ `1` in `crud-ops`) | `0` | Workflows, audit logs + CSV export, company/system/module settings, 30s-cached security policy, login/security events, active sessions, backups/restore workflow, health checks, feature flags, 3-stage access requests (`manager -> admin -> ceo`), background cleanup & grant expiry |
+| **amc** | `amc.routes.ts`, `amc.controller.ts`, `amc.service.ts`, `amc.scope.ts`, `amc.repository.ts`, `amc-ops.repository.ts`, `amc-analytics.repository.ts`, `amc.utils.ts`, `amc-seed.helper.ts` | `27` (+ `2` in `crud-ops`) | `9` | Multi-elevator AMC contracts, pricing/GST calculation, holiday-aware PM visit generation, renewals queue, billing milestones → Commercial Invoice creation, PDF summary export |
+| **attendance** | `attendance.routes.ts`, `attendance.controller.ts`, `attendance.service.ts`, `attendance.repository.ts` | `24` (+ `8` in `crud-ops`) | `6` | Shifts, shift-change requests, holidays, daily check-in/out + admin corrections, leave types, transactional leave balance ledger & approvals |
+| **audit** | `audit.service.ts` | `0` | `0` | Shared `recordAuditEvent()` helper sanitizing `SENSITIVE_KEYS` recursively into `audit_logs` (gracefully non-fatal if DB unavailable in unit tests) |
+| **auth** | `auth.routes.ts`, `auth.controller.ts`, `auth.service.ts`, `auth.repository.ts`, `auth.context.ts`, `password.ts` | `8` | `3` | Cookie/Bearer scrypt login, lockout tracking, `mustChangePassword` enforcement, SMTP OTP forgot/resend/verify/reset password flow, session revocation |
+| **crm** | `crm.routes.ts`, `crm.controller.ts`, `crm.service.ts`, `crm.scope.ts`, `crm.repository.ts`, `crm-ops.repository.ts`, `crm-analytics.repository.ts` | `33` (+ `6` in `crud-ops`) | `7` | Lead sources, service catalogue, duplicate phone/email detection, leads → enquiries → opportunities pipeline, follow-ups, site visits, communications, AMC renewal opportunity sync, CRM → Task creation |
+| **crud-ops** | `crud-ops.routes.ts`, `crud-ops.service.ts` | `59` | `1` | Shared PATCH/DELETE safety router protecting referential/accounting integrity (`crud-guards.ts`) across 11 domain prefixes |
+| **customers** | `customers.routes.ts`, `customers.controller.ts`, `customers.service.ts`, `customers.scope.ts`, `customers.repository.ts`, `customers-ops.repository.ts`, `customers-analytics.repository.ts` | `31` (+ `10` in `crud-ops`) | `12` | Customer 360 profile aggregator, lead-to-customer conversion transaction, archive/restore, bulk operations, sites, elevators, service history, confidential docs, technician customer-id scoping |
+| **dashboard** | `dashboard.routes.ts`, `dashboard.controller.ts`, `dashboard.service.ts`, `dashboard.repository.ts` | `1` | `0` | Role-aware CEO analytics aggregating HR, Attendance, Tasks, CRM, Customers, Revenue, AMC, Inventory, and Finance SQL summaries |
+| **dms** | `dms.routes.ts`, `dms.controller.ts`, `dms.service.ts`, `dms.scope.ts`, `dms.repository.ts`, `dms-ops.repository.ts`, `dms-analytics.repository.ts`, `dms-seed.helper.ts`, `zip-builder.ts` | `39` | `4` | Hierarchical folders & categories, multi-version document lifecycle, grant/share permission overlay evaluation, legal holds, external shares, orphan Cloudinary asset detection, streaming-capped bulk ZIP archive |
+| **documents** | `documents.routes.ts`, `documents.controller.ts`, `documents.service.ts`, `documents.repository.ts`, `pdf-generator.ts` | `6` (+ `1` in `crud-ops`) | `2` | Commercial documents (estimates, contracts, invoices, receipts, work orders, service reports) with line-total calculation, state machine transitions, and PDFKit generation |
+| **exports** | `record-export.routes.ts`, `record-export.service.ts`, `record-export-pdf.ts` | `2` | `0` | Universal single-record printable report builder (`46` entity types in `RECORD_EXPORT_ENTITIES`) returning structured JSON (for frontend ExcelJS) or branded PDFKit PDFs |
+| **finance** | `finance.routes.ts`, `finance.controller.ts`, `finance.service.ts`, `finance.scope.ts`, `finance.repository.ts`, `finance-accounting.repository.ts`, `finance-invoices.repository.ts`, `finance-ops.repository.ts`, `finance-analytics.repository.ts`, `finance-planning.repository.ts`, `finance.utils.ts`, `finance-seed.helper.ts` | `69` (+ `4` in `crud-ops`) | `26` | Expenses, income, GST sales invoices (revisions/email/PDF), multi-invoice customer/supplier payment allocation & reversals, AR/AP ageing, party statements, chart of accounts, transfers, balanced double-entry journals (`idempotencyKey`), bank reconciliation, GST summary, credit/debit notes, budgets, recurring templates, payroll journal posting |
+| **health** | `health.routes.ts`, `health.controller.ts`, `health.service.ts` | `1` | `0` | Public API & PostgreSQL connectivity probe (`SELECT 1`, optional `?strict=true` returning `503`) |
+| **hr** | `hr.routes.ts`, `hr.controller.ts`, `hr.service.ts`, `hr.scope.ts`, `hr.repository.ts`, `hr-lifecycle.controller.ts`, `hr-lifecycle.service.ts`, `hr-lifecycle.repository.ts` | `61` (+ `11` in `crud-ops`) | `12` | Departments, designations, employees directory & masked sensitive profile bundle, HR documents, performance reviews & goals, recruitment jobs/candidates/interviews/convert-to-employee, onboarding checklists, exit clearance, skills/training, employee asset allocation linked with inventory |
+| **inventory** | `inventory.routes.ts`, `inventory.controller.ts`, `inventory.service.ts`, `inventory.scope.ts`, `inventory.repository.ts`, `inventory-ops.repository.ts`, `inventory-analytics.repository.ts`, `inventory.utils.ts`, `inventory-seed.helper.ts` | `56` (+ `8` in `crud-ops`) | `19` | Categories/units/warehouses, items & weighted-avg stock ledger (`lockOrCreateBalance` `FOR UPDATE`), GRN verification syncing PO status, material issues + PDF slip, returns, inter-warehouse transfers, adjustments, reservations, serial/batch tracking, tools assignment |
+| **media** | `media.routes.ts`, `media.controller.ts`, `media.service.ts` | `5` | `0` | Cloudinary SHA-1 parameter signing (`allowed_formats`, `deliveryType`), asset registration with cloud origin checks, scoped signed download URL generation, delete cleanup |
+| **notifications** | `notifications.routes.ts`, `notifications.repository.ts`, `notifications-ops.repository.ts`, `notification-analytics.repository.ts`, `notification-dispatcher.service.ts`, `notification-providers.ts`, `notification-recipient.resolver.ts`, `notification-scheduler.service.ts`, `notification-seed.helper.ts`, `notification-stream.hub.ts`, `notification-template.service.ts`, `notifications.utils.ts` | `41` | `0` | User notification feed + preferences, category-scoped access guards, safe `{{variable}}` template engine, dynamic recipient & quiet-hours resolver, rule engine, delivery retries & `timingSafeEqual` provider webhook, 60s scheduler + daily digests, in-memory SSE stream hub, PDF reports |
+| **payroll** | `payroll.routes.ts`, `payroll.controller.ts`, `payroll.service.ts`, `payroll.repository.ts`, `payroll-attendance.ts`, `payslip-pdf.ts` | `19` (+ `1` in `crud-ops`) | `5` | Configurable payroll policy (`fixed_30` vs calendar days, PF/ESI/PT slabs, OT multipliers), salary structures, advances & loans recovery, month attendance review/approval, atomic monthly payroll runs + recalculation + payslip PDFKit rendering |
+| **purchases** | `purchases.routes.ts`, `purchases.controller.ts`, `purchases.service.ts`, `purchases.scope.ts`, `purchases.repository.ts`, `purchases-ops.repository.ts`, `purchases-analytics.repository.ts`, `purchases-pdf.helper.ts`, `purchases-seed.helper.ts`, `purchases.utils.ts` | `46` (+ `6` in `crud-ops`) | `18` | Suppliers & evaluations, department-scoped PRs + PDF, multi-stage approvals, RFQs, quotations, comparison matrix + PDF, PO lifecycle/amendments + PDF, 3-way match verification (`PO vs GRN vs Invoice`), purchase returns, financial-year purchase budgets |
+| **reports** | `reports.routes.ts`, `report-executor.service.ts`, `report-export.service.ts`, `report-library.repository.ts`, `reports.repository.ts`, `report-scheduler.service.ts`, `report-scope.guard.ts`, `report-settings.service.ts`, `report-share.service.ts`, `custom-builder.compiler.ts`, `report-catalog.ts`, `report-branding.helper.ts`, `report-filter.utils.ts`, `report-pdf.ts`, `adapters/*` (4), `exporters/*` (3) | `36` | `0` | System report catalog sync, 4 BI domain data adapters (`ceo-analytics`, `hr-workforce`, `operations-crm`, `supply-finance-gov`), safe allowlisted no-code custom report compiler, PDFKit/ExcelJS/CSV export artifacts, saved filters, sharing ACLs, scheduled report deliveries, PDF operational reports |
+| **roles** | `roles.routes.ts`, `roles.controller.ts`, `roles.service.ts`, `roles.repository.ts` | `7` | `2` | Roles matrix CRUD, clone/duplicate role (stripping sensitive perms for non-CEO callers), assigned user detail, protected system-role delete guard |
+| **tasks** | `tasks.routes.ts`, `tasks.controller.ts`, `tasks.service.ts`, `tasks.scope.ts`, `tasks.repository.ts`, `tasks-field.repository.ts`, `tasks-analytics.repository.ts` | `45` | `19` | Task assignments & acceptance workflow, state transitions, dependencies, field scheduling & dispatch, GPS site check-in/out, start/complete work, checklists from templates, material request/issue/return with inventory, customer signature sign-off, recurring task generation, breakdown `service_complaints` creation/updates |
+| **users** | `users.routes.ts`, `users.controller.ts`, `users.service.ts`, `users.repository.ts` | `18` | `5` | User CRUD, unlinked employee lookup, CSV/Excel export, lock/unlock/suspend/reactivate/archive/restore, CEO hierarchy guard, admin password reset (policy enforced), HTML email invitations, session revocation |
+
+---
+
+## 4. Shared Backend Infrastructure (`apps/api/src/shared/`)
+
+| Utility File | Symbols & Purpose | Consumers |
+|---|---|---|
+| `errors/app-error.ts` | `AppError`, `BadRequestError` (400), `UnauthorizedError` (401), `ForbiddenError` (403), `NotFoundError` (404), `ConflictError` (409), `ValidationError` (422) | Global routes, services, `errorHandler` |
+| `http/actor-meta.ts` | `getActorMeta(req)`, `buildPaginationMeta(page, pageSize, totalItems)` | `admin.routes.ts` *(newly added in Phase 6; 14 other controllers still keep local `getActorMeta`/`getMeta` copies)* |
+| `http/request-context.ts` | `WeakMap<IncomingMessage, string>` storing `setRequestId` / `getRequestId` | `requestIdMiddleware`, `http-logger`, `response.ts`, all controllers |
+| `http/response.ts` | `sendSuccess(req, res, data, statusCode?, pagination?)`, `sendError(req, res, options)` | All API controllers and `errorHandler` |
+| `guards/crud-guards.ts` | Domain deletion invariants (`assertEmployeeDeletable`, `assertPayrollRunDeletable`, `assertExpenseEditableOrDeletable`, `assertAmcContractDeletable`, `assertInventoryItemDeletable`, `assertPurchaseOrderDeletable`, `assertLeaveRequestDeletable`, `assertPerformanceReviewDeletable`) | `crud-ops.service.ts` |
+| `logger/logger.ts` | Singleton `pino` logger (`LOG_LEVEL`) | `server.ts`, `http-logger.ts`, `error-handler.ts`, `mailer.ts`, `audit.service.ts`, `db/index.ts` |
+| `mail/mailer.ts` | Nodemailer SMTP transporter cache, `validateSmtpStartup()`, `isSmtpConfigured()`, `sendMailMessage()`, OTP & invite emails | `auth.service.ts`, `users.service.ts`, `notification-providers.ts`, `report-scheduler.service.ts`, `finance-invoices.repository.ts` |
+| `media/remote-image.ts` | `fetchImageBufferSafely()` enforcing HTTPS + Cloudinary origin validation, SSRF IP block, 2.5s timeout, 2 MB cap | `report-branding.helper.ts`, `record-export.service.ts` |
+| `utils/csv.ts` | `escapeCsvCell()` (RFC-4180 + formula-injection neutralization) & `sanitizeDownloadFilename()` | `admin.routes.ts`, `csv-exporter.ts`, `users.service.ts`, download controllers |
+| `utils/html.ts` | `escapeHtml()` | `mailer.ts`, `notification-template.service.ts`, `users.service.ts` |
+| `utils/code-gen.ts` | Readable unique department/designation code generator | `hr.repository.ts` |
