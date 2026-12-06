@@ -253,6 +253,20 @@ export const PERMISSION_CATALOG: PermissionSeedDefinition[] = [
   { code: 'finance.settings.manage', module: 'finance', action: 'update', description: 'Manage Finance settings, prefixes, tax defaults, and approval limits' },
   { code: 'finance.export', module: 'finance', action: 'export', description: 'Export financial reports' },
   { code: 'reports.read', module: 'reports', action: 'read', description: 'View operational reports' },
+  { code: 'reports.dashboard.view', module: 'reports', action: 'read', description: 'View Report Management dashboard and analytics' },
+  { code: 'reports.list.view', module: 'reports', action: 'read', description: 'Browse centralized Report Library, favorites, and recents' },
+  { code: 'reports.module.view', module: 'reports', action: 'read', description: 'Run permitted module-wise ERP reports' },
+  { code: 'reports.detail.view', module: 'reports', action: 'read', description: 'View detailed records inside report tables' },
+  { code: 'reports.custom.create', module: 'reports', action: 'create', description: 'Build and save custom reports' },
+  { code: 'reports.custom.edit', module: 'reports', action: 'update', description: 'Edit and duplicate custom reports' },
+  { code: 'reports.custom.archive', module: 'reports', action: 'delete', description: 'Archive or delete custom reports' },
+  { code: 'reports.export.pdf', module: 'reports', action: 'export', description: 'Export reports as formatted PDF' },
+  { code: 'reports.export.excel', module: 'reports', action: 'export', description: 'Export reports as Excel XLSX' },
+  { code: 'reports.export.csv', module: 'reports', action: 'export', description: 'Export reports as CSV' },
+  { code: 'reports.schedule.manage', module: 'reports', action: 'update', description: 'Create, pause, and retry scheduled report deliveries' },
+  { code: 'reports.share', module: 'reports', action: 'update', description: 'Share reports with authorized users or departments' },
+  { code: 'reports.history.view', module: 'reports', action: 'read', description: 'View organization-wide report execution and export logs' },
+  { code: 'reports.settings.manage', module: 'reports', action: 'update', description: 'Configure global report branding, layout, and retention settings' },
 ];
 
 const SENSITIVE_READ_CODES = new Set([
@@ -263,10 +277,31 @@ const SENSITIVE_READ_CODES = new Set([
   'finance.account.bank_details',
   'notifications.view_all',
   'notifications.reports.view',
+  'reports.history.view',
 ]);
 const READ_ONLY_CODES = PERMISSION_CATALOG.filter(
   (p) => p.action === 'read' && !SENSITIVE_READ_CODES.has(p.code),
 ).map((p) => p.code);
+
+const REPORT_VIEW_EXPORT_CODES = [
+  'reports.dashboard.view',
+  'reports.list.view',
+  'reports.module.view',
+  'reports.detail.view',
+  'reports.export.pdf',
+  'reports.export.excel',
+  'reports.export.csv',
+];
+
+const REPORT_MANAGER_CODES = [
+  ...REPORT_VIEW_EXPORT_CODES,
+  'reports.custom.create',
+  'reports.custom.edit',
+  'reports.custom.archive',
+  'reports.schedule.manage',
+  'reports.share',
+  'reports.history.view',
+];
 
 export const INITIAL_ROLES: RoleSeedDefinition[] = [
   {
@@ -284,7 +319,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
     permissionCodes: [
       'dashboard.read', 'admin.read', 'users.read', 'users.create', 'users.update', 'users.delete', 'users.export',
       'roles.read', 'roles.create', 'roles.update', 'audit_logs.read', 'settings.read', 'settings.update',
-      'workflows.read', 'workflows.update', 'reports.read',
+      'workflows.read', 'workflows.update', 'reports.read', ...REPORT_MANAGER_CODES, 'reports.settings.manage',
       'customers.read', 'customers.create', 'customers.update', 'customers.delete', 'customers.restore',
       'customers.bulk', 'customers.export', 'customers.settings.manage',
       'customer_contacts.read', 'customer_contacts.manage', 'customer_documents.read', 'customer_documents.manage',
@@ -320,7 +355,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'hr_assets.read', 'hr_assets.allocate',
       'hr.settings.read', 'hr.settings.update', 'notifications.read', 'notifications.view_all', 'notifications.sync', 'notifications.reports.view',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.assign', 'tasks.approve', 'tasks.field_execute', 'tasks.export',
-      'payroll.read', 'payslips.read', 'reports.read',
+      'payroll.read', 'payslips.read', 'reports.read', ...REPORT_MANAGER_CODES,
       'purchases.read', 'purchase.view', 'purchase.request.create', 'purchase.request.update', 'purchase.request.submit',
     ],
   },
@@ -343,7 +378,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'training.read', 'training.create', 'training.update',
       'hr_assets.read', 'hr_assets.allocate',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.field_execute',
-      'hr.settings.read', 'reports.read', 'notifications.read',
+      'hr.settings.read', 'reports.read', ...REPORT_VIEW_EXPORT_CODES, 'notifications.read',
     ],
   },
   {
@@ -359,7 +394,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.assign', 'tasks.approve', 'tasks.field_execute',
       'tasks.materials.request', 'tasks.export', 'media.upload',
       'documents.read', 'dms.read', 'dms.create', 'dms.update', 'dms.approve', 'dms.share',
-      'exit.read', 'payslips.read', 'reports.read',
+      'exit.read', 'payslips.read', 'reports.read', ...REPORT_VIEW_EXPORT_CODES,
       'purchases.read', 'purchase.view', 'purchase.request.create', 'purchase.request.update',
       'purchase.request.submit', 'purchase.request.approve', 'purchase.request.reject', 'purchase.budget.view',
       'notifications.read',
@@ -387,7 +422,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'inventory.read', 'inventory.valuation.view', 'inventory.reports.view', 'inventory.reports.export',
       'amc.read', 'amc.billing.manage', 'amc.export',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.field_execute',
-      'finance.export', 'reports.read', 'notifications.read', 'notifications.view_all',
+      'finance.export', 'reports.read', ...REPORT_VIEW_EXPORT_CODES, 'reports.history.view', 'notifications.read', 'notifications.view_all',
     ],
   },
   {
@@ -412,7 +447,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'finance.approval.decide', 'finance.settings.manage',
       'inventory.read', 'inventory.valuation.view', 'inventory.reports.view', 'inventory.reports.export',
       'amc.read', 'amc.billing.manage', 'amc.export',
-      'finance.export', 'reports.read', 'notifications.read', 'notifications.view_all', 'notifications.sync', 'notifications.reports.view',
+      'finance.export', 'reports.read', ...REPORT_MANAGER_CODES, 'notifications.read', 'notifications.view_all', 'notifications.sync', 'notifications.reports.view',
     ],
   },
   {
@@ -432,7 +467,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'contracts.read', 'amc.read', 'amc.create', 'amc.update', 'amc.export',
       'dms.read', 'dms.create', 'dms.update', 'dms.approve', 'dms.share', 'dms.folders.manage', 'dms.export',
       'tasks.read', 'tasks.create', 'tasks.update', 'tasks.assign', 'tasks.approve', 'tasks.field_execute', 'tasks.export',
-      'reports.read', 'notifications.read', 'notifications.view_all',
+      'reports.read', ...REPORT_MANAGER_CODES, 'notifications.read', 'notifications.view_all',
     ],
   },
   {
@@ -480,7 +515,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'dms.read', 'dms.create', 'dms.update', 'dms.approve', 'dms.share', 'dms.export',
       'amc.read', 'amc.create', 'amc.update', 'amc.delete', 'amc.approve', 'amc.visits.assign', 'amc.billing.manage', 'amc.settings.manage', 'amc.export',
       'inventory.read', 'inventory.material.issue', 'inventory.material.return',
-      'purchases.read', 'purchase.view', 'purchase.request.create', 'purchase.request.submit', 'inventory.reservation.manage', 'inventory.tools.manage', 'reports.read',
+      'purchases.read', 'purchase.view', 'purchase.request.create', 'purchase.request.submit', 'inventory.reservation.manage', 'inventory.tools.manage', 'reports.read', ...REPORT_MANAGER_CODES,
     ],
   },
   {
@@ -512,7 +547,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'inventory.settings.manage', 'purchases.read', 'purchases.approve',
       'purchase.view', 'purchase.request.create', 'purchase.request.submit', 'purchase.receipt.view', 'purchase.return.manage',
       'documents.read', 'dms.read', 'dms.create', 'dms.update', 'media.upload',
-      'suppliers.read', 'tasks.read', 'tasks.materials.approve', 'reports.read', 'notifications.read', 'notifications.view_all',
+      'suppliers.read', 'tasks.read', 'tasks.materials.approve', 'reports.read', ...REPORT_MANAGER_CODES, 'notifications.read', 'notifications.view_all',
     ],
   },
   {
@@ -529,7 +564,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
       'purchase.receipt.view', 'purchase.return.manage', 'purchase.budget.view', 'purchase.budget.manage',
       'purchase.reports.view', 'purchase.reports.export', 'purchase.settings.manage',
       'inventory.read', 'inventory.stock.view', 'departments.read', 'customers.read', 'sites.read', 'elevators.read',
-      'amc.read', 'tasks.read', 'documents.read', 'dms.read', 'dms.create', 'dms.update', 'media.upload', 'reports.read',
+      'amc.read', 'tasks.read', 'documents.read', 'dms.read', 'dms.create', 'dms.update', 'media.upload', 'reports.read', ...REPORT_MANAGER_CODES,
       'notifications.read', 'notifications.view_all',
     ],
   },

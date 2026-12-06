@@ -71,6 +71,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('Pre-migration enum step failed:', err);
+  process.stderr.write(
+    `Pre-migration enum step failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
+  );
   process.exit(1);
 });

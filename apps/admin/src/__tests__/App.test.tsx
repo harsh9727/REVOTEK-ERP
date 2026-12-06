@@ -3346,4 +3346,629 @@ describe('Admin App Phase 2 & Phase 3', () => {
     const notifModule = NAV_MODULES.find((m) => m.id === 'notifications');
     expect(notifModule?.items).toHaveLength(10);
   });
+
+  it('renders Report Management Dashboard and Centralized Report Library with Favorites & Metadata', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/reports/dashboard') {
+        return {
+          success: true,
+          data: {
+            kpis: {
+              totalAvailableReports: 126,
+              reportsGeneratedToday: 8,
+              scheduledReports: 4,
+              failedReportJobs: 0,
+              totalExports: 15,
+              pendingReportJobs: 1,
+              mostViewedReportName: 'Employee Master Report',
+              mostViewedReportCount: 22,
+            },
+            monthlyGeneration: [{ month: '2026-12', executions: 18, exports: 15 }],
+            moduleUsage: [{ module: 'hr', label: 'HR', count: 12 }],
+            exportFormatStats: [{ format: 'PDF', count: 10 }],
+            topReports: [
+              {
+                reportId: 'rep-1',
+                code: 'REP-HR-001',
+                name: 'Employee Master Report',
+                category: 'hr',
+                count: 22,
+              },
+            ],
+            scheduledVsManual: [{ triggerType: 'manual', count: 18 }],
+            recentActivity: [],
+          },
+          meta: { requestId: 'req-rep-dash' },
+        };
+      }
+      if (url === '/reports/library') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'rep-1',
+              code: 'REP-HR-001',
+              name: 'Employee Master Report',
+              description: 'Complete employee directory',
+              category: 'hr',
+              module: 'hr',
+              reportType: 'detailed',
+              isSystem: true,
+              isTemplate: false,
+              dataSourceKey: 'hr.employee_master',
+              availableFilters: ['dateRange', 'departmentId', 'status'],
+              availableColumns: [{ key: 'employeeCode', header: 'Emp Code', format: 'text' }],
+              requiredPermissions: ['employees.read'],
+              ownerUserId: null,
+              ownerName: null,
+              departmentId: null,
+              visibility: 'company',
+              isConfidential: false,
+              isActive: true,
+              isFavorite: true,
+              lastExecutedAt: null,
+              executionCount: 22,
+              definitionJson: null,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-rep-lib' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const dash = renderWithProviders(<App />, { initialEntries: ['/reports/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Report Management Dashboard' })).toBeTruthy();
+      expect(screen.getByText('126')).toBeTruthy();
+      expect(screen.getAllByText('Employee Master Report').length).toBeGreaterThanOrEqual(1);
+    });
+    dash.unmount();
+
+    const lib = renderWithProviders(<App />, { initialEntries: ['/reports/library'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Centralized Report Library' })).toBeTruthy();
+      expect(screen.getByText('REP-HR-001')).toBeTruthy();
+    });
+    lib.unmount();
+  });
+
+  it('renders Dynamic Report Viewer (/reports/view/:reportId) and Module Reports Hub (/reports/leave)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/reports/filter-options') {
+        return {
+          success: true,
+          data: {
+            departments: [{ id: 'dept-1', name: 'Operations' }],
+            employees: [{ id: 'emp-1', name: 'Rajesh Kumar', code: 'EMP-001' }],
+            customers: [],
+            suppliers: [],
+            sites: [],
+            elevators: [],
+            users: [],
+            financialYears: ['2026-2027'],
+          },
+          meta: { requestId: 'req-opts' },
+        };
+      }
+      if (url.startsWith('/reports/saved-filters')) {
+        return {
+          success: true,
+          data: [],
+          meta: { requestId: 'req-sf' },
+        };
+      }
+      if (url === '/reports/library') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'rep-lv-1',
+              code: 'REP-LV-001',
+              name: 'Leave Balance Register',
+              description: 'Employee annual leave quota and remaining balances',
+              category: 'leave',
+              module: 'leave',
+              reportType: 'detailed',
+              isSystem: true,
+              isTemplate: false,
+              dataSourceKey: 'leave.balances',
+              availableFilters: ['departmentId', 'employeeId'],
+              availableColumns: [{ key: 'employeeName', header: 'Employee', format: 'text' }],
+              requiredPermissions: ['leave.read'],
+              ownerUserId: null,
+              ownerName: null,
+              departmentId: null,
+              visibility: 'company',
+              isConfidential: false,
+              isActive: true,
+              isFavorite: false,
+              lastExecutedAt: null,
+              executionCount: 3,
+              definitionJson: null,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-lib-lv' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    vi.spyOn(apiClient, 'apiPost').mockImplementation(async (url: string) => {
+      if (url === '/reports/rep-lv-1/execute') {
+        return {
+          success: true,
+          data: {
+            report: {
+              id: 'rep-lv-1',
+              code: 'REP-LV-001',
+              name: 'Leave Balance Register',
+              description: 'Employee annual leave quota and remaining balances',
+              category: 'leave',
+              module: 'leave',
+              reportType: 'detailed',
+              isSystem: true,
+              isTemplate: false,
+              dataSourceKey: 'leave.balances',
+              availableFilters: ['departmentId', 'employeeId'],
+              availableColumns: [
+                { key: 'employeeName', header: 'Employee', format: 'text' },
+                { key: 'remainingDays', header: 'Remaining Days', format: 'number' },
+              ],
+              requiredPermissions: ['leave.read'],
+              ownerUserId: null,
+              ownerName: null,
+              departmentId: null,
+              visibility: 'company',
+              isConfidential: false,
+              isActive: true,
+              isFavorite: false,
+              lastExecutedAt: null,
+              executionCount: 4,
+              definitionJson: null,
+              recordEntityType: 'leave_request',
+              recordRouteBase: '/hr/leave',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+            executionId: 'exec-1',
+            columns: [
+              { key: 'employeeName', header: 'Employee', format: 'text' },
+              { key: 'remainingDays', header: 'Remaining Days', format: 'number' },
+            ],
+            rows: [{ id: 'row-1', employeeName: 'Rajesh Kumar', remainingDays: 9 }],
+            summary: [{ label: 'Leave Balance Entries', value: '1' }],
+            totals: { remainingDays: 9 },
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+          meta: { requestId: 'req-exec' },
+        };
+      }
+      return { success: true, data: {}, meta: { requestId: 'req-post' } };
+    });
+
+    const hub = renderWithProviders(<App />, { initialEntries: ['/reports/leave'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Leave Management' })).toBeTruthy();
+      expect(screen.getByText('Leave Balance Register')).toBeTruthy();
+    });
+    hub.unmount();
+
+    const viewer = renderWithProviders(<App />, { initialEntries: ['/reports/view/rep-lv-1'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Leave Balance Register' })).toBeTruthy();
+      expect(screen.getByText('Rajesh Kumar')).toBeTruthy();
+      expect(screen.getByText('Total Remaining Days')).toBeTruthy();
+    });
+    viewer.unmount();
+  });
+
+  it('renders Report Export History (/reports/exports) and Execution History (/reports/history)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url.startsWith('/reports/exports')) {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'exp-1',
+              executionId: 'exec-1',
+              reportId: 'rep-1',
+              reportCode: 'REP-FIN-001',
+              reportName: 'Revenue Summary',
+              requestedByUserId: 'u-1',
+              requestedByName: 'CEO Admin',
+              exportFormat: 'xlsx',
+              exportScope: 'filtered',
+              fileName: 'revotek_rep_fin_001.xlsx',
+              fileSizeBytes: 18432,
+              mediaAssetId: null,
+              status: 'completed',
+              failureReason: null,
+              downloadCount: 2,
+              lastDownloadedAt: null,
+              expiresAt: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-exp',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url.startsWith('/reports/executions')) {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'exec-1',
+              reportId: 'rep-1',
+              reportCode: 'REP-FIN-001',
+              reportName: 'Revenue Summary',
+              category: 'finance',
+              scheduleId: null,
+              triggerType: 'manual',
+              executedByUserId: 'u-1',
+              executedByName: 'CEO Admin',
+              appliedFilters: {},
+              status: 'completed',
+              recordCount: 14,
+              durationMs: 42,
+              errorMessage: null,
+              startedAt: new Date().toISOString(),
+              completedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-exec-hist',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const expPage = renderWithProviders(<App />, { initialEntries: ['/reports/exports'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Export History' })).toBeTruthy();
+      expect(screen.getByText('revotek_rep_fin_001.xlsx')).toBeTruthy();
+    });
+    expPage.unmount();
+
+    const histPage = renderWithProviders(<App />, { initialEntries: ['/reports/history'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Report Execution History' })).toBeTruthy();
+      expect(screen.getByText('Revenue Summary')).toBeTruthy();
+    });
+    histPage.unmount();
+  });
+
+  it('renders No-Code Custom Report Builder (/reports/builder) with data sources and fields', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/reports/builder/sources') {
+        return {
+          success: true,
+          data: [
+            {
+              key: 'amc_contracts',
+              module: 'amc',
+              label: 'AMC Contracts Portfolio',
+              description: 'Active and historical AMC portfolio',
+              requiredPermissions: ['amc.read'],
+              allowedJoins: [],
+              fields: [
+                {
+                  key: 'contractNumber',
+                  label: 'Contract #',
+                  description: 'Contract ID',
+                  type: 'text',
+                  format: 'text',
+                  aggregatable: false,
+                  groupable: false,
+                },
+                {
+                  key: 'contractValue',
+                  label: 'Contract Value',
+                  description: 'INR amount',
+                  type: 'currency',
+                  format: 'currency',
+                  aggregatable: true,
+                  groupable: false,
+                },
+              ],
+            },
+          ],
+          meta: { requestId: 'req-builder-src' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const builder = renderWithProviders(<App />, { initialEntries: ['/reports/builder'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'No-Code Custom Report Builder' })).toBeTruthy();
+      expect(screen.getByText('AMC Contracts Portfolio')).toBeTruthy();
+      expect(screen.getByText('contractValue')).toBeTruthy();
+    });
+    builder.unmount();
+  });
+
+  it('renders Scheduled Reports (/reports/schedules) with cadence and recipients', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/reports/schedules') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'sched-1',
+              reportId: 'rep-1',
+              reportCode: 'REP-AMC-001',
+              reportName: 'Active AMC Portfolio',
+              name: 'Monday Executive Digest',
+              frequency: 'weekly',
+              executionTime: '08:30',
+              dayOfWeek: 1,
+              dayOfMonth: null,
+              intervalDays: null,
+              timezone: 'Asia/Kolkata',
+              exportFormat: 'pdf',
+              savedFilters: null,
+              isEnabled: true,
+              isPaused: false,
+              nextRunAt: new Date().toISOString(),
+              lastRunAt: null,
+              lastStatus: 'completed',
+              lastError: null,
+              ownerUserId: 'u-1',
+              ownerName: 'CEO Admin',
+              recipients: [
+                {
+                  id: 'rec-1',
+                  recipientType: 'user',
+                  userId: 'u-1',
+                  userName: 'CEO Admin',
+                  email: 'ceo@revotek.in',
+                },
+              ],
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-sched-list' },
+        };
+      }
+      if (url === '/reports/library') {
+        return { success: true, data: [], meta: { requestId: 'req-lib' } };
+      }
+      if (url === '/reports/filter-options') {
+        return {
+          success: true,
+          data: { departments: [], employees: [], customers: [], suppliers: [], sites: [], elevators: [], users: [], financialYears: [] },
+          meta: { requestId: 'req-opts' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const sched = renderWithProviders(<App />, { initialEntries: ['/reports/schedules'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Scheduled Reports' })).toBeTruthy();
+      expect(screen.getByText('Monday Executive Digest')).toBeTruthy();
+      expect(screen.getByText('CEO Admin')).toBeTruthy();
+    });
+    sched.unmount();
+  });
+
+  it('renders Shared Reports & Access Governance (/reports/shared)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/reports/shared-with-me') {
+        return {
+          success: true,
+          data: [
+            {
+              share: {
+                id: 'sh-1',
+                reportId: 'rep-shared-1',
+                shareTargetType: 'user',
+                targetUserId: 'u-1',
+                targetUserName: 'CEO Admin',
+                targetDepartmentId: null,
+                targetDepartmentName: null,
+                targetRoleId: null,
+                targetRoleName: null,
+                canEdit: false,
+                canExport: true,
+                sharedByUserId: 'u-2',
+                createdAt: new Date().toISOString(),
+              },
+              sharedByName: 'Finance Controller',
+              report: {
+                id: 'rep-shared-1',
+                code: 'REP-CUST-101',
+                name: 'Q3 Pending Invoice Aging',
+                description: 'Shared financial aging report',
+                category: 'finance',
+                module: 'finance',
+                reportType: 'custom',
+                isSystem: false,
+                isTemplate: false,
+                dataSourceKey: 'finance_cashflow',
+                availableFilters: ['dateRange'],
+                availableColumns: [{ key: 'month', header: 'Month', format: 'text' }],
+                requiredPermissions: ['finance.read'],
+                ownerUserId: 'u-2',
+                ownerName: 'Finance Controller',
+                departmentId: null,
+                visibility: 'private',
+                isConfidential: false,
+                isActive: true,
+                isFavorite: false,
+                lastExecutedAt: null,
+                executionCount: 2,
+                definitionJson: null,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          ],
+          meta: { requestId: 'req-shared' },
+        };
+      }
+      if (url === '/reports/library') {
+        return { success: true, data: [], meta: { requestId: 'req-my-lib' } };
+      }
+      if (url === '/reports/filter-options') {
+        return {
+          success: true,
+          data: { departments: [], employees: [], customers: [], suppliers: [], sites: [], elevators: [], users: [], roles: [], financialYears: [] },
+          meta: { requestId: 'req-opts' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const shared = renderWithProviders(<App />, { initialEntries: ['/reports/shared'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Shared Reports & Access Governance' })).toBeTruthy();
+      expect(screen.getByText('Q3 Pending Invoice Aging')).toBeTruthy();
+      expect(screen.getByText('Can Export')).toBeTruthy();
+    });
+    shared.unmount();
+  });
+
+  it('renders CEO Executive Business Reports (/reports/ceo) with scorecard and comparison chart', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/reports/library') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'ceo-1',
+              code: 'REP-CEO-001',
+              name: 'Overall Business Performance',
+              description: 'Executive cross-module scorecard',
+              category: 'ceo',
+              module: 'ceo',
+              reportType: 'summary',
+              isSystem: true,
+              isTemplate: false,
+              dataSourceKey: 'ceo.overall_performance',
+              availableFilters: ['dateRange'],
+              availableColumns: [{ key: 'metric', header: 'Business KPI', format: 'text' }],
+              requiredPermissions: ['finance.read'],
+              ownerUserId: null,
+              ownerName: null,
+              departmentId: null,
+              visibility: 'company',
+              isConfidential: true,
+              isActive: true,
+              isFavorite: false,
+              lastExecutedAt: null,
+              executionCount: 10,
+              definitionJson: null,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-ceo-lib' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    vi.spyOn(apiClient, 'apiPost').mockImplementation(async (url: string) => {
+      if (url.includes('REP-CEO-001')) {
+        return {
+          success: true,
+          data: {
+            report: { id: 'ceo-1', code: 'REP-CEO-001', name: 'Overall Business Performance' },
+            executionId: 'ex-1',
+            columns: [],
+            rows: [
+              { id: 'rev', metric: 'Total Recognized Revenue', sourceModule: 'Finance & Sales', value: '₹12,50,000' },
+            ],
+            summary: [{ label: 'Recognized Revenue', value: '₹12,50,000' }],
+            totals: {},
+            pagination: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+          },
+          meta: { requestId: 'req-ceo-exec' },
+        };
+      }
+      if (url.includes('REP-CEO-003')) {
+        return {
+          success: true,
+          data: {
+            report: { id: 'ceo-3', code: 'REP-CEO-003', name: 'Income vs Expense Comparison' },
+            executionId: 'ex-2',
+            columns: [],
+            rows: [{ month: '2026-12', totalIncome: 500000, totalExpense: 250000, netVariance: 250000 }],
+            summary: [],
+            totals: {},
+            pagination: { page: 1, pageSize: 12, totalItems: 1, totalPages: 1 },
+          },
+          meta: { requestId: 'req-ceo-chart' },
+        };
+      }
+      return { success: true, data: {}, meta: { requestId: 'req-post' } };
+    });
+
+    const ceo = renderWithProviders(<App />, { initialEntries: ['/reports/ceo'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'CEO Executive Business Reports' })).toBeTruthy();
+      expect(screen.getAllByText('₹12,50,000').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('Overall Business Performance')).toBeTruthy();
+    });
+    ceo.unmount();
+  });
+
+  it('renders Report Settings & Corporate Branding (/reports/settings)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/reports/settings') {
+        return {
+          success: true,
+          data: {
+            headerText: 'Revotek Elevators MIS',
+            footerText: 'Confidential — Internal Only',
+            dateFormat: 'DD MMM YYYY',
+            currencySymbol: '₹',
+            financialYearStartMonth: 4,
+            defaultExportFormat: 'pdf',
+            defaultPageSize: 'A4',
+            pdfOrientation: 'auto',
+            includeCompanyLogo: true,
+            includeConfidentialityLabel: true,
+            excelFreezeHeader: true,
+            excelAutoFilter: true,
+            fileNamePrefix: 'revotek',
+            retentionDays: 90,
+            syncExportMaxRows: 1500,
+            maxExportRows: 25000,
+            defaultScheduleTimezone: 'Asia/Kolkata',
+            allowExternalScheduleEmails: false,
+            allowUserReportSharing: true,
+            companyName: 'Revotek Elevators Pvt Ltd',
+            companyLogoUrl: null,
+            companyEmail: 'accounts@revotek.in',
+            companyPhone: '+91-9876543210',
+            companyAddress: 'Ahmedabad',
+            companyGstin: '24AABCR1234A1Z5',
+          },
+          meta: { requestId: 'req-settings' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-lookup' } };
+    });
+
+    const settingsPage = renderWithProviders(<App />, { initialEntries: ['/reports/settings'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Report Settings & Corporate Branding' })).toBeTruthy();
+      expect(screen.getByText('Revotek Elevators Pvt Ltd')).toBeTruthy();
+      expect(screen.getByText('24AABCR1234A1Z5')).toBeTruthy();
+    });
+    settingsPage.unmount();
+  });
 });

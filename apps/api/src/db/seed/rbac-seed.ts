@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
 import { hashPassword } from '../../modules/auth/password.js';
+import { syncSystemReportCatalog } from '../../modules/reports/report-library.repository.js';
 import { getLogger } from '../../shared/logger/logger.js';
 import { closeDatabase, getDb } from '../index.js';
 import { permissions, rolePermissions, roles, userRoles, users } from '../schema/index.js';
@@ -109,6 +110,9 @@ export async function seedRbacAndAdmin(): Promise<void> {
   } else {
     logger.info('SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD not set; skipped bootstrap admin user.');
   }
+
+  logger.info('Syncing centralized ERP Report Library catalog...');
+  await syncSystemReportCatalog(true);
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('rbac-seed.ts')) {

@@ -114,7 +114,18 @@ import { SupplierInvoicesReturnsPage } from '@/features/purchases/SupplierInvoic
 import { SupplierPerformancePage } from '@/features/purchases/SupplierPerformancePage';
 import { SupplierQuotationsPage } from '@/features/purchases/SupplierQuotationsPage';
 import { SuppliersPage } from '@/features/purchases/SuppliersPage';
+import { CeoReportsPage } from '@/features/reports/CeoReportsPage';
+import { CustomReportBuilderPage } from '@/features/reports/CustomReportBuilderPage';
+import { ExportHistoryPage } from '@/features/reports/ExportHistoryPage';
+import { ModuleReportsHubPage } from '@/features/reports/ModuleReportsHubPage';
 import { OperationalReportPage } from '@/features/reports/OperationalReportPage';
+import { ReportDashboardPage } from '@/features/reports/ReportDashboardPage';
+import { ReportHistoryPage } from '@/features/reports/ReportHistoryPage';
+import { ReportLibraryPage } from '@/features/reports/ReportLibraryPage';
+import { ReportSettingsPage } from '@/features/reports/ReportSettingsPage';
+import { ReportViewerPage } from '@/features/reports/ReportViewerPage';
+import { ScheduledReportsPage } from '@/features/reports/ScheduledReportsPage';
+import { SharedReportsPage } from '@/features/reports/SharedReportsPage';
 import { TasksPage } from '@/features/tasks/TasksPage';
 
 export const IMPLEMENTED_PATHS = new Set([
@@ -282,16 +293,34 @@ export const IMPLEMENTED_PATHS = new Set([
   '/notifications/reports',
   '/notifications/history',
   '/notifications/settings',
+  '/reports/dashboard',
+  '/reports/ceo',
+  '/reports/library',
+  '/reports/my',
+  '/reports/favorites',
+  '/reports/builder',
+  '/reports/schedules',
+  '/reports/shared',
+  '/reports/exports',
+  '/reports/history',
+  '/reports/settings',
+  '/reports/view/:reportId',
   '/reports/hr',
   '/reports/attendance',
+  '/reports/leave',
   '/reports/payroll',
   '/reports/tasks',
   '/reports/crm',
+  '/reports/customers',
   '/reports/sales',
   '/reports/amc',
+  '/reports/service',
   '/reports/inventory',
   '/reports/purchases',
   '/reports/finance',
+  '/reports/documents',
+  '/reports/notifications',
+  '/reports/admin',
   '/admin/workflows',
   '/admin/audit-logs',
   '/admin/company-settings',
@@ -1593,6 +1622,108 @@ export function App() {
           />
           <Route path="/notifications/history" element={<NotificationsPage mode="history" />} />
           <Route path="/notifications/settings" element={<NotificationSettingsPage />} />
+          <Route
+            path="/reports/dashboard"
+            element={
+              <RequirePermission permission="reports.dashboard.view">
+                <ReportDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/ceo"
+            element={
+              <RequirePermission permission="finance.read">
+                <CeoReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/library"
+            element={
+              <RequirePermission permission="reports.list.view">
+                <ReportLibraryPage mode="all" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/my"
+            element={
+              <RequirePermission permission="reports.list.view">
+                <ReportLibraryPage mode="my" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/favorites"
+            element={
+              <RequirePermission permission="reports.list.view">
+                <ReportLibraryPage mode="favorites" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/builder"
+            element={
+              <RequirePermission permission="reports.custom.create">
+                <CustomReportBuilderPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/schedules"
+            element={
+              <RequirePermission permission="reports.schedule.manage">
+                <ScheduledReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/shared"
+            element={
+              <RequirePermission permission="reports.list.view">
+                <SharedReportsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/exports"
+            element={
+              <RequirePermission permission="reports.history.view">
+                <ExportHistoryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/history"
+            element={
+              <RequirePermission permission="reports.history.view">
+                <ReportHistoryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/settings"
+            element={
+              <RequirePermission permission="reports.settings.manage">
+                <ReportSettingsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/reports/view/:reportId"
+            element={
+              <RequirePermission permission="reports.list.view">
+                <ReportViewerPage />
+              </RequirePermission>
+            }
+          />
+          <Route path="/reports/leave" element={<RequirePermission permission="reports.list.view"><ModuleReportsHubPage category="leave" /></RequirePermission>} />
+          <Route path="/reports/customers" element={<RequirePermission permission="reports.list.view"><ModuleReportsHubPage category="customers" /></RequirePermission>} />
+          <Route path="/reports/service" element={<RequirePermission permission="reports.list.view"><ModuleReportsHubPage category="service" /></RequirePermission>} />
+          <Route path="/reports/documents" element={<RequirePermission permission="reports.list.view"><ModuleReportsHubPage category="documents" /></RequirePermission>} />
+          <Route path="/reports/notifications" element={<RequirePermission permission="reports.list.view"><ModuleReportsHubPage category="notifications" /></RequirePermission>} />
+          <Route path="/reports/admin" element={<RequirePermission permission="reports.list.view"><ModuleReportsHubPage category="admin" /></RequirePermission>} />
           <Route path="/reports/hr" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="hr" /></RequirePermission>} />
           <Route path="/reports/attendance" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="attendance" /></RequirePermission>} />
           <Route path="/reports/payroll" element={<RequirePermission permission="payroll.export"><OperationalReportPage domain="payroll" /></RequirePermission>} />

@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { getEnv } from './config/env.js';
 import { closeDatabase } from './db/index.js';
 import { notificationSchedulerService } from './modules/notifications/notification-scheduler.service.js';
+import { reportSchedulerService } from './modules/reports/report-scheduler.service.js';
 import { getLogger } from './shared/logger/logger.js';
 import { validateSmtpStartup } from './shared/mail/mailer.js';
 
@@ -18,11 +19,14 @@ function startServer(): void {
     );
   });
 
-  // Persistent Notification Scheduler Tick (60s polling for schedules, retries, escalations & daily sync)
+  // Persistent Notification & Report Scheduler Tick (60s polling)
   const SCHEDULER_TICK_MS = 60 * 1000;
   const schedulerTimer = setInterval(() => {
     void notificationSchedulerService.runTick().catch((err) => {
       logger.warn({ err }, 'Notification scheduler tick skipped or failed');
+    });
+    void reportSchedulerService.runTick().catch((err) => {
+      logger.warn({ err }, 'Report scheduler tick skipped or failed');
     });
   }, SCHEDULER_TICK_MS);
   schedulerTimer.unref();
