@@ -2,9 +2,22 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute, RequirePermission } from '@/components/auth/ProtectedRoute';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { NAV_MODULES } from '@/config/navigation';
+import { AccessRequestsPage } from '@/features/admin/AccessRequestsPage';
+import { ActiveSessionsPage } from '@/features/admin/ActiveSessionsPage';
+import { AdminDashboardPage } from '@/features/admin/AdminDashboardPage';
+import { AdminDepartmentsPage } from '@/features/admin/AdminDepartmentsPage';
+import { AdministrationSettingsPage } from '@/features/admin/AdministrationSettingsPage';
 import { AuditLogsPage } from '@/features/admin/AuditLogsPage';
+import { BackupRecoveryPage } from '@/features/admin/BackupRecoveryPage';
 import { CompanySettingsPage } from '@/features/admin/CompanySettingsPage';
+import { FeatureManagementPage } from '@/features/admin/FeatureManagementPage';
+import { ImportExportMonitorPage } from '@/features/admin/ImportExportMonitorPage';
+import { LoginHistoryPage } from '@/features/admin/LoginHistoryPage';
+import { OrgHierarchyPage } from '@/features/admin/OrgHierarchyPage';
+import { PermissionManagementPage } from '@/features/admin/PermissionManagementPage';
 import { RolesPermissionsPage } from '@/features/admin/RolesPermissionsPage';
+import { SecuritySettingsPage } from '@/features/admin/SecuritySettingsPage';
+import { SystemHealthPage } from '@/features/admin/SystemHealthPage';
 import { SystemSettingsPage } from '@/features/admin/SystemSettingsPage';
 import { UsersManagementPage } from '@/features/admin/UsersManagementPage';
 import { WorkflowsPage } from '@/features/admin/WorkflowsPage';
@@ -131,8 +144,12 @@ import { TasksPage } from '@/features/tasks/TasksPage';
 export const IMPLEMENTED_PATHS = new Set([
   '/',
   '/analytics',
+  '/admin/dashboard',
   '/admin/users',
   '/admin/roles',
+  '/admin/permissions',
+  '/admin/departments',
+  '/admin/hierarchy',
   '/hr/dashboard',
   '/hr/employees',
   '/hr/departments',
@@ -322,9 +339,18 @@ export const IMPLEMENTED_PATHS = new Set([
   '/reports/notifications',
   '/reports/admin',
   '/admin/workflows',
+  '/admin/access-requests',
   '/admin/audit-logs',
+  '/admin/security-settings',
+  '/admin/login-history',
+  '/admin/sessions',
+  '/admin/backups',
+  '/admin/system-health',
+  '/admin/features',
+  '/admin/import-export',
   '/admin/company-settings',
   '/admin/system-settings',
+  '/admin/settings',
 ]);
 
 export function App() {
@@ -1735,6 +1761,14 @@ export function App() {
           <Route path="/reports/purchases" element={<RequirePermission permission="reports.read"><OperationalReportPage domain="purchases" /></RequirePermission>} />
           <Route path="/reports/finance" element={<RequirePermission permission="finance.export"><OperationalReportPage domain="finance" /></RequirePermission>} />
           <Route
+            path="/admin/dashboard"
+            element={
+              <RequirePermission permission="admin.read">
+                <AdminDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/admin/users"
             element={
               <RequirePermission permission="users.read">
@@ -1751,6 +1785,30 @@ export function App() {
             }
           />
           <Route
+            path="/admin/permissions"
+            element={
+              <RequirePermission permission="roles.read">
+                <PermissionManagementPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/departments"
+            element={
+              <RequirePermission permission="departments.read">
+                <AdminDepartmentsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/hierarchy"
+            element={
+              <RequirePermission permission="departments.read">
+                <OrgHierarchyPage />
+              </RequirePermission>
+            }
+          />
+          <Route
             path="/admin/workflows"
             element={
               <RequirePermission permission="workflows.read">
@@ -1758,11 +1816,36 @@ export function App() {
               </RequirePermission>
             }
           />
+          <Route path="/admin/access-requests" element={<AccessRequestsPage />} />
           <Route
             path="/admin/audit-logs"
             element={
               <RequirePermission permission="audit_logs.read">
                 <AuditLogsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/security-settings"
+            element={
+              <RequirePermission permission="security.manage">
+                <SecuritySettingsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/login-history"
+            element={
+              <RequirePermission permission="login_events.read">
+                <LoginHistoryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/sessions"
+            element={
+              <RequirePermission permission="sessions.read">
+                <ActiveSessionsPage />
               </RequirePermission>
             }
           />
@@ -1779,6 +1862,46 @@ export function App() {
             element={
               <RequirePermission permission="settings.read">
                 <SystemSettingsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/backups"
+            element={
+              <RequirePermission permission="admin.backup.manage">
+                <BackupRecoveryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/system-health"
+            element={
+              <RequirePermission permission="admin.health.view">
+                <SystemHealthPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/features"
+            element={
+              <RequirePermission permission="settings.read">
+                <FeatureManagementPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/import-export"
+            element={
+              <RequirePermission permission="admin.import_export.view">
+                <ImportExportMonitorPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/settings"
+            element={
+              <RequirePermission permission="settings.read">
+                <AdministrationSettingsPage />
               </RequirePermission>
             }
           />

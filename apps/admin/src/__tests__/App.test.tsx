@@ -3971,4 +3971,685 @@ describe('Admin App Phase 2 & Phase 3', () => {
     });
     settingsPage.unmount();
   });
+
+  it('renders Administration Dashboard (/admin/dashboard) and upgraded Users page (/admin/users)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/admin/dashboard') {
+        return {
+          success: true,
+          data: {
+            kpis: {
+              totalUsers: 24,
+              activeUsers: 20,
+              inactiveUsers: 2,
+              lockedOrSuspendedUsers: 2,
+              pendingInvitations: 1,
+              totalRoles: 12,
+              totalDepartments: 8,
+              activeSessions: 9,
+              failedLogins24h: 3,
+              pendingAccessRequests: 1,
+              securityAlertsOpen: 1,
+            },
+            monthlyUserGrowth: [{ month: '2026-12', newUsers: 4, totalUsers: 24 }],
+            departmentDistribution: [{ departmentName: 'Operations', userCount: 10 }],
+            roleDistribution: [{ roleName: 'Technician', userCount: 9 }],
+            loginTrends: [{ date: '2026-12-06', success: 31, failed: 3 }],
+            recentAdminActivities: [
+              {
+                id: 'aud-1',
+                action: 'users.unlock',
+                entityType: 'user',
+                entityId: 'u-1',
+                actorName: 'CEO Admin',
+                actorEmail: 'ceo@revotek.in',
+                ipAddress: '127.0.0.1',
+                requestId: 'req-1',
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            recentSecurityEvents: [
+              {
+                id: 'sec-1',
+                eventType: 'lockout',
+                severity: 'high',
+                description: 'Repeated invalid passwords for field account',
+                ipAddress: '10.0.0.5',
+                isResolved: false,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            healthSummary: {
+              apiStatus: 'healthy',
+              databaseStatus: 'healthy',
+              smtpConfigured: true,
+              cloudinaryConfigured: true,
+              maintenanceMode: false,
+            },
+          },
+          meta: { requestId: 'req-admin-dash' },
+        };
+      }
+      if (url === '/users') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'u-100',
+              email: 'engineer@revotek.in',
+              username: 'eng.rahul',
+              fullName: 'Rahul Engineer',
+              phone: '+91 9999900001',
+              status: 'suspended',
+              mustChangePassword: false,
+              lastLoginAt: null,
+              createdAt: new Date().toISOString(),
+              employeeCode: 'EMP-042',
+              departmentName: 'Field Service',
+              designationName: 'Senior Technician',
+              activeSessionCount: 0,
+              roles: [{ id: 'r-1', code: 'technician', name: 'Technician' }],
+            },
+          ],
+          meta: {
+            requestId: 'req-users',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-generic' } };
+    });
+
+    const dash = renderWithProviders(<App />, { initialEntries: ['/admin/dashboard'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Administration Dashboard' })).toBeTruthy();
+      expect(screen.getByText('users.unlock')).toBeTruthy();
+      expect(screen.getByText('Repeated invalid passwords for field account')).toBeTruthy();
+    });
+    dash.unmount();
+
+    const users = renderWithProviders(<App />, { initialEntries: ['/admin/users'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'User Management' })).toBeTruthy();
+      expect(screen.getByText('Rahul Engineer')).toBeTruthy();
+      expect(screen.getByText('EMP-042')).toBeTruthy();
+      expect(screen.getByText('Suspended')).toBeTruthy();
+    });
+    users.unmount();
+  });
+
+  it('renders Roles & Permissions (/admin/roles) with Clone/Assigned Users and Permission Matrix (/admin/permissions)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/roles') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'role-custom-1',
+              code: 'branch_lead',
+              name: 'Branch Lead',
+              description: 'Branch operations role',
+              isSystem: false,
+              isActive: true,
+              hierarchyLevel: 35,
+              permissionIds: ['perm-1'],
+              userCount: 1,
+            },
+          ],
+          meta: { requestId: 'req-roles' },
+        };
+      }
+      if (url === '/roles/permissions') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'perm-1',
+              code: 'users.read',
+              module: 'users',
+              action: 'read',
+              category: 'administration',
+              isSensitive: true,
+              description: 'View user accounts',
+            },
+          ],
+          meta: { requestId: 'req-perms' },
+        };
+      }
+      if (url === '/roles/role-custom-1') {
+        return {
+          success: true,
+          data: {
+            role: {
+              id: 'role-custom-1',
+              code: 'branch_lead',
+              name: 'Branch Lead',
+              description: 'Branch operations role',
+              isSystem: false,
+              isActive: true,
+              hierarchyLevel: 35,
+              permissionIds: ['perm-1'],
+              userCount: 1,
+            },
+            assignedUsers: [
+              {
+                id: 'u-1',
+                fullName: 'Kiran Patel',
+                email: 'kiran@revotek.in',
+                status: 'active',
+                departmentName: 'Operations',
+              },
+            ],
+          },
+          meta: { requestId: 'req-role-detail' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-generic' } };
+    });
+
+    const rolesView = renderWithProviders(<App />, { initialEntries: ['/admin/roles'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Roles & Permissions' })).toBeTruthy();
+      expect(screen.getByText('Kiran Patel')).toBeTruthy();
+      expect(screen.getByText('Clone')).toBeTruthy();
+    });
+    rolesView.unmount();
+
+    const permsView = renderWithProviders(<App />, { initialEntries: ['/admin/permissions'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Permission Management & RBAC Matrix' })).toBeTruthy();
+      expect(screen.getByText('users.read')).toBeTruthy();
+      expect(screen.getByText('Sensitive')).toBeTruthy();
+    });
+    permsView.unmount();
+  });
+
+  it('renders Departments Overview (/admin/departments) and Reporting Hierarchy (/admin/hierarchy)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/admin/departments-summary') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'dept-1',
+              code: 'AMC',
+              name: 'AMC Operations',
+              description: 'Preventive maintenance',
+              isActive: true,
+              headEmployeeId: 'emp-1',
+              headEmployeeName: 'Meera Joshi',
+              headEmployeeCode: 'EMP-010',
+              employeeCount: 8,
+              linkedUserCount: 6,
+              designationCount: 1,
+              designations: [
+                { id: 'des-1', code: 'AMC_SUP', name: 'AMC Supervisor', level: 3, isActive: true },
+              ],
+            },
+          ],
+          meta: { requestId: 'req-dept-summary' },
+        };
+      }
+      if (url === '/admin/org-hierarchy') {
+        return {
+          success: true,
+          data: {
+            nodes: [
+              {
+                id: 'emp-1',
+                employeeCode: 'EMP-010',
+                fullName: 'Meera Joshi',
+                email: 'meera@revotek.in',
+                status: 'active',
+                departmentId: 'dept-1',
+                departmentName: 'AMC Operations',
+                designationId: 'des-1',
+                designationName: 'AMC Supervisor',
+                designationLevel: 3,
+                reportingManagerId: null,
+                userId: 'u-10',
+                userStatus: 'active',
+                userRoles: ['Manager'],
+                directReportCount: 0,
+              },
+            ],
+            stats: {
+              totalEmployees: 1,
+              linkedErpUsers: 1,
+              departmentsCovered: 1,
+              rootLeaders: 1,
+            },
+          },
+          meta: { requestId: 'req-hierarchy' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-generic' } };
+    });
+
+    const deptView = renderWithProviders(<App />, { initialEntries: ['/admin/departments'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Departments & Designations Overview' })).toBeTruthy();
+      expect(screen.getByText('AMC Operations')).toBeTruthy();
+      expect(screen.getByText('Meera Joshi (EMP-010)')).toBeTruthy();
+    });
+    deptView.unmount();
+
+    const treeView = renderWithProviders(<App />, { initialEntries: ['/admin/hierarchy'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Organizational Reporting Hierarchy' })).toBeTruthy();
+      expect(screen.getByText('Meera Joshi')).toBeTruthy();
+      expect(screen.getByText('ERP: Manager')).toBeTruthy();
+    });
+    treeView.unmount();
+  });
+
+  it('renders Company Settings, System Settings, Maintenance Banner & Workflows Edit (/admin/company-settings, /admin/system-settings, /admin/workflows)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/admin/public-config') {
+        return {
+          success: true,
+          data: {
+            maintenanceMode: true,
+            maintenanceBanner: 'Scheduled maintenance tonight at 11 PM IST',
+          },
+          meta: { requestId: 'req-pub' },
+        };
+      }
+      if (url === '/admin/company-settings') {
+        return {
+          success: true,
+          data: {
+            companyName: 'Revotek Elevators',
+            legalName: 'Revotek Elevators Pvt. Ltd.',
+            gstin: '29AABCR1234M1Z5',
+            pan: 'AABCR1234M',
+            cin: '',
+            email: 'revotekservices@gmail.com',
+            phone: '+91 92659 99898',
+            alternatePhone: '+91 98981 82761',
+            website: 'https://www.revotekelevators.com',
+            address: 'Bengaluru',
+            registeredAddress: 'Bengaluru',
+            currencyCode: 'INR',
+            financialYearStartMonth: 4,
+            timezone: 'Asia/Kolkata',
+            dateFormat: 'DD MMM YYYY',
+            timeFormat: '12h',
+            defaultLanguage: 'en-IN',
+            workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+            officeHoursStart: '09:30',
+            officeHoursEnd: '18:30',
+            logoMediaId: null,
+            logoUrl: null,
+          },
+          meta: { requestId: 'req-company' },
+        };
+      }
+      if (url === '/admin/workflows') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'wf-1',
+              workflowCode: 'WF-PO-01',
+              moduleName: 'Purchase Management',
+              workflowName: 'Standard PO Approval',
+              approverRoleCode: 'inventory_manager',
+              minAmountThreshold: '25000.00',
+              maxAmountThreshold: '100000.00',
+              stepOrder: 1,
+              description: 'PO approvals above 25k',
+              isActive: true,
+            },
+          ],
+          meta: { requestId: 'req-wf' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-generic' } };
+    });
+
+    const companyView = renderWithProviders(<App />, { initialEntries: ['/admin/company-settings'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Company Settings' })).toBeTruthy();
+      expect(screen.getByText('Scheduled maintenance tonight at 11 PM IST')).toBeTruthy();
+      expect(screen.getByDisplayValue('https://www.revotekelevators.com')).toBeTruthy();
+    });
+    companyView.unmount();
+
+    const wfView = renderWithProviders(<App />, { initialEntries: ['/admin/workflows'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Approval Workflows' })).toBeTruthy();
+      expect(screen.getByText('WF-PO-01')).toBeTruthy();
+      expect(screen.getByText('Step 1')).toBeTruthy();
+    });
+    wfView.unmount();
+  });
+
+  it('renders Security Settings, Login History & Alerts, and Active Sessions (/admin/security-settings, /admin/login-history, /admin/sessions)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/admin/security-policy') {
+        return {
+          success: true,
+          data: {
+            minPasswordLength: 10,
+            requireSpecialChar: true,
+            passwordExpiryDays: 90,
+            maxFailedLoginAttempts: 5,
+            lockoutDurationMinutes: 30,
+            sessionTimeoutMinutes: 240,
+            enforceMustChangePassword: true,
+            otpExpiryMinutes: 10,
+            sendLoginAlertEmail: false,
+            mfaReadinessEnabled: true,
+          },
+          meta: { requestId: 'req-sec-pol' },
+        };
+      }
+      if (url === '/admin/login-events') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'le-10',
+              userId: 'u-1',
+              userName: 'Vikram Singh',
+              email: 'vikram@revotek.in',
+              eventType: 'login_failed',
+              ipAddress: '192.168.1.44',
+              userAgent: 'Mozilla/5.0',
+              failureReason: 'invalid_password',
+              requestId: 'req-10',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-le',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/admin/security-events') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'sec-10',
+              eventType: 'account_lockout',
+              severity: 'high',
+              userId: 'u-1',
+              userEmail: 'vikram@revotek.in',
+              ipAddress: '192.168.1.44',
+              description: 'Locked after 5 failed password attempts',
+              isResolved: false,
+              resolvedAt: null,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-se',
+            pagination: { page: 1, pageSize: 10, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/admin/sessions') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'sess-10',
+              userId: 'u-1',
+              userName: 'Vikram Singh',
+              userEmail: 'vikram@revotek.in',
+              ipAddress: '10.10.2.1',
+              userAgent: 'Chrome',
+              deviceType: 'web',
+              deviceLabel: 'Desktop Web Browser',
+              expiresAt: new Date(Date.now() + 86400_000).toISOString(),
+              revokedAt: null,
+              revokeReason: null,
+              lastSeenAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+              isCurrent: true,
+            },
+          ],
+          meta: {
+            requestId: 'req-sess',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-generic' } };
+    });
+
+    const secView = renderWithProviders(<App />, { initialEntries: ['/admin/security-settings'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Security Settings' })).toBeTruthy();
+      expect(screen.getByDisplayValue('240')).toBeTruthy();
+    });
+    secView.unmount();
+
+    const histView = renderWithProviders(<App />, { initialEntries: ['/admin/login-history'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Login History & Security Events' })).toBeTruthy();
+      expect(screen.getByText('Locked after 5 failed password attempts')).toBeTruthy();
+      expect(screen.getByText('192.168.1.44')).toBeTruthy();
+    });
+    histView.unmount();
+
+    const sessView = renderWithProviders(<App />, { initialEntries: ['/admin/sessions'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Active Session Management' })).toBeTruthy();
+      expect(screen.getByText('Current Session')).toBeTruthy();
+      expect(screen.getByText('Desktop Web Browser')).toBeTruthy();
+    });
+    sessView.unmount();
+  });
+
+  it('renders Audit Logs diff viewer & Access Requests workflow (/admin/audit-logs, /admin/access-requests)', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/admin/audit-logs') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'log-1',
+              actorName: 'System Admin',
+              actorEmail: 'sys@revotek.in',
+              module: 'users',
+              action: 'users.suspend',
+              entityType: 'user',
+              entityId: 'u-5',
+              beforeData: { status: 'active' },
+              afterData: { status: 'suspended' },
+              ipAddress: '127.0.0.1',
+              requestId: 'req-audit-1',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-audits',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/admin/access-requests') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'ar-1',
+              requestNumber: 'AR-202612-5001',
+              requesterUserId: 'u-99',
+              requesterName: 'Deepak Verma',
+              requesterEmail: 'deepak@revotek.in',
+              requestType: 'temporary_access',
+              targetModule: 'Finance',
+              targetPermissionCode: 'finance.export',
+              targetRoleId: null,
+              targetRoleName: null,
+              targetDepartmentId: null,
+              targetDepartmentName: null,
+              reason: 'Year-end GST reconciliation',
+              durationDays: 14,
+              expiresAt: null,
+              status: 'pending_ceo',
+              requiresCeoApproval: true,
+              managerComments: 'Approved',
+              adminComments: 'Verified',
+              ceoComments: null,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-ar',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-generic' } };
+    });
+
+    const auditView = renderWithProviders(<App />, { initialEntries: ['/admin/audit-logs'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Audit Logs' })).toBeTruthy();
+      expect(screen.getByText('users.suspend')).toBeTruthy();
+      expect(screen.getByText('Export CSV')).toBeTruthy();
+    });
+    auditView.unmount();
+
+    const arView = renderWithProviders(<App />, { initialEntries: ['/admin/access-requests'] });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Access Request Management' })).toBeTruthy();
+      expect(screen.getByText('AR-202612-5001')).toBeTruthy();
+      expect(screen.getByText('CEO approval required')).toBeTruthy();
+    });
+    arView.unmount();
+  });
+
+  it('renders Backup Recovery, System Health, Feature Management, Import/Export Monitor & Admin Settings', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/admin/backups') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'bkp-1',
+              backupCode: 'BKP-20261206-1001',
+              backupType: 'manual',
+              storageProvider: 'postgresql_pg_dump',
+              fileSizeBytes: null,
+              checksumSha256: 'abc1234567890fedcba',
+              status: 'completed',
+              verifiedRecoverable: true,
+              retentionUntil: null,
+              initiatedByName: 'CEO Admin',
+              restoreRequestedByName: null,
+              restoreApprovedByName: null,
+              notes: 'Daily verification',
+              startedAt: new Date().toISOString(),
+              completedAt: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-bkp' },
+        };
+      }
+      if (url === '/admin/system-health') {
+        return {
+          success: true,
+          data: {
+            overallStatus: 'healthy',
+            apiVersion: '2.0.0',
+            environment: 'production',
+            uptimeSeconds: 3600,
+            maintenanceMode: false,
+            database: { status: 'healthy', latencyMs: 4 },
+            smtp: { status: 'healthy', configured: true, issues: [] },
+            cloudinary: { status: 'healthy', configured: true, assetCount: 22 },
+            scheduler: { status: 'healthy', failedJobs24h: 0, activeReportSchedules: 5 },
+            recentFailures: [],
+          },
+          meta: { requestId: 'req-health' },
+        };
+      }
+      if (url === '/admin/features') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'flag-1',
+              featureKey: 'reports_module',
+              module: 'reports',
+              name: 'Centralized Reports Engine',
+              description: 'Interactive BI exports',
+              isEnabled: true,
+              dependsOnKeys: [],
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+          meta: { requestId: 'req-flags' },
+        };
+      }
+      if (url === '/admin/import-export') {
+        return {
+          success: true,
+          data: [
+            {
+              id: 'ie-1',
+              source: 'report_export',
+              operationType: 'export',
+              module: 'hr',
+              title: 'Employee Roster Export',
+              format: 'XLSX',
+              status: 'completed',
+              actorName: 'HR Manager',
+              fileSizeBytes: 12000,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          meta: {
+            requestId: 'req-ie',
+            pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+          },
+        };
+      }
+      if (url === '/admin/settings') {
+        return {
+          success: true,
+          data: {
+            auditRetentionDays: 365,
+            loginHistoryRetentionDays: 180,
+            accessRequestRequireCeoForSensitive: true,
+            allowSelfServiceAccessRequests: true,
+            defaultTemporaryAccessHours: 48,
+            enableSecurityAlertEmails: true,
+            backupRetentionDays: 90,
+          },
+          meta: { requestId: 'req-mod-set' },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-generic' } };
+    });
+
+    const bkp = renderWithProviders(<App />, { initialEntries: ['/admin/backups'] });
+    await waitFor(() => expect(screen.getByText('BKP-20261206-1001')).toBeTruthy());
+    bkp.unmount();
+
+    const hlth = renderWithProviders(<App />, { initialEntries: ['/admin/system-health'] });
+    await waitFor(() => expect(screen.getByText('Probe latency: 4 ms')).toBeTruthy());
+    hlth.unmount();
+
+    const feat = renderWithProviders(<App />, { initialEntries: ['/admin/features'] });
+    await waitFor(() => expect(screen.getByText('Centralized Reports Engine')).toBeTruthy());
+    feat.unmount();
+
+    const mon = renderWithProviders(<App />, { initialEntries: ['/admin/import-export'] });
+    await waitFor(() => expect(screen.getByText('Employee Roster Export')).toBeTruthy());
+    mon.unmount();
+
+    const sets = renderWithProviders(<App />, { initialEntries: ['/admin/settings'] });
+    await waitFor(() => expect(screen.getByDisplayValue('365')).toBeTruthy());
+    sets.unmount();
+  });
 });

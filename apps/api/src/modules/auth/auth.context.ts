@@ -18,6 +18,7 @@ export interface AuthContext {
   }>;
   permissions: string[];
   sessionId: string;
+  sessionLastSeenAt?: Date | null;
   csrfToken: string;
   authScheme: 'cookie' | 'bearer';
 }

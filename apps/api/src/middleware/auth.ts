@@ -1,11 +1,31 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { getEnv } from '../config/env.js';
+import {
+  adminSecurityService,
+  DEFAULT_SECURITY_POLICY,
+} from '../modules/admin/admin-security.service.js';
 import { getAuthContext } from '../modules/auth/auth.context.js';
 import { authRepository } from '../modules/auth/auth.repository.js';
 import { hashSessionToken } from '../modules/auth/password.js';
 import { ForbiddenError, UnauthorizedError } from '../shared/errors/app-error.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const MUST_CHANGE_ALLOWED_PATHS = [
+  '/api/v1/auth/me',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/change-password',
+  '/api/v1/admin/public-config',
+];
+
+function timingSafeStringEquals(left: string, right: string): boolean {
+  const leftBuf = Buffer.from(left, 'utf8');
+  const rightBuf = Buffer.from(right, 'utf8');
+  if (leftBuf.length === 0 || leftBuf.length !== rightBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(leftBuf, rightBuf);
+}
 
 export async function requireAuth(
   req: Request,
@@ -42,8 +62,32 @@ export async function requireAuth(
 
     if (authScheme === 'cookie' && !SAFE_METHODS.has(req.method.toUpperCase())) {
       const csrfHeader = req.header('x-csrf-token');
-      if (!csrfHeader || csrfHeader !== sessionContext.csrfToken) {
+      if (!csrfHeader || !timingSafeStringEquals(csrfHeader, sessionContext.csrfToken)) {
         throw new ForbiddenError('Invalid or missing CSRF token');
+      }
+    }
+
+    const policy = await adminSecurityService
+      .getSecurityPolicy()
+      .catch(() => DEFAULT_SECURITY_POLICY);
+
+    if (sessionContext.sessionLastSeenAt) {
+      const idleMs = Date.now() - new Date(sessionContext.sessionLastSeenAt).getTime();
+      const timeoutMs = policy.sessionTimeoutMinutes * 60_000;
+      if (idleMs > timeoutMs) {
+        await authRepository.revokeSessionById(sessionContext.sessionId).catch(() => {});
+        throw new UnauthorizedError('Session expired due to inactivity');
+      }
+      if (idleMs > 60_000) {
+        void authRepository.touchSessionLastSeen(sessionContext.sessionId).catch(() => {});
+      }
+    }
+
+    if (sessionContext.user.mustChangePassword && policy.enforceMustChangePassword) {
+      const reqPath = req.originalUrl.split('?')[0] ?? '';
+      const isAllowed = MUST_CHANGE_ALLOWED_PATHS.some((p) => reqPath.startsWith(p));
+      if (!isAllowed) {
+        throw new ForbiddenError('Password change required before accessing ERP modules');
       }
     }
 

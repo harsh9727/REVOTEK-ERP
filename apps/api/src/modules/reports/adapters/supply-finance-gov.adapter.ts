@@ -1,18 +1,23 @@
-import { desc, eq, isNull } from 'drizzle-orm';
+import { desc, eq, isNull, ne } from 'drizzle-orm';
 import { getDb } from '../../../db/index.js';
 import {
+  accessRequestGrants,
+  accessRequests,
   amcBillingSchedules,
   amcContractElevators,
   amcContracts,
   amcRenewalFollowups,
   amcVisits,
   auditLogs,
+  backupHistory,
   commercialDocuments,
   customerPayments,
   customers,
+  departments,
   dmsCategories,
   dmsDocuments,
   elevators,
+  employees,
   expenseCategories,
   expenses,
   financeIncomes,
@@ -27,12 +32,17 @@ import {
   purchaseOrders,
   purchaseRequests,
   purchaseReturns,
+  rolePermissions,
+  roles,
+  securityEvents,
   sites,
   stockBalances,
   stockMovements,
   supplierInvoices,
   supplierPayments,
   suppliers,
+  userRoles,
+  userSessions,
   users,
   warehouses,
 } from '../../../db/schema/index.js';
@@ -1067,6 +1077,222 @@ export async function runSupplyFinanceGovAdapter(
           _meta: { status: u.status },
         })),
         summary: [{ label: 'User Accounts', value: String(userList.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.user_directory') {
+      const [userList, urRows, empRows] = await Promise.all([
+        db.select().from(users).where(isNull(users.deletedAt)),
+        db
+          .select({ userId: userRoles.userId, roleName: roles.name })
+          .from(userRoles)
+          .innerJoin(roles, eq(userRoles.roleId, roles.id))
+          .where(isNull(roles.deletedAt)),
+        db
+          .select({ userId: employees.userId, departmentId: employees.departmentId, departmentName: departments.name })
+          .from(employees)
+          .leftJoin(departments, eq(employees.departmentId, departments.id))
+          .where(isNull(employees.deletedAt)),
+      ]);
+      const roleMap = new Map<string, string[]>();
+      for (const ur of urRows) {
+        const list = roleMap.get(ur.userId) ?? [];
+        list.push(ur.roleName);
+        roleMap.set(ur.userId, list);
+      }
+      const empMap = new Map(empRows.filter((e) => e.userId).map((e) => [e.userId!, e]));
+      return {
+        rows: userList.map((u) => {
+          const emp = empMap.get(u.id);
+          return {
+            id: u.id,
+            fullName: u.fullName,
+            email: u.email,
+            departmentName: emp?.departmentName ?? 'Standalone',
+            roleNames: (roleMap.get(u.id) ?? []).join(', ') || 'None',
+            status: u.status,
+            _meta: { status: u.status, departmentId: emp?.departmentId ?? undefined },
+          };
+        }),
+        summary: [{ label: 'Total Directory Accounts', value: String(userList.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.blocked_users') {
+      const blocked = await db
+        .select()
+        .from(users)
+        .where(isNull(users.deletedAt));
+      const filtered = blocked.filter((u) => u.status !== 'active');
+      return {
+        rows: filtered.map((u) => ({
+          id: u.id,
+          fullName: u.fullName,
+          email: u.email,
+          status: u.status,
+          failedLoginAttempts: u.failedLoginAttempts,
+          reason: u.suspendedReason ?? u.lockedReason ?? 'Inactive / Pending Invite',
+          _meta: { status: u.status },
+        })),
+        summary: [{ label: 'Non-Active / Blocked Accounts', value: String(filtered.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.role_matrix') {
+      const [allRoles, urRows, rpRows] = await Promise.all([
+        db.select().from(roles).where(isNull(roles.deletedAt)),
+        db.select().from(userRoles),
+        db.select().from(rolePermissions),
+      ]);
+      return {
+        rows: allRoles.map((r) => ({
+          id: r.id,
+          roleName: r.name,
+          code: r.code,
+          hierarchyLevel: r.hierarchyLevel,
+          userCount: urRows.filter((ur) => ur.roleId === r.id).length,
+          permissionCount: rpRows.filter((rp) => rp.roleId === r.id).length,
+          _meta: { status: r.isActive ? 'active' : 'inactive' },
+        })),
+        summary: [{ label: 'Configured Roles', value: String(allRoles.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.department_governance') {
+      const [deptRows, empRows] = await Promise.all([
+        db.select().from(departments).where(isNull(departments.deletedAt)),
+        db.select().from(employees).where(isNull(employees.deletedAt)),
+      ]);
+      return {
+        rows: deptRows.map((d) => {
+          const deptsEmps = empRows.filter((e) => e.departmentId === d.id);
+          return {
+            id: d.id,
+            departmentCode: d.code,
+            departmentName: d.name,
+            employeeCount: deptsEmps.length,
+            linkedUserCount: deptsEmps.filter((e) => Boolean(e.userId)).length,
+            isActive: d.isActive,
+            _meta: { departmentId: d.id, status: d.isActive ? 'active' : 'inactive' },
+          };
+        }),
+        summary: [{ label: 'Departments Governed', value: String(deptRows.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.access_requests') {
+      const rows = await db
+        .select({ req: accessRequests, requesterName: users.fullName })
+        .from(accessRequests)
+        .innerJoin(users, eq(accessRequests.requesterUserId, users.id))
+        .orderBy(desc(accessRequests.createdAt));
+      return {
+        rows: rows.map((r) => ({
+          id: r.req.id,
+          requestNumber: r.req.requestNumber,
+          requesterName: r.requesterName,
+          targetModule: r.req.targetModule,
+          requestType: r.req.requestType,
+          status: r.req.status,
+          _meta: { status: r.req.status, recordDate: r.req.createdAt.toISOString().slice(0, 10) },
+        })),
+        summary: [{ label: 'Access Requests', value: String(rows.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.temporary_access') {
+      const rows = await db
+        .select({ grant: accessRequestGrants, userName: users.fullName, email: users.email, roleName: roles.name })
+        .from(accessRequestGrants)
+        .innerJoin(users, eq(accessRequestGrants.userId, users.id))
+        .leftJoin(roles, eq(accessRequestGrants.grantedRoleId, roles.id))
+        .orderBy(desc(accessRequestGrants.createdAt));
+      return {
+        rows: rows.map((r) => ({
+          id: r.grant.id,
+          userName: r.userName,
+          email: r.email,
+          grantedScope: r.roleName ?? r.grant.grantedPermissionCode ?? 'Module Access',
+          expiresAt: r.grant.expiresAt ? r.grant.expiresAt.toISOString() : 'Permanent',
+          isActive: r.grant.isActive,
+          _meta: { status: r.grant.isActive ? 'active' : 'expired' },
+        })),
+        summary: [{ label: 'Access Grants', value: String(rows.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.active_sessions') {
+      const rows = await db
+        .select({ sess: userSessions, userName: users.fullName })
+        .from(userSessions)
+        .innerJoin(users, eq(userSessions.userId, users.id))
+        .orderBy(desc(userSessions.lastSeenAt))
+        .limit(200);
+      return {
+        rows: rows.map((r) => ({
+          id: r.sess.id,
+          userName: r.userName,
+          deviceLabel: r.sess.deviceLabel ?? r.sess.deviceType,
+          ipAddress: r.sess.ipAddress ?? '—',
+          lastSeenAt: r.sess.lastSeenAt.toISOString(),
+          sessionState: r.sess.revokedAt ? 'revoked' : r.sess.expiresAt > new Date() ? 'active' : 'expired',
+          _meta: { status: r.sess.revokedAt ? 'revoked' : 'active' },
+        })),
+        summary: [{ label: 'Tracked Sessions', value: String(rows.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.security_events') {
+      const rows = await db.select().from(securityEvents).orderBy(desc(securityEvents.createdAt));
+      return {
+        rows: rows.map((r) => ({
+          id: r.id,
+          createdAt: r.createdAt.toISOString(),
+          eventType: r.eventType,
+          severity: r.severity,
+          description: r.description,
+          isResolved: r.isResolved,
+          _meta: { status: r.isResolved ? 'resolved' : 'open', recordDate: r.createdAt.toISOString().slice(0, 10) },
+        })),
+        summary: [{ label: 'Security Events', value: String(rows.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.backup_history') {
+      const rows = await db.select().from(backupHistory).orderBy(desc(backupHistory.createdAt));
+      return {
+        rows: rows.map((r) => ({
+          id: r.id,
+          backupCode: r.backupCode,
+          backupType: r.backupType,
+          storageProvider: r.storageProvider,
+          verifiedRecoverable: r.verifiedRecoverable,
+          status: r.status,
+          _meta: { status: r.status, recordDate: r.createdAt.toISOString().slice(0, 10) },
+        })),
+        summary: [{ label: 'Backup Snapshots', value: String(rows.length) }],
+      };
+    }
+
+    if (dataSourceKey === 'admin.governance_summary') {
+      const [allU, allR, openReq, openAlerts, bkpCount] = await Promise.all([
+        db.select({ status: users.status }).from(users).where(isNull(users.deletedAt)),
+        db.select({ id: roles.id }).from(roles).where(isNull(roles.deletedAt)),
+        db.select({ id: accessRequests.id }).from(accessRequests).where(ne(accessRequests.status, 'approved')),
+        db.select({ id: securityEvents.id }).from(securityEvents).where(eq(securityEvents.isResolved, false)),
+        db.select({ id: backupHistory.id }).from(backupHistory),
+      ]);
+      const rows = [
+        { id: 'kpi-1', metric: 'Total ERP Accounts', category: 'Identity', value: String(allU.length), notes: `${allU.filter((u) => u.status === 'active').length} active accounts` },
+        { id: 'kpi-2', metric: 'Blocked / Suspended / Locked', category: 'Identity', value: String(allU.filter((u) => u.status !== 'active').length), notes: 'Accounts prevented from login' },
+        { id: 'kpi-3', metric: 'RBAC Roles Defined', category: 'Access Control', value: String(allR.length), notes: 'System + Custom roles' },
+        { id: 'kpi-4', metric: 'Open Access Requests', category: 'Governance', value: String(openReq.length), notes: 'Non-finalized requests' },
+        { id: 'kpi-5', metric: 'Unresolved Security Events', category: 'Security', value: String(openAlerts.length), notes: 'Requires admin review' },
+        { id: 'kpi-6', metric: 'Backup Snapshots Logged', category: 'Resilience', value: String(bkpCount.length), notes: 'Verified metadata records' },
+      ];
+      return {
+        rows,
+        summary: [{ label: 'Governance Dimensions', value: String(rows.length) }],
       };
     }
 

@@ -84,6 +84,7 @@ export const authRepository = {
     const [row] = await db
       .select({
         sessionId: userSessions.id,
+        sessionLastSeenAt: userSessions.lastSeenAt,
         csrfToken: userSessions.csrfToken,
         userId: users.id,
         email: users.email,
@@ -112,6 +113,7 @@ export const authRepository = {
 
     return {
       sessionId: row.sessionId,
+      sessionLastSeenAt: row.sessionLastSeenAt,
       csrfToken: row.csrfToken,
       user: {
         id: row.userId,
@@ -132,6 +134,14 @@ export const authRepository = {
     await db
       .update(userSessions)
       .set({ revokedAt: new Date() })
+      .where(eq(userSessions.id, sessionId));
+  },
+
+  async touchSessionLastSeen(sessionId: string): Promise<void> {
+    const db = getDb();
+    await db
+      .update(userSessions)
+      .set({ lastSeenAt: new Date() })
       .where(eq(userSessions.id, sessionId));
   },
 

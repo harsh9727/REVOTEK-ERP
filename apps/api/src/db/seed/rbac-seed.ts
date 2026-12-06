@@ -7,6 +7,27 @@ import { closeDatabase, getDb } from '../index.js';
 import { permissions, rolePermissions, roles, userRoles, users } from '../schema/index.js';
 import { INITIAL_ROLES, PERMISSION_CATALOG } from './rbac-catalog.js';
 
+const SENSITIVE_MODULES = new Set([
+  'payroll',
+  'payslips',
+  'finance',
+  'expenses',
+  'payments',
+  'audit_logs',
+  'administration',
+  'roles',
+  'settings',
+]);
+
+function inferHierarchyLevel(code: string): number {
+  if (code === 'ceo_super_admin') return 100;
+  if (code === 'system_admin') return 90;
+  if (code.endsWith('_manager')) return 60;
+  if (code === 'accountant' || code.endsWith('_executive') || code.endsWith('_coordinator')) return 35;
+  if (code === 'technician' || code === 'customer_care' || code === 'employee') return 20;
+  return 10;
+}
+
 export async function seedRbacAndAdmin(): Promise<void> {
   const env = getEnv();
   const logger = getLogger();
@@ -14,14 +35,26 @@ export async function seedRbacAndAdmin(): Promise<void> {
 
   logger.info('Seeding Revotek ERP permissions catalog...');
   for (const perm of PERMISSION_CATALOG) {
+    const isSensitive =
+      SENSITIVE_MODULES.has(perm.module) ||
+      perm.code.includes('verify') ||
+      perm.code.includes('delete') ||
+      perm.code.includes('approve');
+
     await db
       .insert(permissions)
-      .values(perm)
+      .values({
+        ...perm,
+        category: perm.module,
+        isSensitive,
+      })
       .onConflictDoUpdate({
         target: permissions.code,
         set: {
           module: perm.module,
           action: perm.action,
+          category: perm.module,
+          isSensitive,
           description: perm.description,
         },
       });
@@ -30,8 +63,9 @@ export async function seedRbacAndAdmin(): Promise<void> {
   const allPermissions = await db.select().from(permissions);
   const permissionIdByCode = new Map(allPermissions.map((p) => [p.code, p.id]));
 
-  logger.info('Seeding 12 initial Revotek ERP roles...');
+  logger.info('Seeding Revotek ERP roles...');
   for (const roleDef of INITIAL_ROLES) {
+    const hierarchyLevel = inferHierarchyLevel(roleDef.code);
     const [roleRow] = await db
       .insert(roles)
       .values({
@@ -39,6 +73,7 @@ export async function seedRbacAndAdmin(): Promise<void> {
         name: roleDef.name,
         description: roleDef.description,
         isSystem: roleDef.isSystem,
+        hierarchyLevel,
         isActive: true,
       })
       .onConflictDoUpdate({
@@ -47,6 +82,7 @@ export async function seedRbacAndAdmin(): Promise<void> {
           name: roleDef.name,
           description: roleDef.description,
           isSystem: roleDef.isSystem,
+          hierarchyLevel,
         },
       })
       .returning();

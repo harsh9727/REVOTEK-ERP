@@ -62,7 +62,7 @@ export function Header({
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
   const { toast } = useToast();
   const [popoverOpen, setPopoverOpen] = React.useState(false);
   const breadcrumbs = findBreadcrumbTrail(location.pathname);
@@ -370,15 +370,21 @@ export function Header({
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>{user ? user.email : 'Not signed in'}</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => navigate('/admin/users')}>
-              <User className="h-4 w-4" aria-hidden="true" />
-              User Management
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => navigate('/admin/company-settings')}>
-              <Settings className="h-4 w-4" aria-hidden="true" />
-              Company Settings
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            {hasPermission('users.read') ? (
+              <DropdownMenuItem onClick={() => navigate('/admin/users')}>
+                <User className="h-4 w-4" aria-hidden="true" />
+                User Management
+              </DropdownMenuItem>
+            ) : null}
+            {hasPermission('settings.read') ? (
+              <DropdownMenuItem onClick={() => navigate('/admin/company-settings')}>
+                <Settings className="h-4 w-4" aria-hidden="true" />
+                Company Settings
+              </DropdownMenuItem>
+            ) : null}
+            {hasPermission('users.read') || hasPermission('settings.read') ? (
+              <DropdownMenuSeparator />
+            ) : null}
             <DropdownMenuItem onClick={() => void handleSignOut()} disabled={!user}>
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sign Out

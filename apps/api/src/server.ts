@@ -2,6 +2,8 @@ import { createApp } from './app.js';
 import { getEnv } from './config/env.js';
 import { closeDatabase } from './db/index.js';
 import { notificationSchedulerService } from './modules/notifications/notification-scheduler.service.js';
+import { accessRequestsService } from './modules/admin/access-requests.service.js';
+import { adminSecurityService } from './modules/admin/admin-security.service.js';
 import { reportSchedulerService } from './modules/reports/report-scheduler.service.js';
 import { getLogger } from './shared/logger/logger.js';
 import { validateSmtpStartup } from './shared/mail/mailer.js';
@@ -27,6 +29,12 @@ function startServer(): void {
     });
     void reportSchedulerService.runTick().catch((err) => {
       logger.warn({ err }, 'Report scheduler tick skipped or failed');
+    });
+    void adminSecurityService.cleanupExpiredAuthRecords().catch((err) => {
+      logger.warn({ err }, 'Auth session/OTP cleanup skipped or failed');
+    });
+    void accessRequestsService.expireTemporaryAccessGrants().catch((err) => {
+      logger.warn({ err }, 'Temporary access grant expiry check skipped or failed');
     });
   }, SCHEDULER_TICK_MS);
   schedulerTimer.unref();

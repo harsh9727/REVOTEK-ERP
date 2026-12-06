@@ -12,7 +12,13 @@ import {
 } from 'drizzle-orm/pg-core';
 import { actorColumns, auditTimestamps, softDeleteTimestamp } from './base.js';
 
-export const userStatusEnum = pgEnum('user_status', ['active', 'inactive', 'locked']);
+export const userStatusEnum = pgEnum('user_status', [
+  'active',
+  'inactive',
+  'locked',
+  'suspended',
+  'invited',
+]);
 
 export const loginEventTypeEnum = pgEnum('login_event_type', [
   'login_success',
@@ -31,6 +37,7 @@ export const users = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     email: varchar('email', { length: 255 }).notNull().unique(),
+    username: varchar('username', { length: 64 }).unique(),
     fullName: varchar('full_name', { length: 150 }).notNull(),
     phone: varchar('phone', { length: 30 }),
     passwordHash: text('password_hash').notNull(),
@@ -39,6 +46,11 @@ export const users = pgTable(
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
     failedLoginAttempts: integer('failed_login_attempts').default(0).notNull(),
     lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    lockedReason: varchar('locked_reason', { length: 255 }),
+    suspendedReason: text('suspended_reason'),
+    passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
+    invitedAt: timestamp('invited_at', { withTimezone: true }),
+    invitedByUserId: uuid('invited_by_user_id'),
     ...actorColumns,
     ...auditTimestamps,
     ...softDeleteTimestamp,
@@ -58,6 +70,8 @@ export const roles = pgTable(
     description: text('description'),
     isSystem: boolean('is_system').default(false).notNull(),
     isActive: boolean('is_active').default(true).notNull(),
+    hierarchyLevel: integer('hierarchy_level').default(10).notNull(),
+    ...softDeleteTimestamp,
     ...actorColumns,
     ...auditTimestamps,
   },
@@ -71,6 +85,8 @@ export const permissions = pgTable(
     code: varchar('code', { length: 100 }).notNull().unique(),
     module: varchar('module', { length: 64 }).notNull(),
     action: varchar('action', { length: 32 }).notNull(),
+    category: varchar('category', { length: 64 }),
+    isSensitive: boolean('is_sensitive').default(false).notNull(),
     description: text('description'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -123,8 +139,12 @@ export const userSessions = pgTable(
     csrfToken: varchar('csrf_token', { length: 128 }).notNull(),
     ipAddress: varchar('ip_address', { length: 64 }),
     userAgent: text('user_agent'),
+    deviceType: varchar('device_type', { length: 32 }).default('web').notNull(),
+    deviceLabel: varchar('device_label', { length: 160 }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedByUserId: uuid('revoked_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    revokeReason: varchar('revoke_reason', { length: 160 }),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

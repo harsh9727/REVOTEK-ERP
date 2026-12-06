@@ -13,6 +13,10 @@ import { getEnv } from '../../config/env.js';
 import { BadRequestError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getLogger } from '../../shared/logger/logger.js';
 import { sendPasswordResetOtpEmail } from '../../shared/mail/mailer.js';
+import {
+  adminSecurityService,
+  DEFAULT_SECURITY_POLICY,
+} from '../admin/admin-security.service.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { authRepository } from './auth.repository.js';
@@ -26,8 +30,6 @@ import {
   verifyPassword,
 } from './password.js';
 
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCK_DURATION_MINUTES = 15;
 const PASSWORD_RESET_GRANT_TTL_MINUTES = 15;
 const PASSWORD_RESET_PURPOSE = 'password_reset';
 const GENERIC_FORGOT_PASSWORD_MESSAGE =
@@ -160,10 +162,15 @@ export const authService = {
 
     const valid = await verifyPassword(input.password, user.passwordHash);
     if (!valid) {
+      const policy = await adminSecurityService
+        .getSecurityPolicy()
+        .catch(() => DEFAULT_SECURITY_POLICY);
+      const maxAttempts = policy.maxFailedLoginAttempts;
+      const lockMinutes = policy.lockoutDurationMinutes;
       const nextAttempts = user.failedLoginAttempts + 1;
       const lockedUntil =
-        nextAttempts >= MAX_FAILED_ATTEMPTS
-          ? new Date(Date.now() + LOCK_DURATION_MINUTES * 60_000)
+        nextAttempts >= maxAttempts
+          ? new Date(Date.now() + lockMinutes * 60_000)
           : null;
 
       await authRepository.recordLoginFailure(user.id, nextAttempts, lockedUntil);
@@ -177,13 +184,24 @@ export const authService = {
         requestId: meta.requestId,
       });
       if (lockedUntil) {
+        void adminSecurityService
+          .recordSecurityEvent({
+            eventType: 'account_lockout',
+            severity: 'high',
+            userId: user.id,
+            userEmail: user.email,
+            ipAddress: meta.ipAddress,
+            description: `Account ${user.email} locked for ${lockMinutes} mins after ${nextAttempts} failed login attempts.`,
+            metadata: { attempts: nextAttempts, lockMinutes },
+          })
+          .catch(() => {});
         void dispatchDomainEvent({
           module: 'system',
           eventType: 'security.account_locked',
           priority: 'critical',
           title: `Account Temporarily Locked: ${user.email}`,
-          message: `Account ${user.email} reached ${nextAttempts} failed login attempts and was locked for ${LOCK_DURATION_MINUTES} minutes.`,
-          actionPath: '/admin/users',
+          message: `Account ${user.email} reached ${nextAttempts} failed login attempts and was locked for ${lockMinutes} minutes.`,
+          actionPath: '/admin/login-history',
           relatedEntityType: 'user',
           relatedEntityId: user.id,
           requiredPermission: 'users.read',
@@ -284,6 +302,8 @@ export const authService = {
     if (!matches) {
       throw new BadRequestError('Current password is incorrect');
     }
+
+    await adminSecurityService.assertPasswordMeetsPolicy(input.newPassword);
 
     const nextHash = await hashPassword(input.newPassword);
     await authRepository.updateUserPassword(userId, nextHash);

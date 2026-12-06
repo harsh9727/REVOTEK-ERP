@@ -1,5 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
-import { createRoleInputSchema, updateRoleInputSchema } from '@revotek/shared';
+import {
+  createRoleInputSchema,
+  duplicateRoleInputSchema,
+  updateRoleInputSchema,
+} from '@revotek/shared';
 import { z } from 'zod';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequestId } from '../../shared/http/request-context.js';
@@ -19,6 +23,20 @@ export async function listRolesController(
   try {
     const roles = await rolesService.listRoles();
     sendSuccess(req, res, roles);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getRoleDetailController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { roleId } = roleIdParamSchema.parse(req.params);
+    const detail = await rolesService.getRoleDetail(roleId);
+    sendSuccess(req, res, detail);
   } catch (err) {
     next(err);
   }
@@ -51,6 +69,8 @@ export async function createRoleController(
       actorUserId: auth.user.id,
       ipAddress: req.ip ?? null,
       requestId: getRequestId(req),
+      actorRoleCodes: auth.roles.map((r) => r.code),
+      actorPermissions: auth.permissions,
     });
 
     sendSuccess(req, res, created, 201);
@@ -74,9 +94,59 @@ export async function updateRoleController(
       actorUserId: auth.user.id,
       ipAddress: req.ip ?? null,
       requestId: getRequestId(req),
+      actorRoleCodes: auth.roles.map((r) => r.code),
+      actorPermissions: auth.permissions,
     });
 
     sendSuccess(req, res, updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function duplicateRoleController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+
+    const { roleId } = roleIdParamSchema.parse(req.params);
+    const input = duplicateRoleInputSchema.parse(req.body);
+    const created = await rolesService.duplicateRole(roleId, input, {
+      actorUserId: auth.user.id,
+      ipAddress: req.ip ?? null,
+      requestId: getRequestId(req),
+      actorRoleCodes: auth.roles.map((r) => r.code),
+      actorPermissions: auth.permissions,
+    });
+
+    sendSuccess(req, res, created, 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteRoleController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+
+    const { roleId } = roleIdParamSchema.parse(req.params);
+    await rolesService.deleteRole(roleId, {
+      actorUserId: auth.user.id,
+      ipAddress: req.ip ?? null,
+      requestId: getRequestId(req),
+      actorRoleCodes: auth.roles.map((r) => r.code),
+    });
+
+    sendSuccess(req, res, { deleted: true });
   } catch (err) {
     next(err);
   }
