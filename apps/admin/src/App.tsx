@@ -252,6 +252,70 @@ const RecurringTransactionsPage = lazy(() =>
 const SalesInvoicesPage = lazy(() =>
   import('@/features/finance/SalesInvoicesPage').then((m) => ({ default: m.SalesInvoicesPage })),
 );
+const GuidanceDashboardPage = lazy(() =>
+  import('@/features/guidance/GuidanceDashboardPage').then((m) => ({ default: m.GuidanceDashboardPage })),
+);
+const GuidanceModulesDirectoryPage = lazy(() =>
+  import('@/features/guidance/GuidanceModulesDirectoryPage').then((m) => ({
+    default: m.GuidanceModulesDirectoryPage,
+  })),
+);
+const GuidanceArticleViewerPage = lazy(() =>
+  import('@/features/guidance/GuidanceArticleViewerPage').then((m) => ({
+    default: m.GuidanceArticleViewerPage,
+  })),
+);
+const GuidanceArticlesFeedPage = lazy(() =>
+  import('@/features/guidance/GuidanceArticlesFeedPage').then((m) => ({
+    default: m.GuidanceArticlesFeedPage,
+  })),
+);
+const GuidanceFieldDictionaryPage = lazy(() =>
+  import('@/features/guidance/GuidanceFieldDictionaryPage').then((m) => ({
+    default: m.GuidanceFieldDictionaryPage,
+  })),
+);
+const GuidanceFeaturesPage = lazy(() =>
+  import('@/features/guidance/GuidanceFeaturesPage').then((m) => ({
+    default: m.GuidanceFeaturesPage,
+  })),
+);
+const GuidanceWorkflowsPage = lazy(() =>
+  import('@/features/guidance/GuidanceWorkflowsPage').then((m) => ({
+    default: m.GuidanceWorkflowsPage,
+  })),
+);
+const GuidanceConnectionsPage = lazy(() =>
+  import('@/features/guidance/GuidanceConnectionsPage').then((m) => ({
+    default: m.GuidanceConnectionsPage,
+  })),
+);
+const GuidanceImpactAnalysisPage = lazy(() =>
+  import('@/features/guidance/GuidanceImpactAnalysisPage').then((m) => ({
+    default: m.GuidanceImpactAnalysisPage,
+  })),
+);
+const GuidanceFaqsPage = lazy(() =>
+  import('@/features/guidance/GuidanceFaqsPage').then((m) => ({ default: m.GuidanceFaqsPage })),
+);
+const GuidanceTroubleshootingPage = lazy(() =>
+  import('@/features/guidance/GuidanceTroubleshootingPage').then((m) => ({
+    default: m.GuidanceTroubleshootingPage,
+  })),
+);
+const GuidanceGlossaryPage = lazy(() =>
+  import('@/features/guidance/GuidanceGlossaryPage').then((m) => ({
+    default: m.GuidanceGlossaryPage,
+  })),
+);
+const GuidanceAdminPage = lazy(() =>
+  import('@/features/guidance/GuidanceAdminPage').then((m) => ({ default: m.GuidanceAdminPage })),
+);
+const GuidanceSettingsPage = lazy(() =>
+  import('@/features/guidance/GuidanceSettingsPage').then((m) => ({
+    default: m.GuidanceSettingsPage,
+  })),
+);
 const DepartmentsPage = lazy(() =>
   import('@/features/hr/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })),
 );
@@ -730,6 +794,22 @@ export const IMPLEMENTED_PATHS = new Set([
   '/admin/company-settings',
   '/admin/system-settings',
   '/admin/settings',
+  '/guidance/dashboard',
+  '/guidance/modules',
+  '/guidance/guides',
+  '/guidance/fields',
+  '/guidance/features',
+  '/guidance/workflows',
+  '/guidance/connections',
+  '/guidance/impact',
+  '/guidance/tutorials',
+  '/guidance/faqs',
+  '/guidance/troubleshooting',
+  '/guidance/glossary',
+  '/guidance/recent',
+  '/guidance/favorites',
+  '/guidance/admin',
+  '/guidance/settings',
 ]);
 
 export function App() {
@@ -2282,6 +2362,143 @@ export function App() {
             element={
               <RequirePermission permission="settings.read">
                 <AdministrationSettingsPage />
+              </RequirePermission>
+            }
+          />
+          <Route path="/guidance" element={<Navigate to="/guidance/dashboard" replace />} />
+          <Route
+            path="/guidance/dashboard"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceDashboardPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/modules"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceModulesDirectoryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/guides"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceArticleViewerPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/guides/:slug"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceArticleViewerPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/fields"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceFieldDictionaryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/features"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceFeaturesPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/workflows"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceWorkflowsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/connections"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceConnectionsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/impact"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceImpactAnalysisPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/tutorials"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceArticlesFeedPage mode="tutorials" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/faqs"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceFaqsPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/troubleshooting"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceTroubleshootingPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/glossary"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceGlossaryPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/recent"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceArticlesFeedPage mode="recent" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/favorites"
+            element={
+              <RequirePermission permission="guidance.read">
+                <GuidanceArticlesFeedPage mode="favorites" />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/admin"
+            element={
+              <RequirePermission permission="guidance.manage">
+                <GuidanceAdminPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/guidance/settings"
+            element={
+              <RequirePermission permission="guidance.settings.manage">
+                <GuidanceSettingsPage />
               </RequirePermission>
             }
           />

@@ -232,6 +232,13 @@
       "when": 1796544035435,
       "tag": "0032_nostalgic_spencer_smythe",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796558094343,
+      "tag": "0033_harsh_nomad",
+      "breakpoints": true
     }
   ]
 }
