@@ -1,11 +1,4 @@
-export function escapeTemplateHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { escapeHtml } from '../../shared/utils/html.js';
 
 const VARIABLE_TOKEN_REGEX = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
@@ -30,13 +23,13 @@ export function renderSafeTemplateText(
     const raw = variables[key];
     if (raw === undefined || raw === null) return '';
     const str = String(raw);
-    return options.htmlEscapeValues ? escapeTemplateHtml(str) : str;
+    return options.htmlEscapeValues ? escapeHtml(str) : str;
   });
 }
 
 export function renderSafeEmailHtmlFromText(subject: string, plainBody: string): string {
-  const safeSubject = escapeTemplateHtml(subject);
-  const safeLines = escapeTemplateHtml(plainBody)
+  const safeSubject = escapeHtml(subject);
+  const safeLines = escapeHtml(plainBody)
     .split(/\r?\n/)
     .map((line) => (line.trim() === '' ? '<br/>' : `<p style="margin:0 0 8px 0;">${line}</p>`))
     .join('');

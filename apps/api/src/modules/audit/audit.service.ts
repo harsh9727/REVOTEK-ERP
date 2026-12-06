@@ -2,7 +2,21 @@ import { getDb } from '../../db/index.js';
 import { auditLogs } from '../../db/schema/index.js';
 import { getLogger } from '../../shared/logger/logger.js';
 
-const SENSITIVE_KEYS = new Set(['password', 'passwordHash', 'token', 'tokenHash', 'csrfToken']);
+const SENSITIVE_KEYS = new Set([
+  'password',
+  'passwordHash',
+  'token',
+  'tokenHash',
+  'csrfToken',
+  'otp',
+  'otpHash',
+  'secret',
+  'resetToken',
+  'apiKey',
+  'bankAccountNumber',
+  'aadharNumber',
+  'panNumber',
+]);
 
 function sanitizeAuditPayload(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;

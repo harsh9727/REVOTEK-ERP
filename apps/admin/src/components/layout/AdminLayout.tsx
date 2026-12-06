@@ -2,6 +2,8 @@ import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { Outlet } from 'react-router-dom';
+import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
+import { PageLoadingState } from '@/components/shared/StateViews';
 import { filterNavigationByPermissions, NAV_MODULES } from '@/config/navigation';
 import { apiGet } from '@/lib/api/client';
 import { usePermissions } from '@/lib/auth/permissions';
@@ -70,7 +72,11 @@ export function AdminLayout() {
 
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
           <div className="mx-auto max-w-7xl">
-            <Outlet />
+            <ErrorBoundary>
+              <React.Suspense fallback={<PageLoadingState rows={6} />}>
+                <Outlet />
+              </React.Suspense>
+            </ErrorBoundary>
           </div>
         </main>
       </div>

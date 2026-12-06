@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
@@ -64,7 +65,14 @@ export function createNotificationsRouter(): Router {
       const env = getEnv();
       const configuredSecret = env.NOTIFICATION_WEBHOOK_SECRET;
       const providedSecret = req.header('x-webhook-secret') ?? '';
-      if (!configuredSecret || providedSecret !== configuredSecret) {
+      const configuredBuf = Buffer.from(configuredSecret, 'utf8');
+      const providedBuf = Buffer.from(providedSecret, 'utf8');
+      if (
+        !configuredSecret ||
+        configuredBuf.length === 0 ||
+        configuredBuf.length !== providedBuf.length ||
+        !timingSafeEqual(configuredBuf, providedBuf)
+      ) {
         throw new ForbiddenError('Invalid webhook authentication secret.');
       }
       const payload = webhookBodySchema.parse(req.body);

@@ -1100,7 +1100,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     empView.unmount();
 
     const deptView = renderWithProviders(<App />, { initialEntries: ['/hr/departments'] });
-    fireEvent.click(screen.getByRole('button', { name: /new department/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /new department/i }));
     await waitFor(() => {
       expect(screen.getByText('Create Department')).toBeTruthy();
       expect(screen.queryByLabelText(/^Code/i)).toBeNull();
@@ -1109,7 +1109,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     deptView.unmount();
 
     const desigView = renderWithProviders(<App />, { initialEntries: ['/hr/designations'] });
-    fireEvent.click(screen.getByRole('button', { name: /new designation/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /new designation/i }));
     await waitFor(() => {
       expect(screen.getByText('Create Designation')).toBeTruthy();
       expect(screen.queryByLabelText(/^Code/i)).toBeNull();
@@ -1119,7 +1119,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     desigView.unmount();
 
     const leaveView = renderWithProviders(<App />, { initialEntries: ['/hr/leave'] });
-    fireEvent.click(screen.getByRole('button', { name: /new leave type/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /new leave type/i }));
     await waitFor(() => {
       expect(screen.getByText('Configure Leave Type')).toBeTruthy();
       expect(screen.queryByLabelText(/^Code/i)).toBeNull();
@@ -1127,7 +1127,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     leaveView.unmount();
 
     const holView = renderWithProviders(<App />, { initialEntries: ['/hr/holidays'] });
-    fireEvent.click(screen.getByRole('button', { name: /add holiday/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add holiday/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Add Holiday' })).toBeTruthy();
       expect(screen.queryByLabelText(/Description/i)).toBeNull();
@@ -1135,7 +1135,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     holView.unmount();
 
     const shiftView = renderWithProviders(<App />, { initialEntries: ['/hr/shifts'] });
-    fireEvent.click(screen.getByRole('button', { name: /new shift/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /new shift/i }));
     await waitFor(() => {
       expect(screen.getByText('Create Shift')).toBeTruthy();
       expect(screen.queryByLabelText(/Shift Code/i)).toBeNull();
@@ -1143,7 +1143,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
     shiftView.unmount();
 
     const trainView = renderWithProviders(<App />, { initialEntries: ['/hr/training'] });
-    fireEvent.click(screen.getByRole('button', { name: /add skill/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /add skill/i }));
     await waitFor(() => {
       expect(screen.getByText('Create Skill')).toBeTruthy();
       expect(screen.queryByLabelText(/^Code/i)).toBeNull();

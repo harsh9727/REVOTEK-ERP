@@ -108,6 +108,19 @@ export const updateRoleInputSchema = z.object({
 
 export type UpdateRoleInput = z.infer<typeof updateRoleInputSchema>;
 
+export const duplicateRoleInputSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(64)
+    .regex(/^[a-z0-9_]+$/, 'Role code must be lowercase letters, numbers, or underscores'),
+  name: z.string().trim().min(2, 'Role name is required').max(100),
+  description: z.string().trim().max(500).optional().or(z.literal('')),
+});
+
+export type DuplicateRoleInput = z.infer<typeof duplicateRoleInputSchema>;
+
 export interface UserListItem {
   id: string;
   email: string;
@@ -161,4 +174,15 @@ export interface RoleListItem {
   hierarchyLevel?: number;
   permissionIds: string[];
   userCount: number;
+}
+
+export interface RoleDetailResponse {
+  role: RoleListItem;
+  assignedUsers: Array<{
+    id: string;
+    fullName: string;
+    email: string;
+    status: string;
+    departmentName: string | null;
+  }>;
 }

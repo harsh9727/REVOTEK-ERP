@@ -38,6 +38,7 @@ export const DEFAULT_ADMIN_MODULE_SETTINGS: AdminModuleSettings = {
 interface AccessRequestMeta {
   actorUserId: string;
   actorRoleCodes: string[];
+  actorPermissions?: string[];
   ipAddress: string | null;
   requestId: string;
 }
@@ -341,6 +342,19 @@ export const accessRequestsService = {
     const now = new Date();
 
     if (stage === 'manager') {
+      const [rawApprover] = await db
+        .select({ managerApproverUserId: accessRequests.managerApproverUserId })
+        .from(accessRequests)
+        .where(eq(accessRequests.id, id))
+        .limit(1);
+      const assignedManagerId = rawApprover?.managerApproverUserId ?? null;
+      const canActAsManager =
+        isSuperAdmin ||
+        (meta.actorPermissions?.includes('access_requests.approve') ?? false) ||
+        (assignedManagerId !== null && assignedManagerId === meta.actorUserId);
+      if (!canActAsManager) {
+        throw new ForbiddenError('Only the designated reporting manager or an authorized approver can decide this stage');
+      }
       if (existing.status !== 'pending_manager') {
         throw new BadRequestError('Request is not awaiting manager approval');
       }

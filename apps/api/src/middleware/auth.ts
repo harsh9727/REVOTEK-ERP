@@ -5,7 +5,7 @@ import {
   adminSecurityService,
   DEFAULT_SECURITY_POLICY,
 } from '../modules/admin/admin-security.service.js';
-import { getAuthContext } from '../modules/auth/auth.context.js';
+import { getAuthContext, setAuthContext } from '../modules/auth/auth.context.js';
 import { authRepository } from '../modules/auth/auth.repository.js';
 import { hashSessionToken } from '../modules/auth/password.js';
 import { ForbiddenError, UnauthorizedError } from '../shared/errors/app-error.js';
@@ -91,7 +91,6 @@ export async function requireAuth(
       }
     }
 
-    const { setAuthContext } = await import('../modules/auth/auth.context.js');
     setAuthContext(req, { ...sessionContext, authScheme });
     next();
   } catch (err) {

@@ -14,7 +14,10 @@ import {
   NotFoundError,
 } from '../../shared/errors/app-error.js';
 import { isSmtpConfigured, sendMailMessage } from '../../shared/mail/mailer.js';
+import { escapeCsvCell } from '../../shared/utils/csv.js';
+import { escapeHtml } from '../../shared/utils/html.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
+import { adminSecurityService } from '../admin/admin-security.service.js';
 import { hashPassword } from '../auth/password.js';
 import { usersRepository } from './users.repository.js';
 
@@ -127,6 +130,7 @@ export const usersService = {
       meta,
       targetRoleIds: input.roleIds,
     });
+    await adminSecurityService.assertPasswordMeetsPolicy(input.password);
 
     const passwordHash = await hashPassword(input.password);
     const createdId = await usersRepository.createUserWithRoles({
@@ -350,6 +354,7 @@ export const usersService = {
   ): Promise<void> {
     const existing = await this.getUserById(userId);
     await assertSuperAdminHierarchyGuard({ meta, targetUser: existing });
+    await adminSecurityService.assertPasswordMeetsPolicy(input.newPassword);
 
     const passwordHash = await hashPassword(input.newPassword);
     await usersRepository.resetPassword(
@@ -386,7 +391,7 @@ export const usersService = {
           to: email,
           subject: 'Revotek Elevators ERP — Your Account Invitation',
           text: `Hello ${fullName},\n\nAn ERP account has been provisioned for you on Revotek Elevators ERP.\nInvitation Reference: ${rawToken.slice(0, 12)}\nPlease sign in using your email (${email}) and reset your password upon first login.\n\nThis invitation expires at ${expiresAt.toISOString()}.`,
-          html: `<p>Hello <strong>${fullName}</strong>,</p><p>Your ERP account has been provisioned on <strong>Revotek Elevators ERP</strong>.</p><p>Login Email: <code>${email}</code><br/>Invitation Reference: <code>${rawToken.slice(0, 12)}</code></p><p>This invitation is valid for 72 hours.</p>`,
+          html: `<p>Hello <strong>${escapeHtml(fullName)}</strong>,</p><p>Your ERP account has been provisioned on <strong>Revotek Elevators ERP</strong>.</p><p>Login Email: <code>${escapeHtml(email)}</code><br/>Invitation Reference: <code>${escapeHtml(rawToken.slice(0, 12))}</code></p><p>This invitation is valid for 72 hours.</p>`,
         });
         emailSent = true;
       } catch {
@@ -479,10 +484,6 @@ export const usersService = {
 
     if (format === 'csv') {
       const headers = ['Full Name', 'Email', 'Username', 'Phone', 'Roles', 'Department', 'Employee Code', 'Status', 'Last Login'];
-      const esc = (v: unknown) => {
-        const s = String(v ?? '');
-        return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-      };
       const lines = items.map((u) =>
         [
           u.fullName,
@@ -495,7 +496,7 @@ export const usersService = {
           u.status,
           u.lastLoginAt ?? '',
         ]
-          .map(esc)
+          .map(escapeCsvCell)
           .join(','),
       );
       return {

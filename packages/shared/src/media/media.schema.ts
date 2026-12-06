@@ -31,7 +31,6 @@ export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
 
 export const MAX_IMAGE_UPLOAD_BYTES = 500 * 1024;
 export const MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024;
-export const IMAGE_UPLOAD_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export const DOCUMENT_ALLOWED_EXTENSION_LIST = [
   '.pdf',
   '.doc',
@@ -111,6 +110,7 @@ export interface MediaSignatureResponse {
   publicId: string;
   deliveryType: 'upload' | 'authenticated';
   uploadUrl: string;
+  allowedFormats?: string;
 }
 
 export const confirmMediaUploadSchema = z

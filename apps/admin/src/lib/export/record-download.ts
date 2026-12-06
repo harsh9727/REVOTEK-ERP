@@ -1,18 +1,7 @@
 import type { RecordExportDocument, RecordExportEntityType } from '@revotek/shared';
 import type { RecordDownloadFormat } from '@/components/shared/DownloadFormatDialog';
 import { apiGet, apiGetBlob } from '@/lib/api/client';
-
-function saveBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
+import { saveBlobDownload } from './table-export';
 
 function sanitizeWorksheetName(raw: string, usedNames: Set<string>): string {
   const base = raw.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 28) || 'Sheet';

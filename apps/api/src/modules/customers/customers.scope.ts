@@ -240,9 +240,3 @@ export async function recordCustomerActivity(params: {
     // Do not fail primary transaction if log helper is invoked outside mocked unit DBs
   }
 }
-
-export function getAccessibleCustomerIdsFilter(scope: CustomerAccessScope): string[] | null {
-  if (scope.isFullCustomerAdmin || scope.isAccountant || scope.isCustomerCare) return null;
-  if (scope.isTechnician) return scope.technicianCustomerIds ?? [];
-  return null;
-}

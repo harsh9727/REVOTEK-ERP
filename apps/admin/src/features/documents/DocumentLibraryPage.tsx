@@ -27,6 +27,7 @@ import { useToast } from '@/components/shared/ToastProvider';
 import { useConfirmDeleteState } from '@/components/shared/useCrudHelpers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { clientEnv } from '@/config/env';
 import { apiClient, apiGet, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 import { fetchDmsDocumentDownloadUrl } from '@/lib/media/cloudinary-upload';
@@ -399,7 +400,7 @@ export function DocumentLibraryPage({ mode = 'all' }: { mode?: DmsQuickView }) {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => window.open('/api/v1/dms/reports/pdf?reportType=document_register', '_blank', 'noopener,noreferrer')}
+              onClick={() => window.open(`${clientEnv.VITE_API_BASE_URL}/dms/reports/pdf?reportType=document_register`, '_blank', 'noopener,noreferrer')}
             >
               <Download className="h-4 w-4" />
               Register PDF

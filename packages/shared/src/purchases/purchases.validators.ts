@@ -105,11 +105,6 @@ export const decidePurchaseApprovalSchema = z.object({
 });
 export type DecidePurchaseApprovalInput = z.infer<typeof decidePurchaseApprovalSchema>;
 
-export const delegateApprovalSchema = z.object({
-  delegatedToUserId: z.string().uuid('Select delegate user'),
-  comments: z.string().trim().max(300).optional().or(z.literal('')),
-});
-
 // ---------------- RFQ MANAGEMENT ----------------
 export const createRfqSchema = z.object({
   rfqDate: isoDateSchema,

@@ -37,6 +37,7 @@ import { z } from 'zod';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequestId } from '../../shared/http/request-context.js';
 import { sendSuccess } from '../../shared/http/response.js';
+import { sanitizeDownloadFilename } from '../../shared/utils/csv.js';
 import { getAuthContext } from '../auth/auth.context.js';
 import { inventoryService } from './inventory.service.js';
 
@@ -383,7 +384,10 @@ export async function downloadMaterialIssueSlipController(
     }
     const doc = new PDFDocument({ margin: 40, size: 'A4' });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${issue.issueNumber}_Slip.pdf"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${sanitizeDownloadFilename(issue.issueNumber, 'material-issue')}_Slip.pdf"`,
+    );
     doc.pipe(res);
     doc.fontSize(16).text(`Revotek Elevators — Material Issue Slip (${issue.issueNumber})`);
     doc.moveDown(0.5);

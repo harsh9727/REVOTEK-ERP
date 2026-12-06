@@ -14,9 +14,10 @@ import {
   updateWorkflowSchema,
 } from '@revotek/shared';
 import { requireAnyPermission, requireAuth, requirePermission } from '../../middleware/auth.js';
-import { UnauthorizedError } from '../../shared/errors/app-error.js';
-import { getRequestId } from '../../shared/http/request-context.js';
+import { ForbiddenError, UnauthorizedError } from '../../shared/errors/app-error.js';
+import { getActorMeta } from '../../shared/http/actor-meta.js';
 import { sendSuccess } from '../../shared/http/response.js';
+import { escapeCsvCell } from '../../shared/utils/csv.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { getAuthContext } from '../auth/auth.context.js';
 import { accessRequestsService } from './access-requests.service.js';
@@ -25,16 +26,6 @@ import { adminOperationsService } from './admin-operations.service.js';
 import { adminOrganizationService } from './admin-organization.service.js';
 import { adminSecurityService } from './admin-security.service.js';
 import { adminRepository } from './admin.repository.js';
-
-function getActorMeta(req: Request) {
-  const auth = getAuthContext(req);
-  if (!auth) throw new UnauthorizedError();
-  return {
-    actorUserId: auth.user.id,
-    ipAddress: req.ip ?? null,
-    requestId: getRequestId(req),
-  };
-}
 
 export function createAdminRouter(): Router {
   const router = Router();
@@ -170,11 +161,6 @@ export function createAdminRouter(): Router {
     try {
       const query = listAuditLogsQuerySchema.parse({ ...req.query, page: 1, pageSize: 100 });
       const result = await adminRepository.listAuditLogs({ ...query, pageSize: 100 });
-      const escapeCsv = (val: unknown) => {
-        const s = String(val ?? '');
-        const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
-        return `"${safe.replace(/"/g, '""')}"`;
-      };
       const headers = ['Timestamp', 'Actor', 'Email', 'Module', 'Action', 'Entity Type', 'Entity ID', 'IP Address', 'Result', 'Request ID'];
       const lines = [
         headers.join(','),
@@ -191,7 +177,7 @@ export function createAdminRouter(): Router {
             item.result ?? 'success',
             item.requestId ?? '',
           ]
-            .map(escapeCsv)
+            .map(escapeCsvCell)
             .join(','),
         ),
       ];
@@ -487,13 +473,14 @@ export function createAdminRouter(): Router {
           !auth.permissions.includes('access_requests.approve') &&
           !auth.permissions.includes('users.update')
         ) {
-          throw new UnauthorizedError('Missing approval permission');
+          throw new ForbiddenError('Missing approval permission');
         }
       }
       const input = decideAccessRequestSchema.parse(req.body);
       const updated = await accessRequestsService.decideRequest(id, stage, input, {
         ...meta,
         actorRoleCodes: auth.roles.map((r) => r.code),
+        actorPermissions: auth.permissions,
       });
       sendSuccess(req, res, updated);
     } catch (err) {

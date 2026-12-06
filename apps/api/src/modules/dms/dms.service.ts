@@ -269,12 +269,14 @@ export const dmsService = {
 
   async bulkDownloadZip(input: DmsBulkZipInput, auth: AuthContext, meta: DmsActorMeta) {
     const scope = await resolveDmsAccessScope(auth);
+    const overlayMap = await loadDmsGrantOverlayForDocuments(scope, input.documentIds);
     const files: Array<{ name: string; data: Buffer }> = [];
+    let totalBytes = 0;
+    const maxTotalZipBytes = 100 * 1024 * 1024;
 
     for (const docId of input.documentIds) {
       const raw = await dmsRepository.findRawById(docId);
       if (!raw) throw new NotFoundError(`Document ${docId} not found`);
-      const overlayMap = await loadDmsGrantOverlayForDocuments(scope, [raw.id]);
       assertCanAccessDmsDocument(
         scope,
         {
@@ -294,11 +296,15 @@ export const dmsService = {
       );
 
       const signed = await mediaService.issueAuthorizedDownloadUrl(raw.currentMediaAssetId, meta);
-      const response = await fetch(signed.signedUrl);
+      const response = await fetch(signed.signedUrl, { signal: AbortSignal.timeout(15_000) });
       if (!response.ok) {
         throw new ConflictError(`Failed to retrieve stored file for ${raw.documentNumber}`);
       }
       const arrBuf = await response.arrayBuffer();
+      totalBytes += arrBuf.byteLength;
+      if (totalBytes > maxTotalZipBytes) {
+        throw new ConflictError('Combined ZIP download exceeds the 100 MB memory limit.');
+      }
       files.push({
         name: `${raw.documentNumber}_${raw.fileName}`,
         data: Buffer.from(arrBuf),

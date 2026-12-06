@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminSecurityPolicySchema, type AdminSecurityPolicy } from '@revotek/shared';
 import { LockKeyhole, Shield } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { CheckboxField, TextInputField } from '@/components/shared/FormFields';
 import { ErrorState, PageHeader, PageLoadingState } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
@@ -24,7 +24,7 @@ export function SecuritySettingsPage() {
   });
 
   const form = useForm<AdminSecurityPolicy>({
-    resolver: zodResolver(adminSecurityPolicySchema),
+    resolver: zodResolver(adminSecurityPolicySchema) as Resolver<AdminSecurityPolicy>,
     defaultValues: {
       minPasswordLength: 8,
       requireSpecialChar: true,

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/shared/ToastProvider';
+import { clientEnv } from '@/config/env';
 import { broadcastNotificationSync } from './notification-helpers';
 
 interface StreamAlertEvent {
@@ -48,7 +49,9 @@ export function useNotificationStream(enabled: boolean, soundEnabled = true): vo
 
     const connect = () => {
       if (closed) return;
-      source = new EventSource('/api/v1/notifications/stream', { withCredentials: true });
+      source = new EventSource(`${clientEnv.VITE_API_BASE_URL}/notifications/stream`, {
+        withCredentials: true,
+      });
 
       source.addEventListener('notification', (event) => {
         try {

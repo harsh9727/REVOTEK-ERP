@@ -46,16 +46,25 @@ function parseDeviceLabel(userAgent: string | null): string {
   return userAgent.slice(0, 80);
 }
 
+let cachedSecurityPolicy: { value: AdminSecurityPolicy; expiresAt: number } | null = null;
+const SECURITY_POLICY_TTL_MS = 30_000;
+
 export const adminSecurityService = {
   async getSecurityPolicy(): Promise<AdminSecurityPolicy> {
+    if (cachedSecurityPolicy && cachedSecurityPolicy.expiresAt > Date.now()) {
+      return cachedSecurityPolicy.value;
+    }
     const raw = await adminRepository.getSetting('security_policy', DEFAULT_SECURITY_POLICY);
-    return { ...DEFAULT_SECURITY_POLICY, ...raw };
+    const merged = { ...DEFAULT_SECURITY_POLICY, ...raw };
+    cachedSecurityPolicy = { value: merged, expiresAt: Date.now() + SECURITY_POLICY_TTL_MS };
+    return merged;
   },
 
   async updateSecurityPolicy(
     input: AdminSecurityPolicy,
     meta: SecurityActorMeta,
   ): Promise<AdminSecurityPolicy> {
+    cachedSecurityPolicy = null;
     const before = await this.getSecurityPolicy();
     const updated = await adminRepository.upsertSetting(
       'security_policy',
@@ -63,6 +72,10 @@ export const adminSecurityService = {
       'Revotek ERP authentication, lockout, and password policy settings',
       meta.actorUserId,
     );
+    cachedSecurityPolicy = {
+      value: { ...DEFAULT_SECURITY_POLICY, ...updated },
+      expiresAt: Date.now() + SECURITY_POLICY_TTL_MS,
+    };
 
     const sysConfig = await adminRepository.getSystemConfig();
     if (sysConfig.sessionTimeoutMinutes !== input.sessionTimeoutMinutes) {

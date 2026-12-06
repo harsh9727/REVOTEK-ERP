@@ -8,6 +8,7 @@ import { getEnv } from './config/env.js';
 import { openApiSpec } from './docs/openapi.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { createHttpLogger } from './middleware/http-logger.js';
+import { requireAuth } from './middleware/auth.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { createApiRateLimiter } from './middleware/rate-limit.js';
 import { requestIdMiddleware } from './middleware/request-id.js';
@@ -52,6 +53,10 @@ export function createApp(): Express {
   const app = express();
 
   app.disable('x-powered-by');
+  if (env.TRUST_PROXY) {
+    const hops = Number(env.TRUST_PROXY);
+    app.set('trust proxy', Number.isFinite(hops) && hops >= 0 ? hops : env.TRUST_PROXY === 'true' ? 1 : env.TRUST_PROXY);
+  }
   app.use(requestIdMiddleware);
   app.use(createHttpLogger());
   app.use(helmet());
@@ -62,9 +67,9 @@ export function createApp(): Express {
     }),
   );
   app.use(cookieParser());
+  app.use(APP_CONSTANTS.apiBasePath, createApiRateLimiter());
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-  app.use(APP_CONSTANTS.apiBasePath, createApiRateLimiter());
 
   const apiRouter = express.Router();
   apiRouter.use('/health', createHealthRouter());
@@ -102,10 +107,17 @@ export function createApp(): Express {
   apiRouter.use('/users', createUsersRouter());
   apiRouter.use('/roles', createRolesRouter());
 
-  apiRouter.get('/openapi.json', (_req, res) => {
-    res.json(openApiSpec);
-  });
-  apiRouter.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  if (env.NODE_ENV === 'production') {
+    apiRouter.get('/openapi.json', requireAuth, (_req, res) => {
+      res.json(openApiSpec);
+    });
+    apiRouter.use('/docs', requireAuth, swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  } else {
+    apiRouter.get('/openapi.json', (_req, res) => {
+      res.json(openApiSpec);
+    });
+    apiRouter.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+  }
 
   app.use(APP_CONSTANTS.apiBasePath, apiRouter);
 

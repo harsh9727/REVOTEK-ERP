@@ -3,6 +3,7 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { getEnv } from '../../config/env.js';
 import { AppError } from '../errors/app-error.js';
 import { getLogger } from '../logger/logger.js';
+import { escapeHtml } from '../utils/html.js';
 
 export interface SmtpConfigStatus {
   configured: boolean;
@@ -225,15 +226,6 @@ export async function sendMailMessage(input: {
       message: 'Unable to send verification email right now. Please try again later.',
     });
   }
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 export async function sendPasswordResetOtpEmail(input: {

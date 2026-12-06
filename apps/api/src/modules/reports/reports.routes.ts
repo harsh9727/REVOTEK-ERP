@@ -19,6 +19,7 @@ import { requireAnyPermission, requireAuth } from '../../middleware/auth.js';
 import { ForbiddenError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequestId } from '../../shared/http/request-context.js';
 import { sendSuccess } from '../../shared/http/response.js';
+import { sanitizeDownloadFilename } from '../../shared/utils/csv.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { getAuthContext } from '../auth/auth.context.js';
 import { listAllowedBuilderSources } from './custom-builder.compiler.js';
@@ -421,7 +422,10 @@ export function createReportsRouter(): Router {
           requestId: getRequestId(req),
         });
         res.setHeader('Content-Type', file.mimeType);
-        res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${sanitizeDownloadFilename(file.fileName, 'export')}"`,
+        );
         res.status(200).send(file.buffer);
       } catch (err) {
         next(err);
@@ -748,7 +752,7 @@ export function createReportsRouter(): Router {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="revotek-${subType || domain}-report.pdf"`,
+        `attachment; filename="revotek-${sanitizeDownloadFilename(subType || domain, domain)}-report.pdf"`,
       );
       res.send(buffer);
     } catch (err) {

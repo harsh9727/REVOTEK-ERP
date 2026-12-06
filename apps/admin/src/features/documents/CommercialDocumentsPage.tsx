@@ -269,7 +269,7 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
     {
       label: 'Download PDF',
       onClick: (row) => {
-        window.open(`${clientEnv.VITE_API_BASE_URL}/documents/${row.id}/pdf`, '_blank');
+        window.open(`${clientEnv.VITE_API_BASE_URL}/documents/${row.id}/pdf`, '_blank', 'noopener,noreferrer');
       },
     },
     ...(documentType === 'estimate' && hasPermission('estimates.approve')

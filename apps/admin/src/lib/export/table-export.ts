@@ -6,21 +6,27 @@ export interface ExportColumn<T> {
 
 function escapeCsvValue(raw: string | number | boolean | null | undefined): string {
   if (raw === null || raw === undefined) return '';
-  const text = String(raw);
+  let text = String(raw);
+  // Neutralize spreadsheet formula injection payloads in CSV cells
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\n\r]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }
   return text;
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
+/** Trigger a client browser download from an in-memory Blob. */
+export function saveBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = filename;
+  anchor.style.display = 'none';
   document.body.appendChild(anchor);
   anchor.click();
-  document.body.removeChild(anchor);
+  anchor.remove();
   URL.revokeObjectURL(url);
 }
 
@@ -35,7 +41,7 @@ export function exportRowsToCsv<T>(
   );
   const csv = [headerLine, ...dataLines].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  triggerDownload(blob, filename.endsWith('.csv') ? filename : `${filename}.csv`);
+  saveBlobDownload(blob, filename.endsWith('.csv') ? filename : `${filename}.csv`);
 }
 
 export async function exportRowsToExcel<T>(
@@ -77,5 +83,5 @@ export async function exportRowsToExcel<T>(
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  triggerDownload(blob, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
+  saveBlobDownload(blob, filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`);
 }

@@ -72,6 +72,7 @@ import {
   warehouses,
 } from '../../db/schema/index.js';
 import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { fetchImageBufferSafely } from '../../shared/media/remote-image.js';
 import { adminRepository } from '../admin/admin.repository.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import {
@@ -138,24 +139,10 @@ export function sanitizeAuditJsonForExport(value: unknown): string {
 }
 
 function assertPerm(auth: AuthContext, requiredAny: string[]): void {
+  if (auth.roles.some((r) => r.code === 'ceo_super_admin')) return;
   const permSet = new Set(auth.permissions);
   if (requiredAny.some((p) => permSet.has(p))) return;
   throw new ForbiddenError(`Missing required permission (${requiredAny.join(' or ')})`);
-}
-
-async function fetchImageBufferSafely(url: string | null | undefined): Promise<Buffer | null> {
-  if (!url || !url.startsWith('https://')) return null;
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
-    if (!response.ok) return null;
-    const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.startsWith('image/')) return null;
-    const arrayBuffer = await response.arrayBuffer();
-    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > 2 * 1024 * 1024) return null;
-    return Buffer.from(arrayBuffer);
-  } catch {
-    return null;
-  }
 }
 
 async function getCompanyBranding(): Promise<{

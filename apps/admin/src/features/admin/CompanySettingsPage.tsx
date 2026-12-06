@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { companySettingsSchema, type CompanySettingsInput } from '@revotek/shared';
 import { Building2, CalendarDays, Trash2 } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { FileUploadField, SelectField, TextInputField } from '@/components/shared/FormFields';
 import { ErrorState, PageHeader, PageLoadingState } from '@/components/shared/StateViews';
@@ -31,7 +31,7 @@ export function CompanySettingsPage() {
   });
 
   const form = useForm<CompanySettingsInput>({
-    resolver: zodResolver(companySettingsSchema),
+    resolver: zodResolver(companySettingsSchema) as Resolver<CompanySettingsInput>,
     defaultValues: {
       companyName: 'Revotek Elevators',
       legalName: 'Revotek Elevators Pvt. Ltd.',

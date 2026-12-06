@@ -23,7 +23,7 @@ import {
   Users,
   XSquare,
 } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { TextareaField, TextInputField } from '@/components/shared/FormFields';
 import { ErrorState, PageHeader, PageLoadingState } from '@/components/shared/StateViews';
@@ -120,7 +120,7 @@ export function RolesPermissionsPage() {
   }, [permissions, permSearch]);
 
   const createForm = useForm<CreateRoleInput>({
-    resolver: zodResolver(createRoleInputSchema),
+    resolver: zodResolver(createRoleInputSchema) as Resolver<CreateRoleInput>,
     defaultValues: {
       code: '',
       name: '',
@@ -131,7 +131,7 @@ export function RolesPermissionsPage() {
   });
 
   const duplicateForm = useForm<DuplicateRoleInput>({
-    resolver: zodResolver(duplicateRoleInputSchema),
+    resolver: zodResolver(duplicateRoleInputSchema) as Resolver<DuplicateRoleInput>,
     defaultValues: {
       code: '',
       name: '',

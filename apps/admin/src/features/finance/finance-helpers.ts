@@ -1,27 +1,6 @@
-const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 2,
-});
+import { formatInr, formatStatusTitle, hasAnyPerm } from '@/lib/formatters';
 
-export function formatInr(amount: number | string | null | undefined): string {
-  const num = Number(amount ?? 0);
-  return INR_FORMATTER.format(Number.isFinite(num) ? num : 0);
-}
-
-export function formatStatusLabel(value: string): string {
-  return value
-    .split('_')
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join(' ');
-}
-
-export function hasAnyPerm(
-  hasPermission: (code?: string) => boolean,
-  codes: string[],
-): boolean {
-  return codes.some((c) => hasPermission(c));
-}
+export { formatInr, formatStatusTitle as formatStatusLabel, hasAnyPerm };
 
 export function financeStatusBadgeVariant(
   status: string,

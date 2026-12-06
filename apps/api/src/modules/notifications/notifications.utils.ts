@@ -7,8 +7,6 @@ import {
   type NotificationSeverity,
 } from '@revotek/shared';
 
-export const PRIVILEGED_ADMIN_ROLES = ['ceo_super_admin', 'system_admin'] as const;
-
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferenceItem = {
   amcExpiryAlerts: true,
   amcVisitAlerts: true,

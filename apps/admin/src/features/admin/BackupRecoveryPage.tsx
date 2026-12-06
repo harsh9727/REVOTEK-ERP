@@ -7,7 +7,7 @@ import {
   type CreateBackupRecordInput,
 } from '@revotek/shared';
 import { CheckCircle2, DatabaseBackup, Plus, ShieldCheck } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { SelectField, TextInputField } from '@/components/shared/FormFields';
 import { PageHeader } from '@/components/shared/StateViews';
@@ -52,7 +52,7 @@ export function BackupRecoveryPage() {
   });
 
   const form = useForm<CreateBackupRecordInput>({
-    resolver: zodResolver(createBackupRecordSchema),
+    resolver: zodResolver(createBackupRecordSchema) as Resolver<CreateBackupRecordInput>,
     defaultValues: {
       backupType: 'manual',
       storageProvider: 'postgresql_pg_dump',

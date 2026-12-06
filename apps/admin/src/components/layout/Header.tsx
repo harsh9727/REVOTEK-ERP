@@ -73,8 +73,8 @@ export function Header({
     queryKey: ['notifications', 'header'],
     queryFn: () => apiGet<NotificationFeedResponse>('/notifications?unreadOnly=true&pageSize=8'),
     enabled: Boolean(user),
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: 60_000,
+    refetchInterval: 180_000,
   });
 
   React.useEffect(() => {

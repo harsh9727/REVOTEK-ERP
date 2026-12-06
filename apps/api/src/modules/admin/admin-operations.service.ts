@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, gte, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import type {
   AdminModuleSettings,
   AdminSystemHealthResponse,
@@ -124,7 +124,10 @@ export const adminOperationsService = {
     );
     const userRows =
       userIds.length > 0
-        ? await db.select({ id: users.id, fullName: users.fullName }).from(users)
+        ? await db
+            .select({ id: users.id, fullName: users.fullName })
+            .from(users)
+            .where(inArray(users.id, userIds))
         : [];
     const nameMap = new Map(userRows.map((u) => [u.id, u.fullName]));
 

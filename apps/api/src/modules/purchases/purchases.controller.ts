@@ -26,6 +26,7 @@ import {
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequestId } from '../../shared/http/request-context.js';
 import { sendSuccess } from '../../shared/http/response.js';
+import { sanitizeDownloadFilename } from '../../shared/utils/csv.js';
 import { getAuthContext } from '../auth/auth.context.js';
 import {
   renderPurchaseOrderPdf,
@@ -104,7 +105,10 @@ export async function downloadPrPdfController(req: Request, res: Response, next:
     const detail = await purchasesService.getPurchaseRequestDetail(id, getAuthContext(req) ?? undefined);
     const buf = await renderPurchaseRequestPdf(detail);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${detail.requestNumber}.pdf"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${sanitizeDownloadFilename(detail.requestNumber, 'purchase-request')}.pdf"`,
+    );
     res.send(buf);
   } catch (err) {
     next(err);
@@ -256,7 +260,10 @@ export async function downloadComparisonPdfController(req: Request, res: Respons
     }
     const buf = await renderQuotationComparisonPdf(target);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${target.comparisonNumber}.pdf"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${sanitizeDownloadFilename(target.comparisonNumber, 'comparison')}.pdf"`,
+    );
     res.send(buf);
   } catch (err) {
     next(err);
@@ -288,7 +295,10 @@ export async function downloadPoPdfController(req: Request, res: Response, next:
     const detail = await purchasesService.getPurchaseOrderDetail(id);
     const buf = await renderPurchaseOrderPdf(detail);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${detail.poNumber}.pdf"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${sanitizeDownloadFilename(detail.poNumber, 'purchase-order')}.pdf"`,
+    );
     res.send(buf);
   } catch (err) {
     next(err);

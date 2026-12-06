@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequestId } from '../../shared/http/request-context.js';
 import { sendSuccess } from '../../shared/http/response.js';
+import { sanitizeDownloadFilename } from '../../shared/utils/csv.js';
 import { getAuthContext } from '../auth/auth.context.js';
 import { usersService, type UserActorMeta } from './users.service.js';
 
@@ -65,7 +66,10 @@ export async function exportUsersController(
     const format = z.enum(['csv', 'xlsx']).default('xlsx').parse(req.query.format ?? 'xlsx');
     const file = await usersService.exportUsers(query, format);
     res.setHeader('Content-Type', file.mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${sanitizeDownloadFilename(file.fileName, 'users-export')}"`,
+    );
     res.status(200).send(file.buffer);
   } catch (err) {
     next(err);

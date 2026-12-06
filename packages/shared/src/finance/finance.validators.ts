@@ -5,7 +5,6 @@ import {
   ACCOUNT_NATURES,
   CREDIT_DEBIT_NOTE_TYPES,
   DASHBOARD_PERIOD_PRESETS,
-  EXPENSE_STATUSES,
   EXPENSE_TYPES,
   FINANCE_BUDGET_SCOPES,
   FINANCE_REPORT_TYPES,
@@ -309,5 +308,3 @@ export const financeReportQuerySchema = z.object({
   viewMode: z.enum(['summary', 'detailed']).default('summary'),
 });
 export type FinanceReportQuery = z.infer<typeof financeReportQuerySchema>;
-
-export const EXPENSE_STATUS_VALUES = EXPENSE_STATUSES;

@@ -188,8 +188,14 @@ export const mediaService = {
     const publicId = `${baseName || 'file'}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const timestamp = Math.floor(Date.now() / 1000);
 
+    const isDocCategory = CONFIDENTIAL_CATEGORIES.has(input.category);
+    const allowedFormats = isDocCategory
+      ? 'pdf,doc,docx,xls,xlsx,csv,jpg,jpeg,png,webp'
+      : 'jpg,jpeg,png,webp';
+
     const signature = signCloudinaryParams(
       {
+        allowed_formats: allowedFormats,
         folder,
         public_id: publicId,
         timestamp,
@@ -207,6 +213,7 @@ export const mediaService = {
       publicId: `${folder}/${publicId}`,
       deliveryType,
       uploadUrl: `https://api.cloudinary.com/v1_1/${cfg.cloudName}/auto/upload`,
+      allowedFormats,
     };
   },
 
@@ -222,8 +229,10 @@ export const mediaService = {
     const deliveryType = confidential ? 'authenticated' : input.deliveryType;
     const env = getEnv();
 
-    if (input.secureUrl && env.CLOUDINARY_CLOUD_NAME) {
-      const expectedPrefix = `https://res.cloudinary.com/${env.CLOUDINARY_CLOUD_NAME}/`;
+    if (input.secureUrl) {
+      const expectedPrefix = env.CLOUDINARY_CLOUD_NAME
+        ? `https://res.cloudinary.com/${env.CLOUDINARY_CLOUD_NAME}/`
+        : 'https://res.cloudinary.com/';
       if (!input.secureUrl.startsWith(expectedPrefix)) {
         throw new BadRequestError('Uploaded asset URL must originate from the configured Cloudinary cloud.');
       }
@@ -300,7 +309,16 @@ export const mediaService = {
 
     const filtered = rows.filter((row) => {
       if (!isAssetConfidential(row)) {
-        return true;
+        if (
+          scope.isFullHrAdmin ||
+          auth.permissions.includes('media.read') ||
+          auth.permissions.includes('media.upload') ||
+          row.ownerUserId === auth.user.id ||
+          Boolean(query.relatedEntityType && query.relatedEntityId)
+        ) {
+          return true;
+        }
+        return false;
       }
       if (scope.isFullHrAdmin) return true;
       if (row.ownerUserId === auth.user.id) return true;
@@ -448,7 +466,10 @@ export const mediaService = {
           auth.permissions.includes('elevators.read') ||
           auth.permissions.includes('customers.read'))
       ) {
-        customerAllowed = true;
+        const custScope = await resolveCustomerAccessScope(auth);
+        if (custScope.isFullCustomerAdmin || custScope.isAccountant || custScope.isCustomerCare) {
+          customerAllowed = true;
+        }
       }
       const allowed =
         scope.isFullHrAdmin ||

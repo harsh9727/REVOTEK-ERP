@@ -1,145 +1,524 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute, RequirePermission } from '@/components/auth/ProtectedRoute';
 import { AdminLayout } from '@/components/layout/AdminLayout';
+import { PageLoadingState } from '@/components/shared/StateViews';
 import { NAV_MODULES } from '@/config/navigation';
-import { AccessRequestsPage } from '@/features/admin/AccessRequestsPage';
-import { ActiveSessionsPage } from '@/features/admin/ActiveSessionsPage';
-import { AdminDashboardPage } from '@/features/admin/AdminDashboardPage';
-import { AdminDepartmentsPage } from '@/features/admin/AdminDepartmentsPage';
-import { AdministrationSettingsPage } from '@/features/admin/AdministrationSettingsPage';
-import { AuditLogsPage } from '@/features/admin/AuditLogsPage';
-import { BackupRecoveryPage } from '@/features/admin/BackupRecoveryPage';
-import { CompanySettingsPage } from '@/features/admin/CompanySettingsPage';
-import { FeatureManagementPage } from '@/features/admin/FeatureManagementPage';
-import { ImportExportMonitorPage } from '@/features/admin/ImportExportMonitorPage';
-import { LoginHistoryPage } from '@/features/admin/LoginHistoryPage';
-import { OrgHierarchyPage } from '@/features/admin/OrgHierarchyPage';
-import { PermissionManagementPage } from '@/features/admin/PermissionManagementPage';
-import { RolesPermissionsPage } from '@/features/admin/RolesPermissionsPage';
-import { SecuritySettingsPage } from '@/features/admin/SecuritySettingsPage';
-import { SystemHealthPage } from '@/features/admin/SystemHealthPage';
-import { SystemSettingsPage } from '@/features/admin/SystemSettingsPage';
-import { UsersManagementPage } from '@/features/admin/UsersManagementPage';
-import { WorkflowsPage } from '@/features/admin/WorkflowsPage';
-import { AmcBillingPage } from '@/features/amc/AmcBillingPage';
-import { AmcCalendarPage } from '@/features/amc/AmcCalendarPage';
-import { AmcContractsPage } from '@/features/amc/AmcContractsPage';
-import { AmcDashboardPage } from '@/features/amc/AmcDashboardPage';
-import { AmcPackagesPage } from '@/features/amc/AmcPackagesPage';
-import { AmcRenewalsPage } from '@/features/amc/AmcRenewalsPage';
-import { AmcReportsPage } from '@/features/amc/AmcReportsPage';
-import { AmcSettingsPage } from '@/features/amc/AmcSettingsPage';
-import { AmcVisitsPage } from '@/features/amc/AmcVisitsPage';
-import { AttendancePage } from '@/features/attendance/AttendancePage';
-import { HolidaysPage } from '@/features/attendance/HolidaysPage';
-import { LeaveManagementPage } from '@/features/attendance/LeaveManagementPage';
-import { ShiftsPage } from '@/features/attendance/ShiftsPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
 import { LoginPage } from '@/features/auth/LoginPage';
-import { CrmFollowUpsPage } from '@/features/crm/CrmFollowUpsPage';
-import { CrmLeadsPage } from '@/features/crm/CrmLeadsPage';
-import { CrmSourcesPage } from '@/features/crm/CrmSourcesPage';
-import { CustomerActivityPage } from '@/features/customers/CustomerActivityPage';
-import { CustomerContactsPage } from '@/features/customers/CustomerContactsPage';
-import { CustomerDashboardPage } from '@/features/customers/CustomerDashboardPage';
-import { CustomerDocumentsPage } from '@/features/customers/CustomerDocumentsPage';
-import { CustomerReportsPage } from '@/features/customers/CustomerReportsPage';
-import { CustomerSettingsPage } from '@/features/customers/CustomerSettingsPage';
-import { CustomersPage } from '@/features/customers/CustomersPage';
-import { ElevatorsPage } from '@/features/customers/ElevatorsPage';
-import { ServiceHistoryPage } from '@/features/customers/ServiceHistoryPage';
-import { SitesPage } from '@/features/customers/SitesPage';
-import { BusinessAnalyticsPage } from '@/features/dashboard/BusinessAnalyticsPage';
-import { DashboardOverviewPage } from '@/features/dashboard/DashboardOverviewPage';
-import { CommercialDocumentsPage } from '@/features/documents/CommercialDocumentsPage';
-import { DmsDashboardPage } from '@/features/documents/DmsDashboardPage';
-import { DmsFoldersCategoriesPage } from '@/features/documents/DmsFoldersCategoriesPage';
-import { DmsReportsPage } from '@/features/documents/DmsReportsPage';
-import { DmsSettingsPage } from '@/features/documents/DmsSettingsPage';
-import { DocumentLibraryPage } from '@/features/documents/DocumentLibraryPage';
-import { AccountingLedgersPage } from '@/features/finance/AccountingLedgersPage';
-import { AccountsPayablePage } from '@/features/finance/AccountsPayablePage';
-import { AccountsReceivablePage } from '@/features/finance/AccountsReceivablePage';
-import { CashBankPage } from '@/features/finance/CashBankPage';
-import { CreditDebitNotesPage } from '@/features/finance/CreditDebitNotesPage';
-import { ExpensesPage } from '@/features/finance/ExpensesPage';
-import { FinanceBudgetsPage } from '@/features/finance/FinanceBudgetsPage';
-import { FinanceDashboardPage } from '@/features/finance/FinanceDashboardPage';
-import { FinanceIncomePage } from '@/features/finance/FinanceIncomePage';
-import { FinanceReportsPage } from '@/features/finance/FinanceReportsPage';
-import { FinanceSettingsPage } from '@/features/finance/FinanceSettingsPage';
-import { GstTaxPage } from '@/features/finance/GstTaxPage';
-import { OutstandingReportsPage } from '@/features/finance/OutstandingReportsPage';
-import { PaymentsPage } from '@/features/finance/PaymentsPage';
-import { RecurringTransactionsPage } from '@/features/finance/RecurringTransactionsPage';
-import { SalesInvoicesPage } from '@/features/finance/SalesInvoicesPage';
-import { DepartmentsPage } from '@/features/hr/DepartmentsPage';
-import { DesignationsPage } from '@/features/hr/DesignationsPage';
-import { EmployeeAssetsPage } from '@/features/hr/EmployeeAssetsPage';
-import { EmployeeDocumentsPage } from '@/features/hr/EmployeeDocumentsPage';
-import { EmployeeExitPage } from '@/features/hr/EmployeeExitPage';
-import { EmployeesPage } from '@/features/hr/EmployeesPage';
-import { HrDashboardPage } from '@/features/hr/HrDashboardPage';
-import { HrSettingsPage } from '@/features/hr/HrSettingsPage';
-import { OnboardingPage } from '@/features/hr/OnboardingPage';
-import { PerformanceManagementPage } from '@/features/hr/PerformanceManagementPage';
-import { RecruitmentPage } from '@/features/hr/RecruitmentPage';
-import { TrainingSkillsPage } from '@/features/hr/TrainingSkillsPage';
-import { InventoryAdjustmentsPage } from '@/features/inventory/InventoryAdjustmentsPage';
-import { InventoryDashboardPage } from '@/features/inventory/InventoryDashboardPage';
-import { InventoryGrnPage } from '@/features/inventory/InventoryGrnPage';
-import { InventoryItemsPage } from '@/features/inventory/InventoryItemsPage';
-import { InventoryMaterialIssuesPage } from '@/features/inventory/InventoryMaterialIssuesPage';
-import { InventoryMaterialReturnsPage } from '@/features/inventory/InventoryMaterialReturnsPage';
-import { InventoryMovementsPage } from '@/features/inventory/InventoryMovementsPage';
-import { InventoryReportsPage } from '@/features/inventory/InventoryReportsPage';
-import { InventoryReservationsPage } from '@/features/inventory/InventoryReservationsPage';
-import { InventorySerialBatchPage } from '@/features/inventory/InventorySerialBatchPage';
-import { InventorySettingsPage } from '@/features/inventory/InventorySettingsPage';
-import { InventorySetupPage } from '@/features/inventory/InventorySetupPage';
-import { InventoryStockOverviewPage } from '@/features/inventory/InventoryStockOverviewPage';
-import { InventoryToolsPage } from '@/features/inventory/InventoryToolsPage';
-import { InventoryTransfersPage } from '@/features/inventory/InventoryTransfersPage';
-import { ModuleRoutePage } from '@/features/modules/ModuleRoutePage';
-import { NotificationDashboardPage } from '@/features/notifications/NotificationDashboardPage';
-import { NotificationDeliveryLogsPage } from '@/features/notifications/NotificationDeliveryLogsPage';
-import { NotificationReportsPage } from '@/features/notifications/NotificationReportsPage';
-import { NotificationRulesPage } from '@/features/notifications/NotificationRulesPage';
-import { NotificationSchedulesPage } from '@/features/notifications/NotificationSchedulesPage';
-import { NotificationSettingsPage } from '@/features/notifications/NotificationSettingsPage';
-import { NotificationTemplatesPage } from '@/features/notifications/NotificationTemplatesPage';
-import { NotificationsPage } from '@/features/notifications/NotificationsPage';
-import { AdvancesLoansPage } from '@/features/payroll/AdvancesLoansPage';
-import { MonthlyPayrollPage } from '@/features/payroll/MonthlyPayrollPage';
-import { PayslipsPage } from '@/features/payroll/PayslipsPage';
-import { SalaryStructuresPage } from '@/features/payroll/SalaryStructuresPage';
-import { GoodsReceiptsPage } from '@/features/purchases/GoodsReceiptsPage';
-import { PurchaseApprovalsPage } from '@/features/purchases/PurchaseApprovalsPage';
-import { PurchaseBudgetsPage } from '@/features/purchases/PurchaseBudgetsPage';
-import { PurchaseDashboardPage } from '@/features/purchases/PurchaseDashboardPage';
-import { PurchaseOrdersPage } from '@/features/purchases/PurchaseOrdersPage';
-import { PurchaseReportsPage } from '@/features/purchases/PurchaseReportsPage';
-import { PurchaseRequestsPage } from '@/features/purchases/PurchaseRequestsPage';
-import { PurchaseRfqsPage } from '@/features/purchases/PurchaseRfqsPage';
-import { PurchaseSettingsPage } from '@/features/purchases/PurchaseSettingsPage';
-import { QuotationComparisonPage } from '@/features/purchases/QuotationComparisonPage';
-import { SupplierInvoicesReturnsPage } from '@/features/purchases/SupplierInvoicesReturnsPage';
-import { SupplierPerformancePage } from '@/features/purchases/SupplierPerformancePage';
-import { SupplierQuotationsPage } from '@/features/purchases/SupplierQuotationsPage';
-import { SuppliersPage } from '@/features/purchases/SuppliersPage';
-import { CeoReportsPage } from '@/features/reports/CeoReportsPage';
-import { CustomReportBuilderPage } from '@/features/reports/CustomReportBuilderPage';
-import { ExportHistoryPage } from '@/features/reports/ExportHistoryPage';
-import { ModuleReportsHubPage } from '@/features/reports/ModuleReportsHubPage';
-import { OperationalReportPage } from '@/features/reports/OperationalReportPage';
-import { ReportDashboardPage } from '@/features/reports/ReportDashboardPage';
-import { ReportHistoryPage } from '@/features/reports/ReportHistoryPage';
-import { ReportLibraryPage } from '@/features/reports/ReportLibraryPage';
-import { ReportSettingsPage } from '@/features/reports/ReportSettingsPage';
-import { ReportViewerPage } from '@/features/reports/ReportViewerPage';
-import { ScheduledReportsPage } from '@/features/reports/ScheduledReportsPage';
-import { SharedReportsPage } from '@/features/reports/SharedReportsPage';
-import { TasksPage } from '@/features/tasks/TasksPage';
+
+const AccessRequestsPage = lazy(() =>
+  import('@/features/admin/AccessRequestsPage').then((m) => ({ default: m.AccessRequestsPage })),
+);
+const ActiveSessionsPage = lazy(() =>
+  import('@/features/admin/ActiveSessionsPage').then((m) => ({ default: m.ActiveSessionsPage })),
+);
+const AdminDashboardPage = lazy(() =>
+  import('@/features/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
+);
+const AdminDepartmentsPage = lazy(() =>
+  import('@/features/admin/AdminDepartmentsPage').then((m) => ({ default: m.AdminDepartmentsPage })),
+);
+const AdministrationSettingsPage = lazy(() =>
+  import('@/features/admin/AdministrationSettingsPage').then((m) => ({
+    default: m.AdministrationSettingsPage,
+  })),
+);
+const AuditLogsPage = lazy(() =>
+  import('@/features/admin/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage })),
+);
+const BackupRecoveryPage = lazy(() =>
+  import('@/features/admin/BackupRecoveryPage').then((m) => ({ default: m.BackupRecoveryPage })),
+);
+const CompanySettingsPage = lazy(() =>
+  import('@/features/admin/CompanySettingsPage').then((m) => ({ default: m.CompanySettingsPage })),
+);
+const FeatureManagementPage = lazy(() =>
+  import('@/features/admin/FeatureManagementPage').then((m) => ({ default: m.FeatureManagementPage })),
+);
+const ImportExportMonitorPage = lazy(() =>
+  import('@/features/admin/ImportExportMonitorPage').then((m) => ({
+    default: m.ImportExportMonitorPage,
+  })),
+);
+const LoginHistoryPage = lazy(() =>
+  import('@/features/admin/LoginHistoryPage').then((m) => ({ default: m.LoginHistoryPage })),
+);
+const OrgHierarchyPage = lazy(() =>
+  import('@/features/admin/OrgHierarchyPage').then((m) => ({ default: m.OrgHierarchyPage })),
+);
+const PermissionManagementPage = lazy(() =>
+  import('@/features/admin/PermissionManagementPage').then((m) => ({
+    default: m.PermissionManagementPage,
+  })),
+);
+const RolesPermissionsPage = lazy(() =>
+  import('@/features/admin/RolesPermissionsPage').then((m) => ({ default: m.RolesPermissionsPage })),
+);
+const SecuritySettingsPage = lazy(() =>
+  import('@/features/admin/SecuritySettingsPage').then((m) => ({ default: m.SecuritySettingsPage })),
+);
+const SystemHealthPage = lazy(() =>
+  import('@/features/admin/SystemHealthPage').then((m) => ({ default: m.SystemHealthPage })),
+);
+const SystemSettingsPage = lazy(() =>
+  import('@/features/admin/SystemSettingsPage').then((m) => ({ default: m.SystemSettingsPage })),
+);
+const UsersManagementPage = lazy(() =>
+  import('@/features/admin/UsersManagementPage').then((m) => ({ default: m.UsersManagementPage })),
+);
+const WorkflowsPage = lazy(() =>
+  import('@/features/admin/WorkflowsPage').then((m) => ({ default: m.WorkflowsPage })),
+);
+const AmcBillingPage = lazy(() =>
+  import('@/features/amc/AmcBillingPage').then((m) => ({ default: m.AmcBillingPage })),
+);
+const AmcCalendarPage = lazy(() =>
+  import('@/features/amc/AmcCalendarPage').then((m) => ({ default: m.AmcCalendarPage })),
+);
+const AmcContractsPage = lazy(() =>
+  import('@/features/amc/AmcContractsPage').then((m) => ({ default: m.AmcContractsPage })),
+);
+const AmcDashboardPage = lazy(() =>
+  import('@/features/amc/AmcDashboardPage').then((m) => ({ default: m.AmcDashboardPage })),
+);
+const AmcPackagesPage = lazy(() =>
+  import('@/features/amc/AmcPackagesPage').then((m) => ({ default: m.AmcPackagesPage })),
+);
+const AmcRenewalsPage = lazy(() =>
+  import('@/features/amc/AmcRenewalsPage').then((m) => ({ default: m.AmcRenewalsPage })),
+);
+const AmcReportsPage = lazy(() =>
+  import('@/features/amc/AmcReportsPage').then((m) => ({ default: m.AmcReportsPage })),
+);
+const AmcSettingsPage = lazy(() =>
+  import('@/features/amc/AmcSettingsPage').then((m) => ({ default: m.AmcSettingsPage })),
+);
+const AmcVisitsPage = lazy(() =>
+  import('@/features/amc/AmcVisitsPage').then((m) => ({ default: m.AmcVisitsPage })),
+);
+const AttendancePage = lazy(() =>
+  import('@/features/attendance/AttendancePage').then((m) => ({ default: m.AttendancePage })),
+);
+const HolidaysPage = lazy(() =>
+  import('@/features/attendance/HolidaysPage').then((m) => ({ default: m.HolidaysPage })),
+);
+const LeaveManagementPage = lazy(() =>
+  import('@/features/attendance/LeaveManagementPage').then((m) => ({
+    default: m.LeaveManagementPage,
+  })),
+);
+const ShiftsPage = lazy(() =>
+  import('@/features/attendance/ShiftsPage').then((m) => ({ default: m.ShiftsPage })),
+);
+const CrmFollowUpsPage = lazy(() =>
+  import('@/features/crm/CrmFollowUpsPage').then((m) => ({ default: m.CrmFollowUpsPage })),
+);
+const CrmLeadsPage = lazy(() =>
+  import('@/features/crm/CrmLeadsPage').then((m) => ({ default: m.CrmLeadsPage })),
+);
+const CrmSourcesPage = lazy(() =>
+  import('@/features/crm/CrmSourcesPage').then((m) => ({ default: m.CrmSourcesPage })),
+);
+const CustomerActivityPage = lazy(() =>
+  import('@/features/customers/CustomerActivityPage').then((m) => ({
+    default: m.CustomerActivityPage,
+  })),
+);
+const CustomerContactsPage = lazy(() =>
+  import('@/features/customers/CustomerContactsPage').then((m) => ({
+    default: m.CustomerContactsPage,
+  })),
+);
+const CustomerDashboardPage = lazy(() =>
+  import('@/features/customers/CustomerDashboardPage').then((m) => ({
+    default: m.CustomerDashboardPage,
+  })),
+);
+const CustomerDocumentsPage = lazy(() =>
+  import('@/features/customers/CustomerDocumentsPage').then((m) => ({
+    default: m.CustomerDocumentsPage,
+  })),
+);
+const CustomerReportsPage = lazy(() =>
+  import('@/features/customers/CustomerReportsPage').then((m) => ({ default: m.CustomerReportsPage })),
+);
+const CustomerSettingsPage = lazy(() =>
+  import('@/features/customers/CustomerSettingsPage').then((m) => ({
+    default: m.CustomerSettingsPage,
+  })),
+);
+const CustomersPage = lazy(() =>
+  import('@/features/customers/CustomersPage').then((m) => ({ default: m.CustomersPage })),
+);
+const ElevatorsPage = lazy(() =>
+  import('@/features/customers/ElevatorsPage').then((m) => ({ default: m.ElevatorsPage })),
+);
+const ServiceHistoryPage = lazy(() =>
+  import('@/features/customers/ServiceHistoryPage').then((m) => ({ default: m.ServiceHistoryPage })),
+);
+const SitesPage = lazy(() =>
+  import('@/features/customers/SitesPage').then((m) => ({ default: m.SitesPage })),
+);
+const BusinessAnalyticsPage = lazy(() =>
+  import('@/features/dashboard/BusinessAnalyticsPage').then((m) => ({
+    default: m.BusinessAnalyticsPage,
+  })),
+);
+const DashboardOverviewPage = lazy(() =>
+  import('@/features/dashboard/DashboardOverviewPage').then((m) => ({
+    default: m.DashboardOverviewPage,
+  })),
+);
+const CommercialDocumentsPage = lazy(() =>
+  import('@/features/documents/CommercialDocumentsPage').then((m) => ({
+    default: m.CommercialDocumentsPage,
+  })),
+);
+const DmsDashboardPage = lazy(() =>
+  import('@/features/documents/DmsDashboardPage').then((m) => ({ default: m.DmsDashboardPage })),
+);
+const DmsFoldersCategoriesPage = lazy(() =>
+  import('@/features/documents/DmsFoldersCategoriesPage').then((m) => ({
+    default: m.DmsFoldersCategoriesPage,
+  })),
+);
+const DmsReportsPage = lazy(() =>
+  import('@/features/documents/DmsReportsPage').then((m) => ({ default: m.DmsReportsPage })),
+);
+const DmsSettingsPage = lazy(() =>
+  import('@/features/documents/DmsSettingsPage').then((m) => ({ default: m.DmsSettingsPage })),
+);
+const DocumentLibraryPage = lazy(() =>
+  import('@/features/documents/DocumentLibraryPage').then((m) => ({ default: m.DocumentLibraryPage })),
+);
+const AccountingLedgersPage = lazy(() =>
+  import('@/features/finance/AccountingLedgersPage').then((m) => ({
+    default: m.AccountingLedgersPage,
+  })),
+);
+const AccountsPayablePage = lazy(() =>
+  import('@/features/finance/AccountsPayablePage').then((m) => ({ default: m.AccountsPayablePage })),
+);
+const AccountsReceivablePage = lazy(() =>
+  import('@/features/finance/AccountsReceivablePage').then((m) => ({
+    default: m.AccountsReceivablePage,
+  })),
+);
+const CashBankPage = lazy(() =>
+  import('@/features/finance/CashBankPage').then((m) => ({ default: m.CashBankPage })),
+);
+const CreditDebitNotesPage = lazy(() =>
+  import('@/features/finance/CreditDebitNotesPage').then((m) => ({
+    default: m.CreditDebitNotesPage,
+  })),
+);
+const ExpensesPage = lazy(() =>
+  import('@/features/finance/ExpensesPage').then((m) => ({ default: m.ExpensesPage })),
+);
+const FinanceBudgetsPage = lazy(() =>
+  import('@/features/finance/FinanceBudgetsPage').then((m) => ({ default: m.FinanceBudgetsPage })),
+);
+const FinanceDashboardPage = lazy(() =>
+  import('@/features/finance/FinanceDashboardPage').then((m) => ({
+    default: m.FinanceDashboardPage,
+  })),
+);
+const FinanceIncomePage = lazy(() =>
+  import('@/features/finance/FinanceIncomePage').then((m) => ({ default: m.FinanceIncomePage })),
+);
+const FinanceReportsPage = lazy(() =>
+  import('@/features/finance/FinanceReportsPage').then((m) => ({ default: m.FinanceReportsPage })),
+);
+const FinanceSettingsPage = lazy(() =>
+  import('@/features/finance/FinanceSettingsPage').then((m) => ({ default: m.FinanceSettingsPage })),
+);
+const GstTaxPage = lazy(() =>
+  import('@/features/finance/GstTaxPage').then((m) => ({ default: m.GstTaxPage })),
+);
+const OutstandingReportsPage = lazy(() =>
+  import('@/features/finance/OutstandingReportsPage').then((m) => ({
+    default: m.OutstandingReportsPage,
+  })),
+);
+const PaymentsPage = lazy(() =>
+  import('@/features/finance/PaymentsPage').then((m) => ({ default: m.PaymentsPage })),
+);
+const RecurringTransactionsPage = lazy(() =>
+  import('@/features/finance/RecurringTransactionsPage').then((m) => ({
+    default: m.RecurringTransactionsPage,
+  })),
+);
+const SalesInvoicesPage = lazy(() =>
+  import('@/features/finance/SalesInvoicesPage').then((m) => ({ default: m.SalesInvoicesPage })),
+);
+const DepartmentsPage = lazy(() =>
+  import('@/features/hr/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })),
+);
+const DesignationsPage = lazy(() =>
+  import('@/features/hr/DesignationsPage').then((m) => ({ default: m.DesignationsPage })),
+);
+const EmployeeAssetsPage = lazy(() =>
+  import('@/features/hr/EmployeeAssetsPage').then((m) => ({ default: m.EmployeeAssetsPage })),
+);
+const EmployeeDocumentsPage = lazy(() =>
+  import('@/features/hr/EmployeeDocumentsPage').then((m) => ({
+    default: m.EmployeeDocumentsPage,
+  })),
+);
+const EmployeeExitPage = lazy(() =>
+  import('@/features/hr/EmployeeExitPage').then((m) => ({ default: m.EmployeeExitPage })),
+);
+const EmployeesPage = lazy(() =>
+  import('@/features/hr/EmployeesPage').then((m) => ({ default: m.EmployeesPage })),
+);
+const HrDashboardPage = lazy(() =>
+  import('@/features/hr/HrDashboardPage').then((m) => ({ default: m.HrDashboardPage })),
+);
+const HrSettingsPage = lazy(() =>
+  import('@/features/hr/HrSettingsPage').then((m) => ({ default: m.HrSettingsPage })),
+);
+const OnboardingPage = lazy(() =>
+  import('@/features/hr/OnboardingPage').then((m) => ({ default: m.OnboardingPage })),
+);
+const PerformanceManagementPage = lazy(() =>
+  import('@/features/hr/PerformanceManagementPage').then((m) => ({
+    default: m.PerformanceManagementPage,
+  })),
+);
+const RecruitmentPage = lazy(() =>
+  import('@/features/hr/RecruitmentPage').then((m) => ({ default: m.RecruitmentPage })),
+);
+const TrainingSkillsPage = lazy(() =>
+  import('@/features/hr/TrainingSkillsPage').then((m) => ({ default: m.TrainingSkillsPage })),
+);
+const InventoryAdjustmentsPage = lazy(() =>
+  import('@/features/inventory/InventoryAdjustmentsPage').then((m) => ({
+    default: m.InventoryAdjustmentsPage,
+  })),
+);
+const InventoryDashboardPage = lazy(() =>
+  import('@/features/inventory/InventoryDashboardPage').then((m) => ({
+    default: m.InventoryDashboardPage,
+  })),
+);
+const InventoryGrnPage = lazy(() =>
+  import('@/features/inventory/InventoryGrnPage').then((m) => ({ default: m.InventoryGrnPage })),
+);
+const InventoryItemsPage = lazy(() =>
+  import('@/features/inventory/InventoryItemsPage').then((m) => ({ default: m.InventoryItemsPage })),
+);
+const InventoryMaterialIssuesPage = lazy(() =>
+  import('@/features/inventory/InventoryMaterialIssuesPage').then((m) => ({
+    default: m.InventoryMaterialIssuesPage,
+  })),
+);
+const InventoryMaterialReturnsPage = lazy(() =>
+  import('@/features/inventory/InventoryMaterialReturnsPage').then((m) => ({
+    default: m.InventoryMaterialReturnsPage,
+  })),
+);
+const InventoryMovementsPage = lazy(() =>
+  import('@/features/inventory/InventoryMovementsPage').then((m) => ({
+    default: m.InventoryMovementsPage,
+  })),
+);
+const InventoryReportsPage = lazy(() =>
+  import('@/features/inventory/InventoryReportsPage').then((m) => ({
+    default: m.InventoryReportsPage,
+  })),
+);
+const InventoryReservationsPage = lazy(() =>
+  import('@/features/inventory/InventoryReservationsPage').then((m) => ({
+    default: m.InventoryReservationsPage,
+  })),
+);
+const InventorySerialBatchPage = lazy(() =>
+  import('@/features/inventory/InventorySerialBatchPage').then((m) => ({
+    default: m.InventorySerialBatchPage,
+  })),
+);
+const InventorySettingsPage = lazy(() =>
+  import('@/features/inventory/InventorySettingsPage').then((m) => ({
+    default: m.InventorySettingsPage,
+  })),
+);
+const InventorySetupPage = lazy(() =>
+  import('@/features/inventory/InventorySetupPage').then((m) => ({ default: m.InventorySetupPage })),
+);
+const InventoryStockOverviewPage = lazy(() =>
+  import('@/features/inventory/InventoryStockOverviewPage').then((m) => ({
+    default: m.InventoryStockOverviewPage,
+  })),
+);
+const InventoryToolsPage = lazy(() =>
+  import('@/features/inventory/InventoryToolsPage').then((m) => ({ default: m.InventoryToolsPage })),
+);
+const InventoryTransfersPage = lazy(() =>
+  import('@/features/inventory/InventoryTransfersPage').then((m) => ({
+    default: m.InventoryTransfersPage,
+  })),
+);
+const ModuleRoutePage = lazy(() =>
+  import('@/features/modules/ModuleRoutePage').then((m) => ({ default: m.ModuleRoutePage })),
+);
+const NotificationDashboardPage = lazy(() =>
+  import('@/features/notifications/NotificationDashboardPage').then((m) => ({
+    default: m.NotificationDashboardPage,
+  })),
+);
+const NotificationDeliveryLogsPage = lazy(() =>
+  import('@/features/notifications/NotificationDeliveryLogsPage').then((m) => ({
+    default: m.NotificationDeliveryLogsPage,
+  })),
+);
+const NotificationReportsPage = lazy(() =>
+  import('@/features/notifications/NotificationReportsPage').then((m) => ({
+    default: m.NotificationReportsPage,
+  })),
+);
+const NotificationRulesPage = lazy(() =>
+  import('@/features/notifications/NotificationRulesPage').then((m) => ({
+    default: m.NotificationRulesPage,
+  })),
+);
+const NotificationSchedulesPage = lazy(() =>
+  import('@/features/notifications/NotificationSchedulesPage').then((m) => ({
+    default: m.NotificationSchedulesPage,
+  })),
+);
+const NotificationSettingsPage = lazy(() =>
+  import('@/features/notifications/NotificationSettingsPage').then((m) => ({
+    default: m.NotificationSettingsPage,
+  })),
+);
+const NotificationTemplatesPage = lazy(() =>
+  import('@/features/notifications/NotificationTemplatesPage').then((m) => ({
+    default: m.NotificationTemplatesPage,
+  })),
+);
+const NotificationsPage = lazy(() =>
+  import('@/features/notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })),
+);
+const AdvancesLoansPage = lazy(() =>
+  import('@/features/payroll/AdvancesLoansPage').then((m) => ({ default: m.AdvancesLoansPage })),
+);
+const MonthlyPayrollPage = lazy(() =>
+  import('@/features/payroll/MonthlyPayrollPage').then((m) => ({ default: m.MonthlyPayrollPage })),
+);
+const PayslipsPage = lazy(() =>
+  import('@/features/payroll/PayslipsPage').then((m) => ({ default: m.PayslipsPage })),
+);
+const SalaryStructuresPage = lazy(() =>
+  import('@/features/payroll/SalaryStructuresPage').then((m) => ({
+    default: m.SalaryStructuresPage,
+  })),
+);
+const GoodsReceiptsPage = lazy(() =>
+  import('@/features/purchases/GoodsReceiptsPage').then((m) => ({ default: m.GoodsReceiptsPage })),
+);
+const PurchaseApprovalsPage = lazy(() =>
+  import('@/features/purchases/PurchaseApprovalsPage').then((m) => ({
+    default: m.PurchaseApprovalsPage,
+  })),
+);
+const PurchaseBudgetsPage = lazy(() =>
+  import('@/features/purchases/PurchaseBudgetsPage').then((m) => ({ default: m.PurchaseBudgetsPage })),
+);
+const PurchaseDashboardPage = lazy(() =>
+  import('@/features/purchases/PurchaseDashboardPage').then((m) => ({
+    default: m.PurchaseDashboardPage,
+  })),
+);
+const PurchaseOrdersPage = lazy(() =>
+  import('@/features/purchases/PurchaseOrdersPage').then((m) => ({ default: m.PurchaseOrdersPage })),
+);
+const PurchaseReportsPage = lazy(() =>
+  import('@/features/purchases/PurchaseReportsPage').then((m) => ({ default: m.PurchaseReportsPage })),
+);
+const PurchaseRequestsPage = lazy(() =>
+  import('@/features/purchases/PurchaseRequestsPage').then((m) => ({
+    default: m.PurchaseRequestsPage,
+  })),
+);
+const PurchaseRfqsPage = lazy(() =>
+  import('@/features/purchases/PurchaseRfqsPage').then((m) => ({ default: m.PurchaseRfqsPage })),
+);
+const PurchaseSettingsPage = lazy(() =>
+  import('@/features/purchases/PurchaseSettingsPage').then((m) => ({
+    default: m.PurchaseSettingsPage,
+  })),
+);
+const QuotationComparisonPage = lazy(() =>
+  import('@/features/purchases/QuotationComparisonPage').then((m) => ({
+    default: m.QuotationComparisonPage,
+  })),
+);
+const SupplierInvoicesReturnsPage = lazy(() =>
+  import('@/features/purchases/SupplierInvoicesReturnsPage').then((m) => ({
+    default: m.SupplierInvoicesReturnsPage,
+  })),
+);
+const SupplierPerformancePage = lazy(() =>
+  import('@/features/purchases/SupplierPerformancePage').then((m) => ({
+    default: m.SupplierPerformancePage,
+  })),
+);
+const SupplierQuotationsPage = lazy(() =>
+  import('@/features/purchases/SupplierQuotationsPage').then((m) => ({
+    default: m.SupplierQuotationsPage,
+  })),
+);
+const SuppliersPage = lazy(() =>
+  import('@/features/purchases/SuppliersPage').then((m) => ({ default: m.SuppliersPage })),
+);
+const CeoReportsPage = lazy(() =>
+  import('@/features/reports/CeoReportsPage').then((m) => ({ default: m.CeoReportsPage })),
+);
+const CustomReportBuilderPage = lazy(() =>
+  import('@/features/reports/CustomReportBuilderPage').then((m) => ({
+    default: m.CustomReportBuilderPage,
+  })),
+);
+const ExportHistoryPage = lazy(() =>
+  import('@/features/reports/ExportHistoryPage').then((m) => ({ default: m.ExportHistoryPage })),
+);
+const ModuleReportsHubPage = lazy(() =>
+  import('@/features/reports/ModuleReportsHubPage').then((m) => ({
+    default: m.ModuleReportsHubPage,
+  })),
+);
+const OperationalReportPage = lazy(() =>
+  import('@/features/reports/OperationalReportPage').then((m) => ({
+    default: m.OperationalReportPage,
+  })),
+);
+const ReportDashboardPage = lazy(() =>
+  import('@/features/reports/ReportDashboardPage').then((m) => ({ default: m.ReportDashboardPage })),
+);
+const ReportHistoryPage = lazy(() =>
+  import('@/features/reports/ReportHistoryPage').then((m) => ({ default: m.ReportHistoryPage })),
+);
+const ReportLibraryPage = lazy(() =>
+  import('@/features/reports/ReportLibraryPage').then((m) => ({ default: m.ReportLibraryPage })),
+);
+const ReportSettingsPage = lazy(() =>
+  import('@/features/reports/ReportSettingsPage').then((m) => ({ default: m.ReportSettingsPage })),
+);
+const ReportViewerPage = lazy(() =>
+  import('@/features/reports/ReportViewerPage').then((m) => ({ default: m.ReportViewerPage })),
+);
+const ScheduledReportsPage = lazy(() =>
+  import('@/features/reports/ScheduledReportsPage').then((m) => ({
+    default: m.ScheduledReportsPage,
+  })),
+);
+const SharedReportsPage = lazy(() =>
+  import('@/features/reports/SharedReportsPage').then((m) => ({ default: m.SharedReportsPage })),
+);
+const TasksPage = lazy(() =>
+  import('@/features/tasks/TasksPage').then((m) => ({ default: m.TasksPage })),
+);
 
 export const IMPLEMENTED_PATHS = new Set([
   '/',
@@ -373,7 +752,8 @@ export function App() {
   );
 
   return (
-    <Routes>
+    <Suspense fallback={<PageLoadingState rows={6} />}>
+      <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<Navigate to="/forgot-password" replace />} />
@@ -1912,5 +2292,6 @@ export function App() {
         </Route>
       </Route>
     </Routes>
+    </Suspense>
   );
 }

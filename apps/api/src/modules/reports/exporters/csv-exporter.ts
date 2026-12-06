@@ -1,13 +1,5 @@
 import type { ReportColumnMeta } from '@revotek/shared';
-
-function escapeCsvCell(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  const str = String(value);
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replaceAll('"', '""')}"`;
-  }
-  return str;
-}
+import { escapeCsvCell } from '../../../shared/utils/csv.js';
 
 export function renderEnterpriseReportCsv(params: {
   columns: ReportColumnMeta[];

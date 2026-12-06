@@ -81,6 +81,9 @@ export async function uploadFileViaSignedCloudinaryWithProgress(options: {
   formData.append('folder', sig.folder);
   formData.append('public_id', sig.publicId.replace(`${sig.folder}/`, ''));
   formData.append('type', sig.deliveryType);
+  if (sig.allowedFormats) {
+    formData.append('allowed_formats', sig.allowedFormats);
+  }
 
   const uploaded = await new Promise<{
     public_id: string;

@@ -407,6 +407,21 @@ export function DataTable<T extends { id: string }>({
     [setQuery],
   );
 
+  const toolbarColumns = React.useMemo(
+    () => columns.map((c) => ({ key: c.key, header: c.header })),
+    [columns],
+  );
+
+  const toolbarBulkActions = React.useMemo(
+    () =>
+      bulkActions?.map((action) => ({
+        label: action.label,
+        destructive: action.destructive,
+        onClick: () => action.onClick(selectedRows),
+      })),
+    [bulkActions, selectedRows],
+  );
+
   const handleExportCsv = async () => {
     try {
       const exportRows = onExportAll ? await onExportAll() : processedRows;
@@ -462,7 +477,7 @@ export function DataTable<T extends { id: string }>({
         onRemoveChip={filterState.removeChip}
         onClearAllFilters={filterState.clearAll}
         onRefresh={onRefresh}
-        columns={columns.map((c) => ({ key: c.key, header: c.header }))}
+        columns={toolbarColumns}
         visibleColumns={visibleColumns}
         onToggleColumn={(key, visible) =>
           setVisibleColumns((prev) => ({ ...prev, [key]: visible }))
@@ -472,11 +487,7 @@ export function DataTable<T extends { id: string }>({
         onExportCsv={handleExportCsv}
         toolbarActions={toolbarActions}
         selectedCount={selectedRows.length}
-        bulkActions={bulkActions?.map((action) => ({
-          label: action.label,
-          destructive: action.destructive,
-          onClick: () => action.onClick(selectedRows),
-        }))}
+        bulkActions={toolbarBulkActions}
       />
 
       {mergedFilterConfigs.length > 0 ? (

@@ -103,14 +103,6 @@ export const NOTIFICATION_REPORT_TYPES = [
 ] as const;
 export type NotificationReportType = (typeof NOTIFICATION_REPORT_TYPES)[number];
 
-export const NOTIFICATION_PRIORITY_RANK: Record<NotificationPriority, number> = {
-  critical: 5,
-  high: 4,
-  medium: 3,
-  normal: 2,
-  low: 1,
-};
-
 export function priorityToSeverity(priority: NotificationPriority): NotificationSeverity {
   if (priority === 'critical') return 'critical';
   if (priority === 'high' || priority === 'medium') return 'warning';

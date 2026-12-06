@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { clientEnv } from '@/config/env';
 import { apiGet } from '@/lib/api/client';
 
 export function DmsReportsPage() {
@@ -58,7 +59,7 @@ export function DmsReportsPage() {
     render: (row) => <span>{String(row[col.key] ?? '—')}</span>,
   }));
 
-  const pdfQueryUrl = `/api/v1/dms/reports/pdf?reportType=${reportType}${
+  const pdfQueryUrl = `${clientEnv.VITE_API_BASE_URL}/dms/reports/pdf?reportType=${reportType}${
     categoryId ? `&categoryId=${categoryId}` : ''
   }${status !== 'all' ? `&status=${status}` : ''}${fromDate ? `&fromDate=${fromDate}` : ''}${
     toDate ? `&toDate=${toDate}` : ''

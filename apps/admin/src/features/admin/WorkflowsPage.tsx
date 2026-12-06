@@ -10,7 +10,7 @@ import {
   type UpdateWorkflowInput,
 } from '@revotek/shared';
 import { Plus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable';
 import { CheckboxField, SelectField, TextInputField } from '@/components/shared/FormFields';
@@ -81,7 +81,7 @@ export function WorkflowsPage() {
   }, [rolesQuery.data]);
 
   const form = useForm<CreateWorkflowInput>({
-    resolver: zodResolver(createWorkflowSchema),
+    resolver: zodResolver(createWorkflowSchema) as Resolver<CreateWorkflowInput>,
     defaultValues: {
       workflowCode: '',
       moduleName: 'Purchase Management',
@@ -96,7 +96,7 @@ export function WorkflowsPage() {
   });
 
   const editForm = useForm<UpdateWorkflowInput>({
-    resolver: zodResolver(updateWorkflowSchema),
+    resolver: zodResolver(updateWorkflowSchema) as Resolver<UpdateWorkflowInput>,
     defaultValues: {
       moduleName: 'Purchase Management',
       workflowName: '',

@@ -1,16 +1,3 @@
-export const BRAND_COLORS = {
-  primaryBlue: '#123B70',
-  secondaryGray: '#64748B',
-  darkBlack: '#111827',
-  white: '#FFFFFF',
-  lightBackground: '#F8FAFC',
-  border: '#E2E8F0',
-  success: '#16A34A',
-  warning: '#D97706',
-  danger: '#DC2626',
-  info: '#0284C7',
-} as const;
-
 export const APP_CONSTANTS = {
   companyName: 'Revotek Elevators',
   productName: 'Revotek Elevators ERP',

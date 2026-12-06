@@ -18,7 +18,7 @@ import {
   type UserSessionItem,
 } from '@revotek/shared';
 import { Download, Plus, ShieldOff, UserPlus } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import {
   DataTable,
@@ -221,7 +221,7 @@ export function UsersManagementPage() {
   );
 
   const createForm = useForm<CreateUserInput>({
-    resolver: zodResolver(createUserInputSchema),
+    resolver: zodResolver(createUserInputSchema) as Resolver<CreateUserInput>,
     defaultValues: {
       fullName: '',
       email: '',

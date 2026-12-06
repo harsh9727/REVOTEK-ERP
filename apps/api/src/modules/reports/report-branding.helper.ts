@@ -6,6 +6,7 @@ import {
 } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import { mediaAssets, systemSettings } from '../../db/schema/index.js';
+import { fetchImageBufferSafely } from '../../shared/media/remote-image.js';
 import { adminRepository } from '../admin/admin.repository.js';
 
 export interface ReportBrandingContext {
@@ -13,21 +14,6 @@ export interface ReportBrandingContext {
   companyLogoUrl: string | null;
   logoBuffer: Buffer | null;
   settings: ReportSettingsConfig;
-}
-
-async function fetchImageBufferSafely(url: string | null | undefined): Promise<Buffer | null> {
-  if (!url || !url.startsWith('https://')) return null;
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
-    if (!response.ok) return null;
-    const contentType = response.headers.get('content-type') ?? '';
-    if (!contentType.startsWith('image/')) return null;
-    const arr = await response.arrayBuffer();
-    if (arr.byteLength === 0 || arr.byteLength > 2 * 1024 * 1024) return null;
-    return Buffer.from(arr);
-  } catch {
-    return null;
-  }
 }
 
 export async function getReportSettingsOnly(): Promise<ReportSettingsConfig> {

@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminModuleSettingsSchema, type AdminModuleSettings } from '@revotek/shared';
 import { SlidersHorizontal } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { type Resolver, useForm } from 'react-hook-form';
 import { CheckboxField, TextInputField } from '@/components/shared/FormFields';
 import { ErrorState, PageHeader, PageLoadingState } from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
@@ -24,7 +24,7 @@ export function AdministrationSettingsPage() {
   });
 
   const form = useForm<AdminModuleSettings>({
-    resolver: zodResolver(adminModuleSettingsSchema),
+    resolver: zodResolver(adminModuleSettingsSchema) as Resolver<AdminModuleSettings>,
     defaultValues: {
       auditRetentionDays: 365,
       loginHistoryRetentionDays: 180,

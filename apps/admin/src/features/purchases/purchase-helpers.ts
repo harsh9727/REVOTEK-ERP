@@ -1,23 +1,9 @@
 import type { PurchaseRequestType, PurchaseReturnReason } from '@revotek/shared';
 import { apiGetBlob } from '@/lib/api/client';
+import { exportRowsToCsv, saveBlobDownload } from '@/lib/export/table-export';
+import { formatInr, hasAnyPerm, INR_COMPACT_FORMATTER } from '@/lib/formatters';
 
-export const INR_CURRENCY = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 0,
-});
-
-export function formatInr(value: number | string | null | undefined, decimals = 2): string {
-  const num = Number(value ?? 0);
-  return `₹${num.toLocaleString('en-IN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  })}`;
-}
-
-export function hasAnyPerm(hasPermission: (p: string) => boolean, perms: string[]): boolean {
-  return perms.some((p) => hasPermission(p));
-}
+export { formatInr, hasAnyPerm, INR_COMPACT_FORMATTER as INR_CURRENCY };
 
 export function statusBadgeVariant(
   status: string,
@@ -92,12 +78,7 @@ export const RETURN_REASON_LABELS: Record<PurchaseReturnReason, string> = {
 
 export async function downloadPurchasePdf(url: string, fallbackName: string): Promise<void> {
   const file = await apiGetBlob(url);
-  const blobUrl = URL.createObjectURL(file.blob);
-  const a = document.createElement('a');
-  a.href = blobUrl;
-  a.download = file.filename || `${fallbackName}.pdf`;
-  a.click();
-  URL.revokeObjectURL(blobUrl);
+  saveBlobDownload(file.blob, file.filename || `${fallbackName}.pdf`);
 }
 
 export function downloadCsvFile(
@@ -105,21 +86,13 @@ export function downloadCsvFile(
   columns: Array<{ key: string; header: string }>,
   rows: Array<Record<string, string | number>>,
 ): void {
-  const escape = (v: unknown) => {
-    const str = String(v ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-  const headerLine = columns.map((c) => escape(c.header)).join(',');
-  const bodyLines = rows.map((row) => columns.map((c) => escape(row[c.key])).join(','));
-  const csv = [headerLine, ...bodyLines].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${filename}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  exportRowsToCsv<Record<string, string | number>>(
+    filename,
+    columns.map((c) => ({
+      key: c.key,
+      header: c.header,
+      getValue: (row) => row[c.key],
+    })),
+    rows,
+  );
 }

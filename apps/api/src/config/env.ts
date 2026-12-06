@@ -67,6 +67,7 @@ const envSchema = z.object({
   MOBILE_PUSH_WEBHOOK_URL: z.string().trim().optional().default(''),
   MOBILE_PUSH_API_KEY: z.string().trim().optional().default(''),
   NOTIFICATION_WEBHOOK_SECRET: z.string().trim().optional().default(''),
+  TRUST_PROXY: z.string().trim().optional().default(''),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
