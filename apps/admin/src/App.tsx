@@ -252,6 +252,9 @@ const RecurringTransactionsPage = lazy(() =>
 const SalesInvoicesPage = lazy(() =>
   import('@/features/finance/SalesInvoicesPage').then((m) => ({ default: m.SalesInvoicesPage })),
 );
+const GuidanceBookPage = lazy(() =>
+  import('@/features/guidance/GuidanceBookPage').then((m) => ({ default: m.GuidanceBookPage })),
+);
 const DepartmentsPage = lazy(() =>
   import('@/features/hr/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })),
 );
@@ -730,6 +733,7 @@ export const IMPLEMENTED_PATHS = new Set([
   '/admin/company-settings',
   '/admin/system-settings',
   '/admin/settings',
+  '/guidance',
 ]);
 
 export function App() {
@@ -2285,6 +2289,7 @@ export function App() {
               </RequirePermission>
             }
           />
+          <Route path="/guidance" element={<GuidanceBookPage />} />
           {placeholderRoutes.map((route) => (
             <Route key={route.path} path={route.path} element={route.element} />
           ))}

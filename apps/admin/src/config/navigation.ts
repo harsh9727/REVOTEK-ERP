@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Bell,
+  BookOpen,
   Building2,
   ClipboardCheck,
   FileText,
@@ -340,6 +341,14 @@ export const NAV_MODULES: NavModule[] = [
       { id: 'admin-company', label: 'Company Settings', path: '/admin/company-settings', permission: 'settings.read', phaseLabel: 'Phase 17' },
       { id: 'admin-system', label: 'System Settings', path: '/admin/system-settings', permission: 'settings.read', phaseLabel: 'Phase 17' },
       { id: 'admin-settings', label: 'Admin Settings', path: '/admin/settings', permission: 'settings.read', phaseLabel: 'Administration' },
+    ],
+  },
+  {
+    id: 'guidance',
+    label: 'Guidance Book',
+    icon: BookOpen,
+    items: [
+      { id: 'guidance-book', label: 'Module Handbook', path: '/guidance', phaseLabel: 'Reference' },
     ],
   },
 ];

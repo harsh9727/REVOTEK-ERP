@@ -4774,4 +4774,66 @@ describe('Admin App Phase 2 & Phase 3', () => {
       { timeout: 5000 },
     );
   });
+
+  it('renders Guidance Book with module tabs, workflows, cross-module connections, and downloads', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { requestId: 'req-guide-init' },
+    });
+    const getBlobSpy = vi.spyOn(apiClient, 'apiGetBlob').mockResolvedValue({
+      blob: new Blob(['%PDF-1.4 mock'], { type: 'application/pdf' }),
+      filename: 'Revotek-ERP-Guide-HR.pdf',
+      contentType: 'application/pdf',
+    });
+
+    const createUrlSpy = vi.fn(() => 'blob:revotek-guide-test');
+    const revokeUrlSpy = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createUrlSpy,
+      writable: true,
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeUrlSpy,
+      writable: true,
+      configurable: true,
+    });
+
+    renderWithProviders(<App />, {
+      initialEntries: ['/guidance'],
+    });
+
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Revotek ERP — Reference Book' })).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+
+    const hrTab = screen.getByRole('tab', { name: /02\.\s*HR/i });
+    fireEvent.click(hrTab);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'HR Management' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'End-to-End Operational Flow' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Connected Modules & Data Flow' })).toBeTruthy();
+    });
+
+    // Download active chapter PDF
+    fireEvent.click(screen.getByRole('button', { name: /Download HR \(PDF\)/i }));
+    await waitFor(() => {
+      expect(getBlobSpy).toHaveBeenCalledWith('/guidance/download/pdf?moduleId=hr');
+    });
+
+    // Download Markdown
+    fireEvent.click(screen.getByRole('button', { name: /^\.MD$/i }));
+    expect(createUrlSpy).toHaveBeenCalled();
+
+    // Jump to connected Payroll chapter directly from connection card
+    fireEvent.click(screen.getByRole('button', { name: /Read Payroll Management Chapter/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Payroll Management' })).toBeTruthy();
+    });
+  });
 });
