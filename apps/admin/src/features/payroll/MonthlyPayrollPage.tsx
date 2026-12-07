@@ -356,16 +356,21 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
         }
         actions={
           mode === 'monthly' ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
               <Input
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-40"
+                className="w-40 shrink-0"
                 aria-label="Select payroll month"
               />
               {hasPermission('payroll.approve') || hasPermission('settings.update') ? (
-                <Button type="button" variant="outline" onClick={() => setPolicyOpen(true)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="whitespace-nowrap"
+                  onClick={() => setPolicyOpen(true)}
+                >
                   <Settings2 className="h-4 w-4" aria-hidden="true" /> Deduction & Statutory Policy
                 </Button>
               ) : null}
@@ -373,6 +378,7 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
                 <Button
                   type="button"
                   variant="outline"
+                  className="whitespace-nowrap"
                   onClick={() => approveAllMutation.mutate(selectedMonth)}
                   disabled={approveAllMutation.isPending}
                 >
@@ -380,7 +386,11 @@ export function MonthlyPayrollPage({ mode }: { mode: 'monthly' | 'reports' }) {
                 </Button>
               ) : null}
               {hasPermission('payroll.create') ? (
-                <Button type="button" onClick={() => setProcessOpen(true)}>
+                <Button
+                  type="button"
+                  className="whitespace-nowrap"
+                  onClick={() => setProcessOpen(true)}
+                >
                   <Play className="h-4 w-4" aria-hidden="true" /> Process Monthly Payroll
                 </Button>
               ) : null}
