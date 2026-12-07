@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { getEnv } from '../../config/env.js';
 import { hashPassword } from '../../modules/auth/password.js';
 import { syncSystemReportCatalog } from '../../modules/reports/report-library.repository.js';
-import { syncGuidanceKnowledgeCatalog } from '../../modules/guidance/guidance-seed.helper.js';
 import { getLogger } from '../../shared/logger/logger.js';
 import { closeDatabase, getDb } from '../index.js';
 import { permissions, rolePermissions, roles, userRoles, users } from '../schema/index.js';
@@ -150,9 +149,6 @@ export async function seedRbacAndAdmin(): Promise<void> {
 
   logger.info('Syncing centralized ERP Report Library catalog...');
   await syncSystemReportCatalog(true);
-
-  logger.info('Syncing centralized Guidance & Knowledge Center catalog...');
-  await syncGuidanceKnowledgeCatalog(true);
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('rbac-seed.ts')) {

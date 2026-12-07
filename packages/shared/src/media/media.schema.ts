@@ -24,7 +24,6 @@ export const MEDIA_CATEGORIES = [
   'inventory_document',
   'legal_document',
   'company_document',
-  'guidance_attachment',
   'general_document',
 ] as const;
 

@@ -36,7 +36,6 @@ import { createDmsRouter } from './modules/dms/dms.routes.js';
 import { createDocumentsRouter } from './modules/documents/documents.routes.js';
 import { createRecordExportRouter } from './modules/exports/record-export.routes.js';
 import { createFinanceRouter } from './modules/finance/finance.routes.js';
-import { createGuidanceRouter } from './modules/guidance/guidance.routes.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import { createHrRouter } from './modules/hr/hr.routes.js';
 import { createInventoryRouter } from './modules/inventory/inventory.routes.js';
@@ -92,7 +91,6 @@ export function createApp(): Express {
   apiRouter.use('/exports', createRecordExportRouter());
   apiRouter.use('/finance', createFinanceRouter());
   apiRouter.use('/finance', createFinanceCrudRouter());
-  apiRouter.use('/guidance', createGuidanceRouter());
   apiRouter.use('/hr', createHrRouter());
   apiRouter.use('/hr', createHrCrudRouter());
   apiRouter.use('/inventory', createInventoryRouter());

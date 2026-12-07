@@ -22,4 +22,3 @@ export * from './notifications/notifications.schema.js';
 export * from './admin/admin.schema.js';
 export * from './exports/record-export.schema.js';
 export * from './reports/reports.schema.js';
-export * from './guidance/guidance.schema.js';
