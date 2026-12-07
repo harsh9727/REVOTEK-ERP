@@ -78,7 +78,7 @@ export function TextInputField<T extends FieldValues>({
       control={control}
       name={name}
       render={({ field, fieldState }) => (
-        <div className={cn('space-y-1.5', className)}>
+        <div className={cn('relative space-y-1.5', className)}>
           <Label htmlFor={name}>
             {label}
             {required ? <span className="ml-1 text-destructive">*</span> : null}
@@ -170,7 +170,7 @@ export function SelectField<T extends FieldValues>({
       control={control}
       name={name}
       render={({ field, fieldState }) => (
-        <div className={cn('space-y-1.5', className)}>
+        <div className={cn('relative space-y-1.5', className)}>
           <Label htmlFor={name}>
             {label}
             {required ? <span className="ml-1 text-destructive">*</span> : null}
@@ -228,7 +228,7 @@ export function CheckboxField<T extends FieldValues>({
       control={control}
       name={name}
       render={({ field, fieldState }) => (
-        <div className={cn('flex items-start gap-2.5 pt-2', className)}>
+        <div className={cn('relative flex items-start gap-2.5 pt-2', className)}>
           <Checkbox
             id={name}
             disabled={disabled}

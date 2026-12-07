@@ -263,7 +263,7 @@ export function CompanySettingsPage() {
               <Label>Working Days</Label>
               <div className="flex flex-wrap gap-3">
                 {WEEKDAYS.map((day) => (
-                  <label key={day} className="flex items-center gap-1.5 text-sm cursor-pointer">
+                  <label key={day} className="relative flex items-center gap-1.5 text-sm cursor-pointer">
                     <Checkbox
                       checked={workingDays.includes(day)}
                       disabled={!canEdit}

@@ -4652,4 +4652,126 @@ describe('Admin App Phase 2 & Phase 3', () => {
     await waitFor(() => expect(screen.getByDisplayValue('365')).toBeTruthy());
     sets.unmount();
   });
+
+  it('renders redesigned SaaS KPI sections, loading skeleton, derived ratios, warning states, and card navigation', async () => {
+    type MockDashboardResult = {
+      success: true;
+      data: unknown;
+      meta: { requestId: string };
+    };
+    let resolveDashboard!: (value: MockDashboardResult) => void;
+    const deferredDashboard = new Promise<MockDashboardResult>((resolve) => {
+      resolveDashboard = resolve;
+    });
+
+    vi.spyOn(apiClient, 'apiGet').mockImplementation(async (url: string) => {
+      if (url === '/dashboard/overview') {
+        return deferredDashboard;
+      }
+      if (url === '/hr/employees') {
+        return {
+          success: true,
+          data: [],
+          meta: {
+            requestId: 'req-emp-nav',
+            pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 1 },
+          },
+        };
+      }
+      return { success: true, data: [], meta: { requestId: 'req-other' } };
+    });
+
+    const authorizedUser: AuthenticatedUserSummary = {
+      ...TEST_CEO_USER,
+      permissions: [
+        'users.read',
+        'roles.read',
+        'employees.read',
+        'attendance.read',
+        'tasks.read',
+        'leads.read',
+        'customers.read',
+        'amc.read',
+        'inventory.read',
+        'invoices.read',
+        'expenses.read',
+        'payments.read',
+      ],
+    };
+
+    renderWithProviders(<App />, {
+      initialEntries: ['/'],
+      initialUser: authorizedUser,
+    });
+
+    expect(screen.getByLabelText('Loading dashboard metrics')).toBeTruthy();
+
+    resolveDashboard({
+      success: true,
+      data: {
+        range: {
+          preset: 'month',
+          fromDate: '2026-12-01',
+          toDate: '2026-12-07',
+        },
+        platformSummary: {
+          activeUsers: 18,
+          configuredRoles: 6,
+          databaseConnected: true,
+        },
+        kpis: [
+          { key: 'totalEmployees', label: 'Total Employees', value: 20, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 5' },
+          { key: 'presentToday', label: 'Present Today', value: 16, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 5' },
+          { key: 'absentToday', label: 'Absent Today', value: 0, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 5' },
+          { key: 'activeTasks', label: 'Active Tasks', value: 10, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 7' },
+          { key: 'pendingTasks', label: 'Pending Tasks', value: 4, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 7' },
+          { key: 'overdueTasks', label: 'Overdue Tasks', value: 0, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 7' },
+          { key: 'totalLeads', label: 'Total Leads', value: 34, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 8' },
+          { key: 'newInquiries', label: 'New Inquiries', value: 9, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 8' },
+          { key: 'totalCustomers', label: 'Total Customers', value: 120, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 9' },
+          { key: 'activeAmcContracts', label: 'Active AMC Contracts', value: 52, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 11' },
+          { key: 'expiringAmcContracts', label: 'Expiring AMC Contracts', value: 5, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 11' },
+          { key: 'lowStockItems', label: 'Low Stock Items', value: 3, format: 'number', moduleStatus: 'live', sourcePhase: 'Phase 13' },
+          { key: 'monthlyRevenue', label: 'Monthly Revenue', value: 1250000, format: 'currency', moduleStatus: 'live', sourcePhase: 'Phase 15' },
+          { key: 'monthlyExpenses', label: 'Monthly Expenses', value: 420000, format: 'currency', moduleStatus: 'live', sourcePhase: 'Phase 15' },
+          { key: 'outstandingPayments', label: 'Outstanding Payments', value: null, format: 'currency', moduleStatus: 'restricted', sourcePhase: 'Phase 15' },
+        ],
+        charts: [],
+      },
+      meta: { requestId: 'req-dash-saas' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'System Overview' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'HR & Attendance' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Task Management' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'CRM & Customers' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'AMC Management' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Inventory' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Finance' })).toBeTruthy();
+    });
+
+    // Derived attendance & pending ratios
+    expect(screen.getByText('16 of 20 present')).toBeTruthy();
+    expect(screen.getByText('80%')).toBeTruthy();
+    expect(screen.getByText('4 of 10 active')).toBeTruthy();
+    expect(screen.getByText('40%')).toBeTruthy();
+
+    // Healthy vs attention warning states
+    expect(screen.getByText('No overdue tasks')).toBeTruthy();
+    expect(screen.getByText('Reorder alerts active')).toBeTruthy();
+
+    // INR currency formatting & restricted state
+    expect(screen.getByText('₹12,50,000')).toBeTruthy();
+    expect(screen.getAllByText('Restricted').length).toBeGreaterThanOrEqual(2);
+
+    // Authorized card click navigation to /hr/employees
+    fireEvent.click(screen.getByRole('button', { name: /Total Employees — Open Employees directory/i }));
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Employee Directory' })).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+  });
 });

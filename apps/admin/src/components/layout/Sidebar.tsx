@@ -57,7 +57,7 @@ export function Sidebar({ modules, collapsed, mobileOpen, onCloseMobile }: Sideb
   };
 
   const renderNavContent = (isCollapsed: boolean) => (
-    <div className="flex h-full flex-col bg-card">
+    <div className="flex h-full min-h-0 flex-col bg-card">
       <div
         className={cn(
           'flex h-16 shrink-0 items-center border-b border-border px-4',
@@ -121,7 +121,7 @@ export function Sidebar({ modules, collapsed, mobileOpen, onCloseMobile }: Sideb
 
       <nav
         aria-label="Primary ERP navigation"
-        className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3"
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2.5 py-3"
       >
         {filteredModules.length === 0 ? (
           <p className="px-2.5 py-4 text-center text-xs text-muted-foreground">
@@ -190,7 +190,7 @@ export function Sidebar({ modules, collapsed, mobileOpen, onCloseMobile }: Sideb
       </nav>
 
       {!isCollapsed ? (
-        <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
+        <div className="shrink-0 border-t border-border px-4 py-3 text-xs text-muted-foreground">
           <p className="font-medium text-foreground">Revotek Elevators</p>
           <p>Admin Panel v0.1.0</p>
         </div>
