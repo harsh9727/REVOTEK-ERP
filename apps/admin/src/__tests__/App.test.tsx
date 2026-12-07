@@ -4836,4 +4836,38 @@ describe('Admin App Phase 2 & Phase 3', () => {
       expect(screen.getByRole('heading', { name: 'Payroll Management' })).toBeTruthy();
     });
   });
+
+  it('auto-collapses previously expanded sidebar module when opening another module', async () => {
+    vi.spyOn(apiClient, 'apiGet').mockResolvedValue({
+      success: true,
+      data: [],
+      meta: { requestId: 'req-sidebar-accordion' },
+    });
+
+    const userWithModules: AuthenticatedUserSummary = {
+      ...TEST_CEO_USER,
+      permissions: ['crm.read', 'leads.read', 'tasks.read'],
+    };
+
+    renderWithProviders(<App />, {
+      initialEntries: ['/crm/leads'],
+      initialUser: userWithModules,
+    });
+
+    const crmToggle = await screen.findByRole('button', { name: /CRM Management/i });
+    const tasksToggle = screen.getByRole('button', { name: /Task Management/i });
+
+    expect(crmToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(tasksToggle.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(tasksToggle);
+    expect(tasksToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(crmToggle.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(screen.getByRole('link', { name: 'All Tasks' }));
+    await waitFor(() => {
+      expect(tasksToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(crmToggle.getAttribute('aria-expanded')).toBe('false');
+    });
+  });
 });

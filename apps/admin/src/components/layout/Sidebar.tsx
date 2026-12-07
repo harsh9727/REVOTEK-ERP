@@ -23,12 +23,10 @@ export function Sidebar({ modules, collapsed, mobileOpen, onCloseMobile }: Sideb
     return match?.id ?? 'dashboard';
   }, [modules, location.pathname]);
 
-  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({
-    [activeModuleId]: true,
-  });
+  const [expandedGroupId, setExpandedGroupId] = React.useState<string | null>(activeModuleId);
 
   React.useEffect(() => {
-    setExpandedGroups((prev) => ({ ...prev, [activeModuleId]: true }));
+    setExpandedGroupId(activeModuleId);
   }, [activeModuleId]);
 
   const normalizedSearch = menuSearch.trim().toLowerCase();
@@ -53,7 +51,7 @@ export function Sidebar({ modules, collapsed, mobileOpen, onCloseMobile }: Sideb
       navigate(firstPath);
       return;
     }
-    setExpandedGroups((prev) => ({ ...prev, [moduleId]: !prev[moduleId] }));
+    setExpandedGroupId((prev) => (prev === moduleId ? null : moduleId));
   };
 
   const renderNavContent = (isCollapsed: boolean) => (
@@ -131,7 +129,7 @@ export function Sidebar({ modules, collapsed, mobileOpen, onCloseMobile }: Sideb
           filteredModules.map((mod) => {
             const Icon = mod.icon;
             const isModuleActive = mod.items.some((item) => item.path === location.pathname);
-            const isExpanded = Boolean(normalizedSearch) || Boolean(expandedGroups[mod.id]);
+            const isExpanded = Boolean(normalizedSearch) || expandedGroupId === mod.id;
 
             return (
               <div key={mod.id} className="space-y-0.5">
