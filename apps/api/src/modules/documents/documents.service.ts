@@ -11,7 +11,8 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/error
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { customersRepository } from '../customers/customers.repository.js';
-import { documentsRepository } from './documents.repository.js';
+import { assertCanAccessCustomerId, resolveCustomerAccessScope } from '../customers/customers.scope.js';
+import { documentsRepository, type CommercialDocumentRecord, type DocumentListScopeFilter } from './documents.repository.js';
 import { renderCommercialDocumentPdf } from './pdf-generator.js';
 
 interface ActorMeta {
@@ -20,11 +21,109 @@ interface ActorMeta {
   requestId: string;
 }
 
+const FULL_COMMERCIAL_DOCUMENT_ROLES = new Set([
+  'ceo_super_admin',
+  'super_admin',
+  'system_admin',
+  'admin',
+  'sales_manager',
+  'service_manager',
+  'service_coordinator',
+  'finance_manager',
+  'accountant',
+  'customer_care',
+  'inventory_manager',
+  'purchase_manager',
+  'readonly_user',
+]);
+
+const TECHNICIAN_ALLOWED_DOC_TYPES = new Set(['work_order', 'service_report']);
+
+function hasFullDocumentAccess(auth: AuthContext, mode: 'read' | 'write'): boolean {
+  const roleCodes = auth.roles.map((r) => r.code);
+  const perms = new Set(auth.permissions);
+  if (perms.has('*')) return true;
+  if (
+    perms.has('documents.approve') ||
+    perms.has('invoices.approve') ||
+    perms.has('estimates.approve') ||
+    perms.has('customers.settings.manage')
+  ) {
+    return true;
+  }
+  return roleCodes.some(
+    (code) => FULL_COMMERCIAL_DOCUMENT_ROLES.has(code) && (mode === 'read' || code !== 'readonly_user'),
+  );
+}
+
+export async function resolveDocumentListScope(auth: AuthContext): Promise<DocumentListScopeFilter> {
+  if (hasFullDocumentAccess(auth, 'read')) {
+    return {
+      userId: auth.user.id,
+      isFullAccess: true,
+      isTechnicianOnly: false,
+      ownEmployeeId: null,
+      allowedCustomerIds: null,
+    };
+  }
+  const custScope = await resolveCustomerAccessScope(auth);
+  return {
+    userId: auth.user.id,
+    isFullAccess: false,
+    isTechnicianOnly: custScope.isTechnician,
+    ownEmployeeId: custScope.ownEmployeeId,
+    allowedCustomerIds: custScope.isTechnician
+      ? custScope.technicianCustomerIds
+      : custScope.salesAllowedLeadCustomerIds,
+  };
+}
+
+export async function assertCanAccessCommercialDocument(
+  auth: AuthContext,
+  doc: {
+    customerId: string;
+    documentType: string;
+    salesEmployeeId?: string | null;
+    createdBy?: string | null;
+  },
+  mode: 'read' | 'write' = 'read',
+): Promise<void> {
+  if (hasFullDocumentAccess(auth, mode)) {
+    return;
+  }
+
+  const roleCodes = new Set(auth.roles.map((r) => r.code));
+  const isTechnician = roleCodes.has('technician') && !roleCodes.has('sales_executive');
+  if (isTechnician && !TECHNICIAN_ALLOWED_DOC_TYPES.has(doc.documentType)) {
+    throw new ForbiddenError('Technicians can only access service reports and work orders.');
+  }
+
+  if (doc.createdBy && doc.createdBy === auth.user.id) {
+    return;
+  }
+
+  const custScope = await resolveCustomerAccessScope(auth);
+  if (custScope.isFullCustomerAdmin || custScope.isAccountant || custScope.isCustomerCare) {
+    return;
+  }
+  if (custScope.ownEmployeeId && doc.salesEmployeeId === custScope.ownEmployeeId) {
+    return;
+  }
+  if (custScope.isTechnician || custScope.isSalesExecutive) {
+    await assertCanAccessCustomerId(custScope, doc.customerId);
+    return;
+  }
+
+  throw new ForbiddenError('You do not have permission to access this commercial document.');
+}
+
 export const documentsService = {
   async listDocuments(
     query: ListCommercialDocumentsQuery,
+    auth?: AuthContext,
   ): Promise<{ items: CommercialDocumentItem[]; pagination: PaginationMeta }> {
-    const { items, totalItems } = await documentsRepository.list(query);
+    const scope = auth ? await resolveDocumentListScope(auth) : undefined;
+    const { items, totalItems } = await documentsRepository.list(query, scope);
     return {
       items,
       pagination: {
@@ -36,15 +135,26 @@ export const documentsService = {
     };
   },
 
-  async getDocument(id: string): Promise<CommercialDocumentItem> {
+  async getDocument(id: string, auth?: AuthContext): Promise<CommercialDocumentRecord> {
     const doc = await documentsRepository.findById(id);
     if (!doc) throw new NotFoundError('Document not found');
+    if (auth) {
+      await assertCanAccessCommercialDocument(auth, doc, 'read');
+    }
     return doc;
   },
 
-  async createDocument(input: CreateCommercialDocumentInput, meta: ActorMeta) {
+  async createDocument(
+    input: CreateCommercialDocumentInput,
+    meta: ActorMeta,
+    auth?: AuthContext,
+  ) {
     if (!(await customersRepository.findCustomerById(input.customerId))) {
       throw new NotFoundError('Customer not found');
+    }
+    if (auth && !hasFullDocumentAccess(auth, 'write')) {
+      const custScope = await resolveCustomerAccessScope(auth);
+      await assertCanAccessCustomerId(custScope, input.customerId);
     }
     const createdId = await documentsRepository.createDocumentTransaction(input, meta.actorUserId);
     const created = await this.getDocument(createdId);
@@ -69,13 +179,21 @@ export const documentsService = {
     id: string,
     input: UpdateCommercialDocumentInput,
     meta: ActorMeta,
+    auth?: AuthContext,
   ): Promise<CommercialDocumentItem> {
-    const existing = await this.getDocument(id);
+    const existing = await this.getDocument(id, auth);
+    if (auth) {
+      await assertCanAccessCommercialDocument(auth, existing, 'write');
+    }
     if (existing.status !== 'draft') {
       throw new ConflictError('Only draft commercial documents can be edited.');
     }
     if (input.customerId && !(await customersRepository.findCustomerById(input.customerId))) {
       throw new NotFoundError('Customer not found');
+    }
+    if (input.customerId && auth && !hasFullDocumentAccess(auth, 'write')) {
+      const custScope = await resolveCustomerAccessScope(auth);
+      await assertCanAccessCustomerId(custScope, input.customerId);
     }
     await documentsRepository.updateDraftTransaction(id, input, meta.actorUserId);
     const updated = await this.getDocument(id);
@@ -98,7 +216,8 @@ export const documentsService = {
     auth: AuthContext,
     meta: ActorMeta,
   ) {
-    const existing = await this.getDocument(id);
+    const existing = await this.getDocument(id, auth);
+    await assertCanAccessCommercialDocument(auth, existing, 'write');
 
     if (existing.status === 'paid' && input.status !== 'paid') {
       throw new ConflictError('Paid invoices/documents cannot be modified');
@@ -111,7 +230,7 @@ export const documentsService = {
       );
     }
 
-    const isSuperAdmin = auth.roles.some((r) => r.code === 'ceo_super_admin');
+    const isSuperAdmin = auth.roles.some((r) => r.code === 'ceo_super_admin' || r.code === 'super_admin') || auth.permissions.includes('*');
     if (
       (input.status === 'approved' || input.status === 'issued') &&
       existing.documentType === 'invoice' &&
@@ -146,8 +265,8 @@ export const documentsService = {
     return updated;
   },
 
-  async generatePdf(id: string): Promise<{ filename: string; buffer: Buffer }> {
-    const docData = await this.getDocument(id);
+  async generatePdf(id: string, auth?: AuthContext): Promise<{ filename: string; buffer: Buffer }> {
+    const docData = await this.getDocument(id, auth);
     const buffer = await renderCommercialDocumentPdf(docData);
     return {
       filename: `${docData.documentNumber}.pdf`,

@@ -40,6 +40,11 @@ export function createAuthRouter(): Router {
     standardHeaders: true,
     legacyHeaders: false,
     skip: shouldSkipRateLimit,
+    keyGenerator: (req) => {
+      const body = req.body as { email?: unknown } | undefined;
+      const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+      return email ? `login:${email}:${req.ip ?? 'unknown'}` : `ip:${req.ip ?? 'unknown'}`;
+    },
     handler: rateLimitHandler(
       'LOGIN_RATE_LIMIT',
       'Too many login attempts. Please wait 15 minutes and try again.',

@@ -79,9 +79,10 @@ describe('Commercial Documents & PDF API', () => {
       totalAmount: '118000.00',
       paidAmount: '0.00',
       notes: null,
+      createdBy: '22222222-2222-4222-8222-222222222222',
       items: [],
       createdAt: new Date().toISOString(),
-    });
+    } as never);
 
     const app = createApp();
     const res = await request(app)
@@ -110,6 +111,7 @@ describe('Commercial Documents & PDF API', () => {
       totalAmount: '1003000.00',
       paidAmount: '0.00',
       notes: 'Valid for 30 days',
+      createdBy: '22222222-2222-4222-8222-222222222222',
       items: [
         {
           id: 'item-1',

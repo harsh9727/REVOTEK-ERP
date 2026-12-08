@@ -15,13 +15,36 @@ import {
 } from '@revotek/shared';
 import { getEnv } from '../../config/env.js';
 import { getDb } from '../../db/index.js';
-import { mediaAssets } from '../../db/schema/index.js';
+import {
+  customers,
+  elevators,
+  expenses,
+  mediaAssets,
+  sites,
+  taskAssignments,
+  tasks,
+} from '../../db/schema/index.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { getLogger } from '../../shared/logger/logger.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
-import { assertCanAccessCustomerId, resolveCustomerAccessScope } from '../customers/customers.scope.js';
-import { resolveHrAccessScope } from '../hr/hr.scope.js';
+import {
+  canAccessCustomerRecord,
+  resolveCustomerAccessScope,
+  type CustomerAccessScope,
+} from '../customers/customers.scope.js';
+import { resolveFinanceScope } from '../finance/finance.scope.js';
+import {
+  hrScopeRepository,
+  resolveHrAccessScope,
+  type HrAccessScope,
+} from '../hr/hr.scope.js';
+import {
+  canAccessTaskRecord,
+  resolveTaskAccessScope,
+  type TaskAccessScope,
+  type TaskScopeCandidate,
+} from '../tasks/tasks.scope.js';
 
 const CONFIDENTIAL_CATEGORIES = new Set<string>([
   'employee_document',
@@ -174,8 +197,371 @@ function mapMediaAsset(row: typeof mediaAssets.$inferSelect): MediaAssetItem {
   };
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const DRAFT_PLACEHOLDER_ID = '00000000-0000-4000-8000-000000000000';
+
+const HR_ENTITY_CATEGORIES = new Set([
+  'employee_profile',
+  'employee_document',
+  'training_certificate',
+  'leave_supporting_doc',
+  'hr_policy_document',
+]);
+
+interface MediaScopeCache {
+  hrScope?: HrAccessScope;
+  taskScope?: TaskAccessScope;
+  custScope?: CustomerAccessScope;
+  hrOwnEmployeeIdResolved?: boolean;
+  hrOwnEmployeeId?: string | null;
+}
+
+async function loadTaskCandidate(taskId: string): Promise<TaskScopeCandidate | null> {
+  if (!UUID_REGEX.test(taskId)) return null;
+  const db = getDb();
+  const [task] = await db
+    .select({
+      id: tasks.id,
+      createdBy: tasks.createdBy,
+      departmentId: tasks.departmentId,
+      teamLeaderEmployeeId: tasks.teamLeaderEmployeeId,
+      supervisorEmployeeId: tasks.supervisorEmployeeId,
+    })
+    .from(tasks)
+    .where(and(eq(tasks.id, taskId), isNull(tasks.deletedAt)))
+    .limit(1);
+  if (!task) return null;
+
+  const assigns = await db
+    .select({ employeeId: taskAssignments.employeeId })
+    .from(taskAssignments)
+    .where(eq(taskAssignments.taskId, taskId));
+  return {
+    ...task,
+    assigneeEmployeeIds: assigns.map((a) => a.employeeId),
+  };
+}
+
+async function resolveCustomerIdForMediaEntity(
+  relatedEntityType: string,
+  relatedEntityId: string,
+): Promise<string | null> {
+  if (!UUID_REGEX.test(relatedEntityId)) return null;
+  const db = getDb();
+  if (relatedEntityType === 'customer') {
+    const [cust] = await db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(and(eq(customers.id, relatedEntityId), isNull(customers.deletedAt)))
+      .limit(1);
+    return cust?.id ?? null;
+  }
+  if (relatedEntityType === 'site') {
+    const [site] = await db
+      .select({ customerId: sites.customerId })
+      .from(sites)
+      .where(and(eq(sites.id, relatedEntityId), isNull(sites.deletedAt)))
+      .limit(1);
+    return site?.customerId ?? null;
+  }
+  if (relatedEntityType === 'elevator') {
+    const [elev] = await db
+      .select({ customerId: sites.customerId })
+      .from(elevators)
+      .innerJoin(sites, eq(elevators.siteId, sites.id))
+      .where(and(eq(elevators.id, relatedEntityId), isNull(elevators.deletedAt), isNull(sites.deletedAt)))
+      .limit(1);
+    return elev?.customerId ?? null;
+  }
+  return null;
+}
+
+async function canAccessCustomerEntityById(
+  custScope: CustomerAccessScope,
+  customerId: string,
+): Promise<boolean> {
+  if (custScope.isFullCustomerAdmin || custScope.isAccountant || custScope.isCustomerCare) {
+    return true;
+  }
+  const db = getDb();
+  const [cust] = await db
+    .select({
+      id: customers.id,
+      createdBy: customers.createdBy,
+      accountManagerEmployeeId: customers.accountManagerEmployeeId,
+    })
+    .from(customers)
+    .where(and(eq(customers.id, customerId), isNull(customers.deletedAt)))
+    .limit(1);
+  if (!cust) return false;
+  return canAccessCustomerRecord(custScope, cust);
+}
+
+function isCategoryCompatibleWithEntity(category: string, relatedEntityType: string): boolean {
+  if (category === 'finance_document') {
+    return ['finance', 'expense', 'finance_income', 'supplier_invoice', 'customer_payment', 'supplier_payment'].includes(
+      relatedEntityType,
+    );
+  }
+  if (category === 'candidate_resume') {
+    return relatedEntityType === 'candidate';
+  }
+  if (HR_ENTITY_CATEGORIES.has(category)) {
+    return ['employee', 'leave_request', 'training', 'hr_policy', 'dms_upload', 'dms_document'].includes(
+      relatedEntityType,
+    );
+  }
+  if (category === 'company_logo') {
+    return relatedEntityType === 'system_setting' || relatedEntityType === 'company';
+  }
+  return true;
+}
+
+async function canAccessMediaEntity(
+  auth: AuthContext,
+  target: { category: string; relatedEntityType: string; relatedEntityId: string },
+  mode: 'read' | 'write',
+  ownerUserId?: string | null,
+  cache: MediaScopeCache = {},
+): Promise<boolean> {
+  const perms = new Set(auth.permissions);
+  const roleCodes = new Set(auth.roles.map((r) => r.code));
+  if (
+    perms.has('*') ||
+    roleCodes.has('ceo_super_admin') ||
+    roleCodes.has('system_admin') ||
+    roleCodes.has('super_admin') ||
+    roleCodes.has('admin')
+  ) {
+    return true;
+  }
+
+  if (mode === 'write' && !isCategoryCompatibleWithEntity(target.category, target.relatedEntityType)) {
+    return false;
+  }
+
+  if (target.category === 'company_logo' || target.relatedEntityType === 'system_setting') {
+    return mode === 'read' ? true : perms.has('settings.update');
+  }
+
+  if (mode === 'read' && ownerUserId && ownerUserId === auth.user.id) {
+    return true;
+  }
+
+  const getHrScope = async () => {
+    if (!cache.hrScope) {
+      cache.hrScope = await resolveHrAccessScope(auth);
+    }
+    return cache.hrScope;
+  };
+
+  if (
+    target.relatedEntityType === 'employee' ||
+    target.relatedEntityType === 'leave_request' ||
+    target.relatedEntityType === 'hr_policy'
+  ) {
+    if (
+      mode === 'read' &&
+      (target.category === 'hr_policy_document' || target.category === 'company_document')
+    ) {
+      return perms.has('hr.read') || perms.has('employees.read') || perms.has('dms.read');
+    }
+    const hrScope = await getHrScope();
+    if (hrScope.isFullHrAdmin || perms.has('employee_documents.verify')) {
+      return true;
+    }
+    let ownEmpId = hrScope.ownEmployeeId;
+    if (!ownEmpId && !cache.hrOwnEmployeeIdResolved) {
+      const empData = await hrScopeRepository.findUserEmployeeScope(auth.user.id);
+      cache.hrOwnEmployeeId = empData.ownEmployeeId;
+      cache.hrOwnEmployeeIdResolved = true;
+      ownEmpId = cache.hrOwnEmployeeId;
+    } else if (!ownEmpId && cache.hrOwnEmployeeIdResolved) {
+      ownEmpId = cache.hrOwnEmployeeId ?? null;
+    }
+
+    if (target.relatedEntityType === 'employee') {
+      if (mode === 'write') {
+        return ownEmpId !== null && target.relatedEntityId === ownEmpId;
+      }
+      return (
+        (ownEmpId !== null && target.relatedEntityId === ownEmpId) ||
+        hrScope.teamEmployeeIds.includes(target.relatedEntityId)
+      );
+    }
+    return false;
+  }
+
+  if (target.relatedEntityType === 'candidate') {
+    const hrScope = await getHrScope();
+    if (hrScope.isFullHrAdmin) return true;
+    return mode === 'read'
+      ? perms.has('recruitment.read')
+      : perms.has('recruitment.create') || perms.has('recruitment.update');
+  }
+
+  if (target.relatedEntityType === 'task') {
+    const hasPerm =
+      mode === 'read'
+        ? perms.has('tasks.read')
+        : perms.has('tasks.update') || perms.has('tasks.field_execute') || perms.has('tasks.create');
+    if (!hasPerm) return false;
+    if (!cache.taskScope) {
+      cache.taskScope = await resolveTaskAccessScope(auth);
+    }
+    if (cache.taskScope.isFullTaskAdmin) return true;
+    const candidate = await loadTaskCandidate(target.relatedEntityId);
+    if (!candidate) return false;
+    if (mode === 'read') {
+      return canAccessTaskRecord(cache.taskScope, candidate);
+    }
+    if (!canAccessTaskRecord(cache.taskScope, candidate)) return false;
+    if (
+      cache.taskScope.ownEmployeeId &&
+      (candidate.assigneeEmployeeIds.includes(cache.taskScope.ownEmployeeId) ||
+        candidate.teamLeaderEmployeeId === cache.taskScope.ownEmployeeId ||
+        candidate.supervisorEmployeeId === cache.taskScope.ownEmployeeId)
+    ) {
+      return true;
+    }
+    return cache.taskScope.isDepartmentManager;
+  }
+
+  if (
+    target.relatedEntityType === 'customer' ||
+    target.relatedEntityType === 'site' ||
+    target.relatedEntityType === 'elevator'
+  ) {
+    const hasPerm =
+      mode === 'read'
+        ? perms.has('customer_documents.manage') ||
+          perms.has('customer_documents.read') ||
+          perms.has('customers.read') ||
+          perms.has('sites.read') ||
+          perms.has('elevators.read') ||
+          perms.has('amc.read')
+        : perms.has('customer_documents.manage') ||
+          perms.has('customers.update') ||
+          perms.has('customers.create') ||
+          perms.has('sites.update') ||
+          perms.has('elevators.update') ||
+          perms.has('elevators.create') ||
+          perms.has('amc.update') ||
+          perms.has('amc.create') ||
+          perms.has('tasks.update') ||
+          perms.has('tasks.field_execute');
+    if (!hasPerm) return false;
+
+    if (!cache.custScope) {
+      cache.custScope = await resolveCustomerAccessScope(auth);
+    }
+    if (
+      cache.custScope.isFullCustomerAdmin ||
+      cache.custScope.isAccountant ||
+      cache.custScope.isCustomerCare
+    ) {
+      return true;
+    }
+    const customerId = await resolveCustomerIdForMediaEntity(
+      target.relatedEntityType,
+      target.relatedEntityId,
+    );
+    if (!customerId) return false;
+    return canAccessCustomerEntityById(cache.custScope, customerId);
+  }
+
+  if (
+    target.category === 'finance_document' ||
+    ['finance', 'expense', 'finance_income', 'supplier_invoice', 'customer_payment', 'supplier_payment'].includes(
+      target.relatedEntityType,
+    )
+  ) {
+    const finScope = resolveFinanceScope(auth);
+    if (
+      finScope.isSuperAdmin ||
+      finScope.canApprove ||
+      roleCodes.has('accountant') ||
+      roleCodes.has('finance_manager') ||
+      perms.has('finance.read')
+    ) {
+      return true;
+    }
+    if (mode === 'write') {
+      if (target.relatedEntityType === 'expense') {
+        if (!perms.has('finance.expense.submit') && !perms.has('expenses.approve')) return false;
+        if (target.relatedEntityId === DRAFT_PLACEHOLDER_ID) return true;
+        if (!UUID_REGEX.test(target.relatedEntityId)) return false;
+        const db = getDb();
+        const [exp] = await db
+          .select({ createdBy: expenses.createdBy, employeeId: expenses.employeeId })
+          .from(expenses)
+          .where(and(eq(expenses.id, target.relatedEntityId), isNull(expenses.deletedAt)))
+          .limit(1);
+        if (!exp) return false;
+        if (exp.createdBy === auth.user.id) return true;
+        const hrScope = await getHrScope();
+        return Boolean(hrScope.ownEmployeeId && exp.employeeId === hrScope.ownEmployeeId);
+      }
+      return perms.has('finance.income.manage') || perms.has('finance.payment.manage') || perms.has('finance.invoice.manage');
+    }
+    if (target.relatedEntityType === 'expense' && perms.has('expenses.read')) {
+      if (!UUID_REGEX.test(target.relatedEntityId)) return false;
+      const db = getDb();
+      const [exp] = await db
+        .select({ createdBy: expenses.createdBy, employeeId: expenses.employeeId })
+        .from(expenses)
+        .where(and(eq(expenses.id, target.relatedEntityId), isNull(expenses.deletedAt)))
+        .limit(1);
+      if (!exp) return false;
+      if (exp.createdBy === auth.user.id) return true;
+      const hrScope = await getHrScope();
+      return Boolean(hrScope.ownEmployeeId && exp.employeeId === hrScope.ownEmployeeId);
+    }
+    return (
+      perms.has('payments.read') ||
+      perms.has('finance.income.read') ||
+      perms.has('invoices.read')
+    );
+  }
+
+  if (target.relatedEntityType === 'dms_upload' || target.relatedEntityType === 'dms_document') {
+    return mode === 'read'
+      ? perms.has('dms.read') || perms.has('documents.read')
+      : perms.has('dms.create') || perms.has('dms.update');
+  }
+
+  if (target.relatedEntityType === 'amc_contract' || target.relatedEntityType === 'amc') {
+    return mode === 'read' ? perms.has('amc.read') : perms.has('amc.create') || perms.has('amc.update');
+  }
+
+  if (
+    target.relatedEntityType === 'purchase_order' ||
+    target.relatedEntityType === 'purchase_request' ||
+    target.relatedEntityType === 'supplier'
+  ) {
+    return mode === 'read'
+      ? perms.has('purchases.read') || perms.has('purchase.view')
+      : perms.has('purchases.approve') ||
+          perms.has('purchase.order.create') ||
+          perms.has('purchase.order.update') ||
+          perms.has('purchase.request.create') ||
+          perms.has('purchase.request.update');
+  }
+
+  return false;
+}
+
 export const mediaService = {
-  createUploadSignature(input: MediaSignatureRequest): MediaSignatureResponse {
+  async createUploadSignature(
+    input: MediaSignatureRequest,
+    auth?: AuthContext,
+  ): Promise<MediaSignatureResponse> {
+    if (auth) {
+      const allowed = await canAccessMediaEntity(auth, input, 'write');
+      if (!allowed) {
+        throw new ForbiddenError('You do not have permission to upload media for this entity.');
+      }
+    }
     const cfg = getValidatedCloudinaryConfig();
     validateUploadSecurity(input);
 
@@ -217,7 +603,17 @@ export const mediaService = {
     };
   },
 
-  async registerUploadedAsset(input: ConfirmMediaUploadInput, meta: ActorMeta): Promise<MediaAssetItem> {
+  async registerUploadedAsset(
+    input: ConfirmMediaUploadInput,
+    meta: ActorMeta,
+    auth?: AuthContext,
+  ): Promise<MediaAssetItem> {
+    if (auth) {
+      const allowed = await canAccessMediaEntity(auth, input, 'write');
+      if (!allowed) {
+        throw new ForbiddenError('You do not have permission to register media for this entity.');
+      }
+    }
     validateUploadSecurity({
       category: input.category,
       filename: input.originalFilename,
@@ -228,6 +624,14 @@ export const mediaService = {
     const confidential = CONFIDENTIAL_CATEGORIES.has(input.category);
     const deliveryType = confidential ? 'authenticated' : input.deliveryType;
     const env = getEnv();
+    const expectedFolder = `${env.CLOUDINARY_UPLOAD_FOLDER || 'revotek-erp'}/${input.category}/${sanitizeSegment(input.relatedEntityId)}`;
+    if (
+      input.publicId.includes('..') ||
+      input.publicId.includes('\\') ||
+      !input.publicId.startsWith(`${expectedFolder}/`)
+    ) {
+      throw new BadRequestError('Uploaded asset publicId does not match the signed entity folder.');
+    }
 
     if (input.secureUrl) {
       const expectedPrefix = env.CLOUDINARY_CLOUD_NAME
@@ -247,7 +651,7 @@ export const mediaService = {
         relatedEntityId: input.relatedEntityId,
         provider: 'cloudinary',
         publicId: input.publicId,
-        secureUrl: input.secureUrl ?? null,
+        secureUrl: confidential ? null : input.secureUrl ?? null,
         resourceType: input.resourceType,
         format: input.format ?? null,
         mimeType: input.mimeType,
@@ -287,7 +691,6 @@ export const mediaService = {
     query: { relatedEntityType?: string; relatedEntityId?: string; category?: MediaCategory },
     auth: AuthContext,
   ): Promise<MediaAssetItem[]> {
-    const scope = await resolveHrAccessScope(auth, { requireEmployeeLookup: true });
     const db = getDb();
     const conds = [isNull(mediaAssets.deletedAt)];
     if (query.relatedEntityType) {
@@ -307,59 +710,24 @@ export const mediaService = {
       .orderBy(desc(mediaAssets.createdAt))
       .limit(100);
 
-    const filtered = rows.filter((row) => {
-      if (!isAssetConfidential(row)) {
-        if (
-          scope.isFullHrAdmin ||
-          auth.permissions.includes('media.read') ||
-          auth.permissions.includes('media.upload') ||
-          row.ownerUserId === auth.user.id ||
-          Boolean(query.relatedEntityType && query.relatedEntityId)
-        ) {
-          return true;
-        }
-        return false;
+    const cache: MediaScopeCache = {};
+    const filtered: (typeof mediaAssets.$inferSelect)[] = [];
+    for (const row of rows) {
+      const allowed = await canAccessMediaEntity(
+        auth,
+        {
+          category: row.category,
+          relatedEntityType: row.relatedEntityType,
+          relatedEntityId: row.relatedEntityId,
+        },
+        'read',
+        row.ownerUserId,
+        cache,
+      );
+      if (allowed) {
+        filtered.push(row);
       }
-      if (scope.isFullHrAdmin) return true;
-      if (row.ownerUserId === auth.user.id) return true;
-      if (
-        row.relatedEntityType === 'employee' &&
-        (row.relatedEntityId === scope.ownEmployeeId ||
-          scope.teamEmployeeIds.includes(row.relatedEntityId))
-      ) {
-        return true;
-      }
-      if (row.relatedEntityType === 'candidate' && auth.permissions.includes('recruitment.read')) {
-        return true;
-      }
-      if (row.relatedEntityType === 'task' && auth.permissions.includes('tasks.read')) {
-        return true;
-      }
-      if (
-        (row.relatedEntityType === 'customer' ||
-          row.relatedEntityType === 'site' ||
-          row.relatedEntityType === 'elevator') &&
-        (auth.permissions.includes('customer_documents.manage') ||
-          auth.permissions.includes('customer_documents.read') ||
-          auth.permissions.includes('customers.read'))
-      ) {
-        return true;
-      }
-      if (
-        (row.category === 'finance_document' ||
-          ['finance', 'expense', 'finance_income', 'supplier_invoice', 'customer_payment', 'supplier_payment'].includes(
-            row.relatedEntityType,
-          )) &&
-        (auth.permissions.includes('finance.read') ||
-          auth.permissions.includes('expenses.read') ||
-          auth.permissions.includes('payments.read') ||
-          auth.permissions.includes('finance.income.read') ||
-          auth.permissions.includes('invoices.read'))
-      ) {
-        return true;
-      }
-      return false;
-    });
+    }
 
     return filtered.map(mapMediaAsset);
   },
@@ -447,56 +815,22 @@ export const mediaService = {
       throw new NotFoundError('Media asset not found.');
     }
 
-    if (isAssetConfidential(asset)) {
-      const scope = await resolveHrAccessScope(auth, { requireEmployeeLookup: true });
-      let customerAllowed = false;
-      if (asset.relatedEntityType === 'customer') {
-        if (
-          auth.permissions.includes('customer_documents.manage') ||
-          auth.permissions.includes('customer_documents.read') ||
-          auth.permissions.includes('customers.read')
-        ) {
-          const custScope = await resolveCustomerAccessScope(auth);
-          await assertCanAccessCustomerId(custScope, asset.relatedEntityId);
-          customerAllowed = true;
-        }
-      } else if (
-        (asset.relatedEntityType === 'site' || asset.relatedEntityType === 'elevator') &&
-        (auth.permissions.includes('sites.read') ||
-          auth.permissions.includes('elevators.read') ||
-          auth.permissions.includes('customers.read'))
-      ) {
-        const custScope = await resolveCustomerAccessScope(auth);
-        if (custScope.isFullCustomerAdmin || custScope.isAccountant || custScope.isCustomerCare) {
-          customerAllowed = true;
-        }
-      }
-      const allowed =
-        scope.isFullHrAdmin ||
-        customerAllowed ||
-        auth.permissions.includes('employee_documents.verify') ||
-        asset.ownerUserId === auth.user.id ||
-        (asset.relatedEntityType === 'employee' &&
-          (asset.relatedEntityId === scope.ownEmployeeId ||
-            scope.teamEmployeeIds.includes(asset.relatedEntityId))) ||
-        (asset.relatedEntityType === 'candidate' && auth.permissions.includes('recruitment.read')) ||
-        (asset.relatedEntityType === 'task' &&
-          (auth.permissions.includes('tasks.assign') ||
-            auth.permissions.includes('tasks.approve') ||
-            auth.permissions.includes('tasks.read'))) ||
-        ((asset.category === 'finance_document' ||
-          ['finance', 'expense', 'finance_income', 'supplier_invoice', 'customer_payment', 'supplier_payment'].includes(
-            asset.relatedEntityType,
-          )) &&
-          (auth.permissions.includes('finance.read') ||
-            auth.permissions.includes('expenses.read') ||
-            auth.permissions.includes('payments.read') ||
-            auth.permissions.includes('finance.income.read') ||
-            auth.permissions.includes('invoices.read')));
+    const allowed = await canAccessMediaEntity(
+      auth,
+      {
+        category: asset.category,
+        relatedEntityType: asset.relatedEntityType,
+        relatedEntityId: asset.relatedEntityId,
+      },
+      'read',
+      asset.ownerUserId,
+    );
 
-      if (!allowed) {
-        throw new ForbiddenError('You do not have permission to access this confidential asset.');
-      }
+    if (!allowed) {
+      throw new ForbiddenError('You do not have permission to access this media asset.');
+    }
+
+    if (isAssetConfidential(asset)) {
 
       const cfg = getValidatedCloudinaryConfig();
       cloudinary.config({
@@ -562,12 +896,32 @@ export const mediaService = {
     }
 
     if (auth) {
-      const scope = await resolveHrAccessScope(auth, { requireEmployeeLookup: true });
+      const hrScope = await resolveHrAccessScope(auth);
+      const isSuperAdmin =
+        auth.permissions.includes('*') ||
+        auth.roles.some((r) => ['ceo_super_admin', 'system_admin', 'super_admin', 'admin'].includes(r.code));
+      const isEmployeeAsset =
+        asset.relatedEntityType === 'employee' || HR_ENTITY_CATEGORIES.has(asset.category);
+      const hasHrDelete =
+        isEmployeeAsset &&
+        (hrScope.isFullHrAdmin ||
+          auth.permissions.includes('employees.delete') ||
+          auth.permissions.includes('employee_documents.verify'));
+      const hasEntityWrite = await canAccessMediaEntity(
+        auth,
+        {
+          category: asset.category,
+          relatedEntityType: asset.relatedEntityType,
+          relatedEntityId: asset.relatedEntityId,
+        },
+        'write',
+        asset.ownerUserId,
+        { hrScope },
+      );
       const canDelete =
-        scope.isFullHrAdmin ||
-        auth.permissions.includes('media.delete') ||
-        auth.permissions.includes('employees.delete') ||
-        auth.permissions.includes('employee_documents.verify') ||
+        isSuperAdmin ||
+        hasHrDelete ||
+        (auth.permissions.includes('media.delete') && hasEntityWrite) ||
         asset.ownerUserId === auth.user.id;
       if (!canDelete) {
         throw new ForbiddenError('You do not have permission to delete this media asset.');

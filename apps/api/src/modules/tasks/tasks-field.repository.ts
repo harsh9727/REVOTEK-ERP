@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type {
   CompleteWorkInput,
   ConsumeReturnMaterialInput,
@@ -58,6 +58,7 @@ import {
   getIstTodayIsoDate,
   instantiateTaskChecklistInTx,
 } from './tasks.repository.js';
+import type { TaskAccessScope } from './tasks.scope.js';
 
 const DEFAULT_PREVENTIVE_ITEMS = [
   'Machine Room Inspection',
@@ -286,6 +287,38 @@ export const tasksFieldRepository = {
     });
   },
 
+  async findChecklistItemTaskContext(itemId: string) {
+    const db = getDb();
+    const [row] = await db
+      .select({
+        itemId: taskChecklistItems.id,
+        taskId: taskChecklists.taskId,
+        taskStatus: tasks.status,
+      })
+      .from(taskChecklistItems)
+      .innerJoin(taskChecklists, eq(taskChecklistItems.checklistId, taskChecklists.id))
+      .innerJoin(tasks, and(eq(taskChecklists.taskId, tasks.id), isNull(tasks.deletedAt)))
+      .where(eq(taskChecklistItems.id, itemId))
+      .limit(1);
+    return row ?? null;
+  },
+
+  async findMaterialRequestTaskContext(requestId: string) {
+    const db = getDb();
+    const [row] = await db
+      .select({
+        requestId: taskMaterialRequests.id,
+        taskId: taskMaterialRequests.taskId,
+        taskStatus: tasks.status,
+        status: taskMaterialRequests.status,
+      })
+      .from(taskMaterialRequests)
+      .innerJoin(tasks, and(eq(taskMaterialRequests.taskId, tasks.id), isNull(tasks.deletedAt)))
+      .where(eq(taskMaterialRequests.id, requestId))
+      .limit(1);
+    return row ?? null;
+  },
+
   async updateChecklistItem(
     itemId: string,
     input: UpdateChecklistItemInput,
@@ -433,12 +466,33 @@ export const tasksFieldRepository = {
     return created!;
   },
 
-  async listSchedules(filters?: { fromDate?: string; toDate?: string; employeeId?: string }) {
+  async listSchedules(
+    filters?: { fromDate?: string; toDate?: string; employeeId?: string },
+    scope?: TaskAccessScope,
+  ) {
     const db = getDb();
     const conds = [eq(taskSchedules.isActive, true), isNull(tasks.deletedAt)];
     if (filters?.fromDate) conds.push(sql`${taskSchedules.scheduledDate} >= ${filters.fromDate}`);
     if (filters?.toDate) conds.push(sql`${taskSchedules.scheduledDate} <= ${filters.toDate}`);
     if (filters?.employeeId) conds.push(eq(taskSchedules.employeeId, filters.employeeId));
+    if (scope && !scope.isFullTaskAdmin) {
+      const visibleEmployeeIds = Array.from(
+        new Set([scope.ownEmployeeId, ...(scope.isDepartmentManager ? scope.teamEmployeeIds : [])].filter(
+          (id): id is string => Boolean(id),
+        )),
+      );
+      const scopeOr: SQL[] = [eq(tasks.createdBy, scope.userId)];
+      if (visibleEmployeeIds.length > 0) {
+        scopeOr.push(inArray(taskSchedules.employeeId, visibleEmployeeIds));
+        scopeOr.push(
+          sql`EXISTS (SELECT 1 FROM ${taskAssignments} ta WHERE ta.task_id = ${tasks.id} AND ta.employee_id IN (${sql.join(visibleEmployeeIds.map((id) => sql`${id}`), sql`, `)}))`,
+        );
+      }
+      if (scope.isDepartmentManager && scope.managedDepartmentIds.length > 0) {
+        scopeOr.push(inArray(tasks.departmentId, scope.managedDepartmentIds));
+      }
+      conds.push(or(...scopeOr)!);
+    }
 
     const rows = await db
       .select({
@@ -1562,9 +1616,38 @@ export const tasksFieldRepository = {
     return { generatedCount };
   },
 
-  async listComplaints() {
+  async listComplaints(scope?: TaskAccessScope) {
     const db = getDb();
-    const rows = await db
+    const isComplaintAdmin =
+      !scope ||
+      scope.isFullTaskAdmin ||
+      scope.roleCodes.includes('customer_care') ||
+      scope.roleCodes.includes('sales_manager') ||
+      scope.roleCodes.includes('readonly_user');
+
+    const conds: SQL[] = [];
+    if (!isComplaintAdmin && scope) {
+      const visibleEmployeeIds = Array.from(
+        new Set([scope.ownEmployeeId, ...(scope.isDepartmentManager ? scope.teamEmployeeIds : [])].filter(
+          (id): id is string => Boolean(id),
+        )),
+      );
+      const scopeOr: SQL[] = [
+        eq(serviceComplaints.createdBy, scope.userId),
+        eq(tasks.createdBy, scope.userId),
+      ];
+      if (visibleEmployeeIds.length > 0) {
+        scopeOr.push(
+          sql`EXISTS (SELECT 1 FROM ${taskAssignments} ta WHERE ta.task_id = ${serviceComplaints.linkedTaskId} AND ta.employee_id IN (${sql.join(visibleEmployeeIds.map((id) => sql`${id}`), sql`, `)}))`,
+        );
+      }
+      if (scope.isDepartmentManager && scope.managedDepartmentIds.length > 0) {
+        scopeOr.push(inArray(tasks.departmentId, scope.managedDepartmentIds));
+      }
+      conds.push(or(...scopeOr)!);
+    }
+
+    const baseQuery = db
       .select({
         complaint: serviceComplaints,
         customerName: customers.companyName,
@@ -1578,7 +1661,9 @@ export const tasksFieldRepository = {
       .innerJoin(sites, eq(serviceComplaints.siteId, sites.id))
       .leftJoin(elevators, eq(serviceComplaints.elevatorId, elevators.id))
       .leftJoin(tasks, eq(serviceComplaints.linkedTaskId, tasks.id))
-      .leftJoin(amcContracts, eq(serviceComplaints.amcContractId, amcContracts.id))
+      .leftJoin(amcContracts, eq(serviceComplaints.amcContractId, amcContracts.id));
+
+    const rows = await (conds.length > 0 ? baseQuery.where(and(...conds)) : baseQuery)
       .orderBy(desc(serviceComplaints.reportedAt))
       .limit(200);
 

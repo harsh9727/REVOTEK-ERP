@@ -81,7 +81,9 @@ export async function createExpenseCategoryController(req: Request, res: Respons
 
 export async function listExpensesController(req: Request, res: Response, next: NextFunction) {
   try {
-    sendSuccess(req, res, await financeService.listExpenses());
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+    sendSuccess(req, res, await financeService.listExpenses(auth));
   } catch (err) {
     next(err);
   }
@@ -89,8 +91,10 @@ export async function listExpensesController(req: Request, res: Response, next: 
 
 export async function listExpensesPaginatedController(req: Request, res: Response, next: NextFunction) {
   try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
     const query = financeListQuerySchema.parse(req.query);
-    const { items, totalItems } = await financeService.listExpensesPaginated(query);
+    const { items, totalItems } = await financeService.listExpensesPaginated(query, auth);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 25;
     sendSuccess(req, res, items, 200, {
@@ -115,8 +119,10 @@ export async function createExpenseController(req: Request, res: Response, next:
 
 export async function submitExpenseController(req: Request, res: Response, next: NextFunction) {
   try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
     const id = z.string().uuid().parse(req.params.id);
-    sendSuccess(req, res, await financeService.submitExpense(id, getActorMeta(req)));
+    sendSuccess(req, res, await financeService.submitExpense(id, getActorMeta(req), auth));
   } catch (err) {
     next(err);
   }

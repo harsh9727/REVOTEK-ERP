@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type {
   TaskDashboardQuery,
   TaskDashboardResponse,
@@ -52,6 +52,31 @@ function resolvePresetDateRange(preset: TaskDashboardQuery['preset'], fromDate?:
   }
 }
 
+function buildTaskScopeSql(scope: TaskAccessScope): SQL | null {
+  if (scope.isFullTaskAdmin || scope.permissions.has('tasks.materials.approve')) {
+    return null;
+  }
+  const scopeOr: SQL[] = [eq(tasks.createdBy, scope.userId)];
+  if (scope.ownEmployeeId) {
+    scopeOr.push(eq(tasks.teamLeaderEmployeeId, scope.ownEmployeeId));
+    scopeOr.push(eq(tasks.supervisorEmployeeId, scope.ownEmployeeId));
+    scopeOr.push(
+      sql`EXISTS (SELECT 1 FROM ${taskAssignments} ta WHERE ta.task_id = ${tasks.id} AND ta.employee_id = ${scope.ownEmployeeId})`,
+    );
+  }
+  if (scope.isDepartmentManager) {
+    if (scope.managedDepartmentIds.length > 0) {
+      scopeOr.push(inArray(tasks.departmentId, scope.managedDepartmentIds));
+    }
+    if (scope.teamEmployeeIds.length > 0) {
+      scopeOr.push(
+        sql`EXISTS (SELECT 1 FROM ${taskAssignments} ta WHERE ta.task_id = ${tasks.id} AND ta.employee_id IN (${sql.join(scope.teamEmployeeIds.map((id) => sql`${id}`), sql`, `)}))`,
+      );
+    }
+  }
+  return or(...scopeOr)!;
+}
+
 export const tasksAnalyticsRepository = {
   async getDashboard(
     query: TaskDashboardQuery,
@@ -77,14 +102,73 @@ export const tasksAnalyticsRepository = {
       );
     }
 
-    if (!scope.isFullTaskAdmin && scope.ownEmployeeId) {
-      conds.push(
-        or(
-          eq(tasks.createdBy, scope.userId),
-          sql`EXISTS (SELECT 1 FROM ${taskAssignments} ta WHERE ta.task_id = ${tasks.id} AND ta.employee_id = ${scope.ownEmployeeId})`,
-        )!,
-      );
+    const taskScopeCond = buildTaskScopeSql(scope);
+    if (taskScopeCond) {
+      conds.push(taskScopeCond);
     }
+
+    const visibleEmployeeIds = !scope.isFullTaskAdmin
+      ? Array.from(
+          new Set(
+            [scope.ownEmployeeId, ...(scope.isDepartmentManager ? scope.teamEmployeeIds : [])].filter(
+              (id): id is string => Boolean(id),
+            ),
+          ),
+        )
+      : null;
+
+    const visibleEmpCond =
+      visibleEmployeeIds === null
+        ? and(eq(employees.status, 'active'), isNull(employees.deletedAt))
+        : visibleEmployeeIds.length > 0
+          ? and(
+              eq(employees.status, 'active'),
+              isNull(employees.deletedAt),
+              inArray(employees.id, visibleEmployeeIds),
+            )
+          : sql`false`;
+
+    const scopedVisitsCond =
+      visibleEmployeeIds === null
+        ? isNull(taskSiteVisits.checkOutAt)
+        : visibleEmployeeIds.length > 0
+          ? and(
+              isNull(taskSiteVisits.checkOutAt),
+              inArray(taskSiteVisits.employeeId, visibleEmployeeIds),
+            )
+          : sql`false`;
+
+    const scopedComplaintTaskCond = taskScopeCond
+      ? and(
+          inArray(serviceComplaints.severity, ['urgent', 'emergency']),
+          or(
+            eq(serviceComplaints.createdBy, scope.userId),
+            sql`EXISTS (SELECT 1 FROM ${tasks} t WHERE t.id = ${serviceComplaints.linkedTaskId} AND t.deleted_at IS NULL AND (${
+              visibleEmployeeIds && visibleEmployeeIds.length > 0
+                ? sql`t.created_by = ${scope.userId} OR EXISTS (SELECT 1 FROM ${taskAssignments} ta WHERE ta.task_id = t.id AND ta.employee_id IN (${sql.join(visibleEmployeeIds.map((id) => sql`${id}`), sql`, `)}))`
+                : sql`t.created_by = ${scope.userId}`
+            }))`,
+          )!,
+        )
+      : inArray(serviceComplaints.severity, ['urgent', 'emergency']);
+
+    const scopedAmcCond =
+      visibleEmployeeIds === null
+        ? and(
+            eq(amcContracts.status, 'active'),
+            isNull(amcContracts.deletedAt),
+            inArray(amcVisits.status, ['scheduled', 'assigned', 'rescheduled']),
+            lte(amcVisits.scheduledDate, todayStr),
+          )
+        : visibleEmployeeIds.length > 0
+          ? and(
+              eq(amcContracts.status, 'active'),
+              isNull(amcContracts.deletedAt),
+              inArray(amcVisits.status, ['scheduled', 'assigned', 'rescheduled']),
+              lte(amcVisits.scheduledDate, todayStr),
+              inArray(amcVisits.assignedEmployeeId, visibleEmployeeIds),
+            )
+          : sql`false`;
 
     const [
       allTasks,
@@ -114,18 +198,24 @@ export const tasksAnalyticsRepository = {
       db
         .select({ id: employees.id, employeeCode: employees.employeeCode, fullName: employees.fullName })
         .from(employees)
-        .where(and(eq(employees.status, 'active'), isNull(employees.deletedAt))),
+        .where(visibleEmpCond),
       db
         .select({ taskId: taskAssignments.taskId, employeeId: taskAssignments.employeeId })
         .from(taskAssignments),
       db
         .select({ employeeId: taskSiteVisits.employeeId, taskId: taskSiteVisits.taskId })
         .from(taskSiteVisits)
-        .where(isNull(taskSiteVisits.checkOutAt)),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(taskSchedules)
-        .where(and(eq(taskSchedules.scheduledDate, todayStr), eq(taskSchedules.isActive, true))),
+        .where(scopedVisitsCond),
+      taskScopeCond
+        ? db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(taskSchedules)
+            .innerJoin(tasks, and(eq(taskSchedules.taskId, tasks.id), isNull(tasks.deletedAt)))
+            .where(and(eq(taskSchedules.scheduledDate, todayStr), eq(taskSchedules.isActive, true), taskScopeCond))
+        : db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(taskSchedules)
+            .where(and(eq(taskSchedules.scheduledDate, todayStr), eq(taskSchedules.isActive, true))),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(tasks)
@@ -134,28 +224,28 @@ export const tasksAnalyticsRepository = {
             isNull(tasks.deletedAt),
             eq(tasks.taskCategory, 'field_service'),
             eq(tasks.status, 'pending_customer'),
+            ...(taskScopeCond ? [taskScopeCond] : []),
           ),
         ),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(serviceComplaints)
-        .where(inArray(serviceComplaints.severity, ['urgent', 'emergency'])),
+        .where(scopedComplaintTaskCond),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(amcVisits)
         .innerJoin(amcContracts, eq(amcVisits.amcContractId, amcContracts.id))
-        .where(
-          and(
-            eq(amcContracts.status, 'active'),
-            isNull(amcContracts.deletedAt),
-            inArray(amcVisits.status, ['scheduled', 'assigned', 'rescheduled']),
-            lte(amcVisits.scheduledDate, todayStr),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(taskSchedules)
-        .where(eq(taskSchedules.dispatchStatus, 'rescheduled')),
+        .where(scopedAmcCond),
+      taskScopeCond
+        ? db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(taskSchedules)
+            .innerJoin(tasks, and(eq(taskSchedules.taskId, tasks.id), isNull(tasks.deletedAt)))
+            .where(and(eq(taskSchedules.dispatchStatus, 'rescheduled'), taskScopeCond))
+        : db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(taskSchedules)
+            .where(eq(taskSchedules.dispatchStatus, 'rescheduled')),
     ]);
 
     const taskById = new Map(allTasks.map((t) => [t.id, t]));
@@ -281,7 +371,11 @@ export const tasksAnalyticsRepository = {
     const db = getDb();
     const todayStr = getIstTodayIsoDate();
 
+    const taskScopeCond = buildTaskScopeSql(scope);
+
     if (query.reportType === 'material_consumption') {
+      const matConds: SQL[] = [isNull(tasks.deletedAt)];
+      if (taskScopeCond) matConds.push(taskScopeCond);
       const matRows = await db
         .select({
           taskNumber: tasks.taskNumber,
@@ -299,6 +393,7 @@ export const tasksAnalyticsRepository = {
         .innerJoin(tasks, eq(taskMaterialRequests.taskId, tasks.id))
         .innerJoin(items, eq(taskMaterialRequests.itemId, items.id))
         .innerJoin(warehouses, eq(taskMaterialRequests.warehouseId, warehouses.id))
+        .where(and(...matConds))
         .orderBy(desc(taskMaterialRequests.createdAt))
         .limit(200);
 
@@ -328,6 +423,8 @@ export const tasksAnalyticsRepository = {
     }
 
     if (query.reportType === 'customer_confirmations') {
+      const confConds: SQL[] = [isNull(tasks.deletedAt)];
+      if (taskScopeCond) confConds.push(taskScopeCond);
       const confRows = await db
         .select({
           taskNumber: tasks.taskNumber,
@@ -341,6 +438,7 @@ export const tasksAnalyticsRepository = {
         })
         .from(taskCustomerConfirmations)
         .innerJoin(tasks, eq(taskCustomerConfirmations.taskId, tasks.id))
+        .where(and(...confConds))
         .orderBy(desc(taskCustomerConfirmations.confirmedAt))
         .limit(200);
 
@@ -371,6 +469,8 @@ export const tasksAnalyticsRepository = {
     }
 
     if (query.reportType === 'technician_visits') {
+      const visitConds: SQL[] = [isNull(tasks.deletedAt)];
+      if (taskScopeCond) visitConds.push(taskScopeCond);
       const visits = await db
         .select({
           taskNumber: tasks.taskNumber,
@@ -385,6 +485,7 @@ export const tasksAnalyticsRepository = {
         .from(taskSiteVisits)
         .innerJoin(tasks, eq(taskSiteVisits.taskId, tasks.id))
         .innerJoin(employees, eq(taskSiteVisits.employeeId, employees.id))
+        .where(and(...visitConds))
         .orderBy(desc(taskSiteVisits.checkInAt))
         .limit(200);
 
@@ -421,10 +522,8 @@ export const tasksAnalyticsRepository = {
     if (query.toDate) conds.push(lte(tasks.dueDate, query.toDate));
     if (query.departmentId) conds.push(eq(tasks.departmentId, query.departmentId));
     if (query.customerId) conds.push(eq(tasks.customerId, query.customerId));
-    if (!scope.isFullTaskAdmin && scope.ownEmployeeId) {
-      conds.push(
-        sql`EXISTS (SELECT 1 FROM ${taskAssignments} ta WHERE ta.task_id = ${tasks.id} AND ta.employee_id = ${scope.ownEmployeeId})`,
-      );
+    if (taskScopeCond) {
+      conds.push(taskScopeCond);
     }
 
     if (query.reportType === 'pending') {
@@ -508,11 +607,18 @@ export const tasksAnalyticsRepository = {
   async getEmployeePerformanceAnalytics(scope: TaskAccessScope): Promise<TaskPerformanceAnalyticsItem[]> {
     const db = getDb();
     const todayStr = getIstTodayIsoDate();
-    const empConds = [isNull(employees.deletedAt)];
-    if (!scope.isFullTaskAdmin && scope.ownEmployeeId) {
-      const visibleIds = scope.isDepartmentManager
-        ? Array.from(new Set([scope.ownEmployeeId, ...scope.teamEmployeeIds]))
-        : [scope.ownEmployeeId];
+    const empConds: SQL[] = [isNull(employees.deletedAt)];
+    if (!scope.isFullTaskAdmin) {
+      const visibleIds = Array.from(
+        new Set(
+          [scope.ownEmployeeId, ...(scope.isDepartmentManager ? scope.teamEmployeeIds : [])].filter(
+            (id): id is string => Boolean(id),
+          ),
+        ),
+      );
+      if (visibleIds.length === 0) {
+        return [];
+      }
       empConds.push(inArray(employees.id, visibleIds));
     }
 

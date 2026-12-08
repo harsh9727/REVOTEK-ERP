@@ -632,7 +632,7 @@ export const INITIAL_ROLES: RoleSeedDefinition[] = [
     isSystem: true,
     permissionCodes: [
       'hr.read', 'employees.read', 'tasks.read', 'tasks.update', 'tasks.field_execute', 'media.upload',
-      'documents.read', 'dms.read', 'dms.create',
+      'dms.read', 'dms.create',
       'attendance.read', 'attendance.create',
       'leave.read', 'leave.create', 'holidays.read', 'shifts.read',
       'employee_documents.read', 'employee_documents.create', 'performance.read',

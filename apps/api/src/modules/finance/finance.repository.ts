@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type {
   CreateExpenseCategoryInput,
   CreateExpenseInput,
@@ -42,6 +42,13 @@ import {
   toPaise,
 } from './finance.utils.js';
 
+export interface ExpenseAccessFilter {
+  userId: string;
+  fullAccess: boolean;
+  ownEmployeeId: string | null;
+  managedDepartmentIds: string[];
+}
+
 export const financeRepository = {
   async listExpenseCategories(): Promise<ExpenseCategoryItem[]> {
     const db = getDb();
@@ -73,16 +80,31 @@ export const financeRepository = {
     return created;
   },
 
-  async listExpenses(): Promise<ExpenseItem[]> {
-    const result = await this.listExpensesPaginated({ page: 1, pageSize: 200, sortOrder: 'desc' });
+  async listExpenses(accessFilter?: ExpenseAccessFilter): Promise<ExpenseItem[]> {
+    const result = await this.listExpensesPaginated(
+      { page: 1, pageSize: 200, sortOrder: 'desc' },
+      accessFilter,
+    );
     return result.items;
   },
 
   async listExpensesPaginated(
     query: FinanceListQuery,
+    accessFilter?: ExpenseAccessFilter,
   ): Promise<{ items: ExpenseItem[]; totalItems: number }> {
     const db = getDb();
     const conds: SQL[] = [isNull(expenses.deletedAt)];
+
+    if (accessFilter && !accessFilter.fullAccess) {
+      const accessOr: SQL[] = [eq(expenses.createdBy, accessFilter.userId)];
+      if (accessFilter.ownEmployeeId) {
+        accessOr.push(eq(expenses.employeeId, accessFilter.ownEmployeeId));
+      }
+      if (accessFilter.managedDepartmentIds.length > 0) {
+        accessOr.push(inArray(expenses.departmentId, accessFilter.managedDepartmentIds));
+      }
+      conds.push(or(...accessOr)!);
+    }
 
     if (query.status && query.status !== 'all') {
       conds.push(sql`${expenses.status}::text = ${query.status}`);
@@ -281,7 +303,7 @@ export const financeRepository = {
     });
   },
 
-  async submitExpense(id: string, actorUserId: string) {
+  async submitExpense(id: string, actorUserId: string, accessFilter?: ExpenseAccessFilter) {
     const settings = await ensureFinanceSeedDefaults();
     const db = getDb();
     return db.transaction(async (tx) => {
@@ -291,6 +313,15 @@ export const financeRepository = {
         .where(and(eq(expenses.id, id), isNull(expenses.deletedAt)))
         .limit(1);
       if (!existing) throw new NotFoundError('Expense not found');
+      if (accessFilter && !accessFilter.fullAccess) {
+        const isCreator = existing.createdBy === accessFilter.userId;
+        const isEmployeeOwner = Boolean(
+          accessFilter.ownEmployeeId && existing.employeeId === accessFilter.ownEmployeeId,
+        );
+        if (!isCreator && !isEmployeeOwner) {
+          throw new ForbiddenError('You can only submit your own expenses.');
+        }
+      }
       if (existing.status !== 'draft') {
         throw new ConflictError(`Only draft expenses can be submitted (current: '${existing.status}')`);
       }

@@ -1,11 +1,27 @@
-import { eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { getDb } from '../../db/index.js';
 import { departments, employees } from '../../db/schema/index.js';
 import { ForbiddenError } from '../../shared/errors/app-error.js';
 import type { AuthContext } from '../auth/auth.context.js';
 
-const FULL_HR_ROLES = new Set(['super_admin', 'admin', 'hr_manager', 'hr_executive']);
-const PAYROLL_ADMIN_ROLES = new Set(['super_admin', 'admin', 'hr_manager', 'accounts_manager']);
+const FULL_HR_ROLES = new Set([
+  'ceo_super_admin',
+  'super_admin',
+  'system_admin',
+  'admin',
+  'hr_manager',
+  'hr_executive',
+]);
+const PAYROLL_ADMIN_ROLES = new Set([
+  'ceo_super_admin',
+  'super_admin',
+  'system_admin',
+  'admin',
+  'hr_manager',
+  'finance_manager',
+  'accounts_manager',
+  'accountant',
+]);
 const MANAGER_ROLES = new Set(['department_manager', 'sales_manager', 'service_manager', 'store_manager']);
 
 export interface UserEmployeeScopeData {
@@ -34,7 +50,7 @@ export const hrScopeRepository = {
     const [own] = await db
       .select({ id: employees.id })
       .from(employees)
-      .where(eq(employees.userId, userId))
+      .where(and(eq(employees.userId, userId), isNull(employees.deletedAt)))
       .limit(1);
 
     if (!own) {
@@ -55,7 +71,7 @@ export const hrScopeRepository = {
     const teamRows = await db
       .select({ id: employees.id })
       .from(employees)
-      .where(teamCondition);
+      .where(and(teamCondition, isNull(employees.deletedAt)));
 
     const teamEmployeeIds = Array.from(new Set(teamRows.map((row) => row.id).filter((id) => id !== own.id)));
 
@@ -104,7 +120,13 @@ export async function resolveHrAccessScope(
     hasManagerRole || scopeData.teamEmployeeIds.length > 0 || scopeData.managedDepartmentIds.length > 0;
 
   const canViewSensitiveIdentity =
-    roleCodes.some((r) => FULL_HR_ROLES.has(r) || r === 'accounts_manager') ||
+    roleCodes.some(
+      (r) =>
+        FULL_HR_ROLES.has(r) ||
+        r === 'accounts_manager' ||
+        r === 'finance_manager' ||
+        r === 'accountant',
+    ) ||
     permissions.has('employee_documents.verify') ||
     permissions.has('employees.update');
 

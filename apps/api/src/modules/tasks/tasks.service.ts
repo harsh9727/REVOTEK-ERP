@@ -37,7 +37,7 @@ import {
   type UpdateServiceComplaintInput,
   type UpdateTaskInput,
 } from '@revotek/shared';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { hrScopeRepository } from '../hr/hr.scope.js';
 import { tasksAnalyticsRepository } from './tasks-analytics.repository.js';
@@ -346,8 +346,12 @@ export const tasksService = {
     await tasksRepository.removeDependency(taskId, depId);
   },
 
-  async listSchedules(filters: { fromDate?: string; toDate?: string; employeeId?: string }) {
-    return tasksFieldRepository.listSchedules(filters);
+  async listSchedules(
+    filters: { fromDate?: string; toDate?: string; employeeId?: string },
+    auth?: AuthContext,
+  ) {
+    const scope = auth ? await resolveTaskAccessScope(auth) : undefined;
+    return tasksFieldRepository.listSchedules(filters, scope);
   },
 
   async scheduleTask(taskId: string, input: ScheduleTaskInput, meta: ActorMeta) {
@@ -476,10 +480,18 @@ export const tasksService = {
 
   async addProgressUpdate(taskId: string, input: ProgressUpdateInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
-    const empScope = await hrScopeRepository.findUserEmployeeScope(meta.actorUserId);
+    const scope = await resolveTaskAccessScope(meta.auth);
+    assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
+    if (['verified', 'cancelled'].includes(detail.status)) {
+      throw new ConflictError(`Cannot log progress for a ${detail.status} task.`);
+    }
+    const actorEmployeeId = scope.ownEmployeeId ?? (scope.isFullTaskAdmin ? detail.assignees[0]?.employeeId ?? null : null);
+    if (!scope.isFullTaskAdmin && !scope.ownEmployeeId) {
+      throw new ForbiddenError('No linked employee profile found for progress update.');
+    }
     const created = await tasksFieldRepository.addProgressUpdate(
       taskId,
-      empScope.ownEmployeeId ?? detail.assignees[0]?.employeeId ?? null,
+      actorEmployeeId,
       input,
       meta.actorUserId,
     );
@@ -496,11 +508,19 @@ export const tasksService = {
 
   async completeWork(taskId: string, input: CompleteWorkInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
-    const empScope = await hrScopeRepository.findUserEmployeeScope(meta.actorUserId);
+    const scope = await resolveTaskAccessScope(meta.auth);
+    assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
+    if (['completed', 'submitted_for_review', 'approved', 'verified', 'cancelled'].includes(detail.status)) {
+      throw new ConflictError(`Work cannot be completed from '${detail.status}' status.`);
+    }
+    const actorEmployeeId = scope.ownEmployeeId ?? (scope.isFullTaskAdmin ? detail.assignees[0]?.employeeId ?? null : null);
+    if (!scope.isFullTaskAdmin && !scope.ownEmployeeId) {
+      throw new ForbiddenError('No linked employee profile found for completing work.');
+    }
     await tasksRepository.assertReadyForCompletionOrStart(taskId, 'completed');
     await tasksFieldRepository.completeWork(
       taskId,
-      empScope.ownEmployeeId ?? detail.assignees[0]?.employeeId ?? null,
+      actorEmployeeId,
       input,
       detail.status,
       meta.actorUserId,
@@ -531,7 +551,12 @@ export const tasksService = {
     input: CustomerConfirmationInput,
     meta: ActorMeta,
   ) {
-    await this.getTaskDetail(taskId, meta.auth);
+    const detail = await this.getTaskDetail(taskId, meta.auth);
+    const scope = await resolveTaskAccessScope(meta.auth);
+    assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
+    if (['verified', 'cancelled'].includes(detail.status)) {
+      throw new ConflictError(`Customer confirmation cannot be recorded for a ${detail.status} task.`);
+    }
     const created = await tasksFieldRepository.recordCustomerConfirmation(
       taskId,
       input,
@@ -555,8 +580,12 @@ export const tasksService = {
 
   async siteCheckOut(taskId: string, input: SiteCheckOutInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
-    const empScope = await hrScopeRepository.findUserEmployeeScope(meta.actorUserId);
-    const employeeId = empScope.ownEmployeeId ?? detail.assignees[0]?.employeeId;
+    const scope = await resolveTaskAccessScope(meta.auth);
+    assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
+    if (['verified', 'cancelled'].includes(detail.status)) {
+      throw new ConflictError(`Site check-out is not allowed for a ${detail.status} task.`);
+    }
+    const employeeId = scope.ownEmployeeId ?? (scope.isFullTaskAdmin ? detail.assignees[0]?.employeeId : undefined);
     if (!employeeId) throw new BadRequestError('No employee linked for site check-out.');
     const visit = await tasksFieldRepository.siteCheckOut(taskId, employeeId, input);
     await recordTaskAuditEntry({
@@ -587,11 +616,18 @@ export const tasksService = {
   },
 
   async updateChecklistItem(itemId: string, input: UpdateChecklistItemInput, meta: ActorMeta) {
-    const empScope = await hrScopeRepository.findUserEmployeeScope(meta.actorUserId);
+    const ctx = await tasksFieldRepository.findChecklistItemTaskContext(itemId);
+    if (!ctx) throw new NotFoundError('Checklist item not found.');
+    if (['verified', 'cancelled'].includes(ctx.taskStatus)) {
+      throw new ConflictError(`Checklist items cannot be edited on a ${ctx.taskStatus} task.`);
+    }
+    const detail = await this.getTaskDetail(ctx.taskId, meta.auth);
+    const scope = await resolveTaskAccessScope(meta.auth);
+    assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
     const res = await tasksFieldRepository.updateChecklistItem(
       itemId,
       input,
-      empScope.ownEmployeeId,
+      scope.ownEmployeeId,
     );
     await recordTaskAuditEntry({
       taskId: res.taskId,
@@ -607,10 +643,14 @@ export const tasksService = {
 
   async requestMaterial(taskId: string, input: RequestTaskMaterialInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
-    const empScope = await hrScopeRepository.findUserEmployeeScope(meta.actorUserId);
+    const scope = await resolveTaskAccessScope(meta.auth);
+    assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
+    if (['verified', 'cancelled'].includes(detail.status)) {
+      throw new ConflictError(`Materials cannot be requested for a ${detail.status} task.`);
+    }
     const created = await tasksFieldRepository.requestMaterial(
       taskId,
-      empScope.ownEmployeeId,
+      scope.ownEmployeeId,
       input,
       meta.actorUserId,
     );
@@ -674,6 +714,11 @@ export const tasksService = {
     input: ConsumeReturnMaterialInput,
     meta: ActorMeta,
   ) {
+    const ctx = await tasksFieldRepository.findMaterialRequestTaskContext(requestId);
+    if (!ctx) throw new NotFoundError('Material request not found.');
+    const detail = await this.getTaskDetail(ctx.taskId, meta.auth);
+    const scope = await resolveTaskAccessScope(meta.auth);
+    assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
     const updated = await tasksFieldRepository.consumeAndReturnMaterial(
       requestId,
       input,
@@ -724,8 +769,9 @@ export const tasksService = {
     return tasksFieldRepository.generateDueRecurringAndAmcTasks(meta.actorUserId);
   },
 
-  async listComplaints() {
-    return tasksFieldRepository.listComplaints();
+  async listComplaints(auth?: AuthContext) {
+    const scope = auth ? await resolveTaskAccessScope(auth) : undefined;
+    return tasksFieldRepository.listComplaints(scope);
   },
 
   async createComplaint(input: CreateServiceComplaintInput, meta: ActorMeta) {

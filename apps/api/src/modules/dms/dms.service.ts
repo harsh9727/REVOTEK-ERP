@@ -531,6 +531,9 @@ export const dmsService = {
   },
 
   async revokePermission(permId: string, auth: AuthContext, meta: DmsActorMeta) {
+    const existing = await dmsOpsRepository.findPermissionById(permId);
+    if (!existing) throw new NotFoundError('Permission grant not found');
+    await authorizeDoc(existing.documentId, auth, 'share');
     const perm = await dmsOpsRepository.revokePermission(permId, auth.user.id);
     await recordDmsActivity({
       documentId: perm.documentId,
@@ -581,6 +584,9 @@ export const dmsService = {
   },
 
   async revokeShare(shareId: string, auth: AuthContext, meta: DmsActorMeta) {
+    const existing = await dmsOpsRepository.findShareById(shareId);
+    if (!existing) throw new NotFoundError('Share record not found');
+    await authorizeDoc(existing.documentId, auth, 'share');
     const share = await dmsOpsRepository.revokeShare(shareId, auth.user.id);
     await recordDmsActivity({
       documentId: share.documentId,

@@ -572,6 +572,16 @@ export const dmsOpsRepository = {
     return perm!;
   },
 
+  async findPermissionById(permId: string) {
+    const db = getDb();
+    const [perm] = await db
+      .select()
+      .from(dmsDocumentPermissions)
+      .where(eq(dmsDocumentPermissions.id, permId))
+      .limit(1);
+    return perm ?? null;
+  },
+
   async revokePermission(permId: string, actorUserId: string) {
     const db = getDb();
     const [perm] = await db
@@ -621,6 +631,16 @@ export const dmsOpsRepository = {
       .returning();
 
     return { share: share!, externalToken: rawToken };
+  },
+
+  async findShareById(shareId: string) {
+    const db = getDb();
+    const [share] = await db
+      .select()
+      .from(dmsDocumentShares)
+      .where(eq(dmsDocumentShares.id, shareId))
+      .limit(1);
+    return share ?? null;
   },
 
   async revokeShare(shareId: string, actorUserId: string) {

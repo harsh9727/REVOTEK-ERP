@@ -110,6 +110,8 @@ export const attendanceService = {
     const existing = await attendanceRepository.findShiftChangeRequestById(requestId);
     if (!existing) throw new NotFoundError('Shift change request not found.');
     if (auth) {
+      const scope = await resolveHrAccessScope(auth);
+      assertReadableEmployee(scope, existing.employeeId);
       const emp = await hrRepository.findEmployeeById(existing.employeeId);
       assertNotSelfApproval(auth, emp?.userId, 'shift change request');
     }
@@ -262,6 +264,8 @@ export const attendanceService = {
     const existing = await attendanceRepository.findAttendanceById(recordId);
     if (!existing) throw new NotFoundError('Attendance record not found.');
     if (auth) {
+      const scope = await resolveHrAccessScope(auth);
+      assertReadableEmployee(scope, existing.employeeId);
       const emp = await hrRepository.findEmployeeById(existing.employeeId);
       assertNotSelfApproval(auth, emp?.userId, 'attendance correction');
     }
@@ -333,6 +337,8 @@ export const attendanceService = {
     const existing = await attendanceRepository.findCorrectionRequestById(requestId);
     if (!existing) throw new NotFoundError('Attendance correction request not found.');
     if (auth) {
+      const scope = await resolveHrAccessScope(auth);
+      assertReadableEmployee(scope, existing.employeeId);
       const emp = await hrRepository.findEmployeeById(existing.employeeId);
       assertNotSelfApproval(auth, emp?.userId, 'attendance correction');
     }
@@ -461,8 +467,16 @@ export const attendanceService = {
       const emp = await hrRepository.findEmployeeById(existing.employeeId);
       assertNotSelfApproval(auth, emp?.userId, 'leave request');
       const scope = await resolveHrAccessScope(auth);
-      managerOnlyStage =
-        !scope.isFullHrAdmin && scope.isManager && existing.approvalStage === 'submitted';
+      assertReadableEmployee(scope, existing.employeeId);
+      if (!scope.isFullHrAdmin) {
+        if (!scope.isManager) {
+          throw new ForbiddenError('Only authorized managers or HR administrators can review leave requests.');
+        }
+        if (existing.approvalStage !== 'submitted') {
+          throw new ForbiddenError('Only HR administrators can complete final approval on manager-approved leave requests.');
+        }
+        managerOnlyStage = true;
+      }
     }
 
     const updated = await attendanceRepository.reviewLeaveRequest(

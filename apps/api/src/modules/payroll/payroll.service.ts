@@ -23,11 +23,15 @@ interface ActorMeta {
 function canReadAllPayslips(auth: AuthContext): boolean {
   const roleCodes = new Set(auth.roles.map((r) => r.code));
   return (
+    roleCodes.has('ceo_super_admin') ||
     roleCodes.has('super_admin') ||
+    roleCodes.has('system_admin') ||
     roleCodes.has('admin') ||
+    roleCodes.has('finance_manager') ||
     roleCodes.has('accountant') ||
     roleCodes.has('accounts_manager') ||
     roleCodes.has('hr_manager') ||
+    auth.permissions.includes('*') ||
     auth.permissions.includes('payroll.read') ||
     auth.permissions.includes('payroll.approve')
   );

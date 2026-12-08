@@ -166,6 +166,7 @@ export async function removeDependencyController(req: Request, res: Response, ne
 
 export async function listSchedulesController(req: Request, res: Response, next: NextFunction) {
   try {
+    const meta = getActorMeta(req);
     const q = z
       .object({
         fromDate: z.string().optional(),
@@ -173,7 +174,7 @@ export async function listSchedulesController(req: Request, res: Response, next:
         employeeId: z.string().uuid().optional(),
       })
       .parse(req.query);
-    sendSuccess(req, res, await tasksService.listSchedules(q));
+    sendSuccess(req, res, await tasksService.listSchedules(q, meta.auth));
   } catch (err) {
     next(err);
   }
@@ -397,7 +398,8 @@ export async function runRecurringRulesController(req: Request, res: Response, n
 
 export async function listComplaintsController(req: Request, res: Response, next: NextFunction) {
   try {
-    sendSuccess(req, res, await tasksService.listComplaints());
+    const meta = getActorMeta(req);
+    sendSuccess(req, res, await tasksService.listComplaints(meta.auth));
   } catch (err) {
     next(err);
   }

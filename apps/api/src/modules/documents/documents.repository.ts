@@ -74,9 +74,23 @@ export function calculateDocumentLineTotals(
   };
 }
 
+export interface DocumentListScopeFilter {
+  userId: string;
+  isFullAccess: boolean;
+  isTechnicianOnly: boolean;
+  ownEmployeeId: string | null;
+  allowedCustomerIds: string[] | null;
+}
+
+export type CommercialDocumentRecord = CommercialDocumentItem & {
+  salesEmployeeId?: string | null;
+  createdBy?: string | null;
+};
+
 export const documentsRepository = {
   async list(
     query: ListCommercialDocumentsQuery,
+    scope?: DocumentListScopeFilter,
   ): Promise<{ items: CommercialDocumentItem[]; totalItems: number }> {
     const db = getDb();
     const conditions: SQL[] = [isNull(commercialDocuments.deletedAt)];
@@ -103,6 +117,30 @@ export const documentsRepository = {
         ilike(customers.companyName, pattern),
       );
       if (cond) conditions.push(cond);
+    }
+
+    if (scope && !scope.isFullAccess) {
+      if (scope.isTechnicianOnly) {
+        conditions.push(inArray(commercialDocuments.documentType, ['work_order', 'service_report']));
+        const techOr: SQL[] = [eq(commercialDocuments.createdBy, scope.userId)];
+        if (scope.allowedCustomerIds && scope.allowedCustomerIds.length > 0) {
+          techOr.push(inArray(commercialDocuments.customerId, scope.allowedCustomerIds));
+        }
+        conditions.push(or(...techOr)!);
+      } else {
+        const accessOr: SQL[] = [
+          eq(commercialDocuments.createdBy, scope.userId),
+          eq(customers.createdBy, scope.userId),
+        ];
+        if (scope.ownEmployeeId) {
+          accessOr.push(eq(commercialDocuments.salesEmployeeId, scope.ownEmployeeId));
+          accessOr.push(eq(customers.accountManagerEmployeeId, scope.ownEmployeeId));
+        }
+        if (scope.allowedCustomerIds && scope.allowedCustomerIds.length > 0) {
+          accessOr.push(inArray(commercialDocuments.customerId, scope.allowedCustomerIds));
+        }
+        conditions.push(or(...accessOr)!);
+      }
     }
 
     const whereClause = and(...conditions);
@@ -183,7 +221,7 @@ export const documentsRepository = {
     };
   },
 
-  async findById(id: string): Promise<CommercialDocumentItem | null> {
+  async findById(id: string): Promise<CommercialDocumentRecord | null> {
     const db = getDb();
     const [row] = await db
       .select({
@@ -200,6 +238,7 @@ export const documentsRepository = {
         amcOpportunityId: commercialDocuments.amcOpportunityId,
         amcContractId: commercialDocuments.amcContractId,
         salesEmployeeId: commercialDocuments.salesEmployeeId,
+        createdBy: commercialDocuments.createdBy,
         issueDate: commercialDocuments.issueDate,
         dueDate: commercialDocuments.dueDate,
         validUntil: commercialDocuments.validUntil,

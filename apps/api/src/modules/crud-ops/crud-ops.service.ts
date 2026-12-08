@@ -93,10 +93,12 @@ import {
   resolveCrmAccessScope,
 } from '../crm/crm.scope.js';
 import {
+  assertCanAccessCustomerId,
   assertCanAccessCustomerRecord,
   recordCustomerActivity,
   resolveCustomerAccessScope,
 } from '../customers/customers.scope.js';
+import { assertCanAccessCommercialDocument } from '../documents/documents.service.js';
 import { assertReadableEmployee, assertSelfOrHr, resolveHrAccessScope } from '../hr/hr.scope.js';
 
 export interface CrudActorMeta {
@@ -417,6 +419,10 @@ export const crudOpsService = {
       .where(eq(employeeExits.id, exitId))
       .limit(1);
     if (!existing) throw new NotFoundError('Exit record not found.');
+    if (meta.auth) {
+      const scope = await resolveHrAccessScope(meta.auth);
+      assertSelfOrHr(scope, existing.employeeId);
+    }
     if (existing.status !== 'submitted' && existing.status !== 'withdrawn') {
       throw new ConflictError(
         `Exit request in '${existing.status}' status cannot be deleted to preserve separation history.`,
@@ -797,6 +803,23 @@ export const crudOpsService = {
       .where(eq(leadFollowUps.id, followUpId))
       .limit(1);
     if (!existing) throw new NotFoundError('Follow-up record not found.');
+    if (meta.auth) {
+      const crmScope = await resolveCrmAccessScope(meta.auth);
+      const [parentLead] = existing.leadId
+        ? await db
+            .select({
+              createdBy: leads.createdBy,
+              assignedEmployeeId: leads.assignedEmployeeId,
+            })
+            .from(leads)
+            .where(eq(leads.id, existing.leadId))
+            .limit(1)
+        : [undefined];
+      assertCanAccessCrmRecord(crmScope, {
+        createdBy: parentLead?.createdBy ?? existing.createdBy,
+        assignedEmployeeId: parentLead?.assignedEmployeeId ?? existing.assignedEmployeeId,
+      });
+    }
     const [updated] = await db
       .update(leadFollowUps)
       .set({
@@ -836,6 +859,23 @@ export const crudOpsService = {
       .where(eq(leadFollowUps.id, followUpId))
       .limit(1);
     if (!existing) throw new NotFoundError('Follow-up record not found.');
+    if (meta.auth) {
+      const crmScope = await resolveCrmAccessScope(meta.auth);
+      const [parentLead] = existing.leadId
+        ? await db
+            .select({
+              createdBy: leads.createdBy,
+              assignedEmployeeId: leads.assignedEmployeeId,
+            })
+            .from(leads)
+            .where(eq(leads.id, existing.leadId))
+            .limit(1)
+        : [undefined];
+      assertCanAccessCrmRecord(crmScope, {
+        createdBy: parentLead?.createdBy ?? existing.createdBy,
+        assignedEmployeeId: parentLead?.assignedEmployeeId ?? existing.assignedEmployeeId,
+      });
+    }
     await db.delete(leadFollowUps).where(eq(leadFollowUps.id, followUpId));
     await recordAuditEvent({
       ...meta,
@@ -953,7 +993,7 @@ export const crudOpsService = {
 
   async safeDeleteCustomer(customerId: string, meta: CrudActorMeta) {
     const db = getDb();
-    const existing = await this.getCustomerById(customerId);
+    const existing = await this.getCustomerById(customerId, meta.auth);
     const [siteCount] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(sites)
@@ -1002,6 +1042,13 @@ export const crudOpsService = {
       .limit(1);
     if (!existing) throw new NotFoundError('Customer contact not found.');
     const targetCustomerId = input.customerId ?? existing.customerId;
+    if (meta.auth) {
+      const custScope = await resolveCustomerAccessScope(meta.auth);
+      await assertCanAccessCustomerId(custScope, existing.customerId);
+      if (input.customerId && input.customerId !== existing.customerId) {
+        await assertCanAccessCustomerId(custScope, input.customerId);
+      }
+    }
     const updated = await db.transaction(async (tx) => {
       if (input.isPrimary === true) {
         await tx
@@ -1059,6 +1106,10 @@ export const crudOpsService = {
       .where(eq(customerContacts.id, contactId))
       .limit(1);
     if (!existing) throw new NotFoundError('Customer contact not found.');
+    if (meta.auth) {
+      const custScope = await resolveCustomerAccessScope(meta.auth);
+      await assertCanAccessCustomerId(custScope, existing.customerId);
+    }
     await db.delete(customerContacts).where(eq(customerContacts.id, contactId));
     await recordAuditEvent({
       ...meta,
@@ -1074,6 +1125,13 @@ export const crudOpsService = {
     const db = getDb();
     const [existing] = await db.select().from(sites).where(eq(sites.id, siteId)).limit(1);
     if (!existing || existing.deletedAt) throw new NotFoundError('Site not found.');
+    if (meta.auth) {
+      const custScope = await resolveCustomerAccessScope(meta.auth);
+      await assertCanAccessCustomerId(custScope, existing.customerId);
+      if (input.customerId && input.customerId !== existing.customerId) {
+        await assertCanAccessCustomerId(custScope, input.customerId);
+      }
+    }
     const [updated] = await db
       .update(sites)
       .set({
@@ -1112,6 +1170,10 @@ export const crudOpsService = {
     const db = getDb();
     const [existing] = await db.select().from(sites).where(eq(sites.id, siteId)).limit(1);
     if (!existing || existing.deletedAt) throw new NotFoundError('Site not found.');
+    if (meta.auth) {
+      const custScope = await resolveCustomerAccessScope(meta.auth);
+      await assertCanAccessCustomerId(custScope, existing.customerId);
+    }
     const [liftCount] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(elevators)
@@ -1149,6 +1211,27 @@ export const crudOpsService = {
     const db = getDb();
     const [existing] = await db.select().from(elevators).where(eq(elevators.id, elevatorId)).limit(1);
     if (!existing || existing.deletedAt) throw new NotFoundError('Elevator not found.');
+    if (meta.auth) {
+      const custScope = await resolveCustomerAccessScope(meta.auth);
+      const [siteRow] = await db
+        .select({ customerId: sites.customerId })
+        .from(sites)
+        .where(eq(sites.id, existing.siteId))
+        .limit(1);
+      if (siteRow) {
+        await assertCanAccessCustomerId(custScope, siteRow.customerId);
+      }
+      if (input.siteId && input.siteId !== existing.siteId) {
+        const [targetSite] = await db
+          .select({ customerId: sites.customerId })
+          .from(sites)
+          .where(eq(sites.id, input.siteId))
+          .limit(1);
+        if (targetSite) {
+          await assertCanAccessCustomerId(custScope, targetSite.customerId);
+        }
+      }
+    }
     const [updated] = await db
       .update(elevators)
       .set({
@@ -1195,6 +1278,17 @@ export const crudOpsService = {
     const db = getDb();
     const [existing] = await db.select().from(elevators).where(eq(elevators.id, elevatorId)).limit(1);
     if (!existing || existing.deletedAt) throw new NotFoundError('Elevator not found.');
+    if (meta.auth) {
+      const custScope = await resolveCustomerAccessScope(meta.auth);
+      const [siteRow] = await db
+        .select({ customerId: sites.customerId })
+        .from(sites)
+        .where(eq(sites.id, existing.siteId))
+        .limit(1);
+      if (siteRow) {
+        await assertCanAccessCustomerId(custScope, siteRow.customerId);
+      }
+    }
     const [histCount] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(elevatorServiceHistory)
@@ -1240,6 +1334,18 @@ export const crudOpsService = {
       .where(eq(elevatorServiceHistory.id, historyId))
       .limit(1);
     if (!existing) throw new NotFoundError('Service history record not found.');
+    if (meta.auth) {
+      const custScope = await resolveCustomerAccessScope(meta.auth);
+      const [elevSite] = await db
+        .select({ customerId: sites.customerId })
+        .from(elevators)
+        .innerJoin(sites, eq(elevators.siteId, sites.id))
+        .where(eq(elevators.id, existing.elevatorId))
+        .limit(1);
+      if (elevSite) {
+        await assertCanAccessCustomerId(custScope, elevSite.customerId);
+      }
+    }
     const [updated] = await db
       .update(elevatorServiceHistory)
       .set({
@@ -1896,6 +2002,9 @@ export const crudOpsService = {
       .where(eq(commercialDocuments.id, documentId))
       .limit(1);
     if (!existing || existing.deletedAt) throw new NotFoundError('Document not found.');
+    if (meta.auth) {
+      await assertCanAccessCommercialDocument(meta.auth, existing, 'write');
+    }
     if (existing.status !== 'draft') {
       throw new ConflictError(
         `Document '${existing.documentNumber}' in '${existing.status}' status cannot be deleted to preserve financial and customer audit history.`,

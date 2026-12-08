@@ -33,9 +33,12 @@ function getActorMeta(req: Request) {
 
 export function createUploadSignatureController(req: Request, res: Response, next: NextFunction): void {
   try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
     const input = mediaSignatureRequestSchema.parse(req.body);
-    const signature = mediaService.createUploadSignature(input);
-    sendSuccess(req, res, signature);
+    Promise.resolve(mediaService.createUploadSignature(input, auth))
+      .then((signature) => sendSuccess(req, res, signature))
+      .catch(next);
   } catch (err) {
     next(err);
   }
@@ -47,8 +50,10 @@ export async function registerMediaAssetController(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
     const input = confirmMediaUploadSchema.parse(req.body);
-    const asset = await mediaService.registerUploadedAsset(input, getActorMeta(req));
+    const asset = await mediaService.registerUploadedAsset(input, getActorMeta(req), auth);
     sendSuccess(req, res, asset, 201);
   } catch (err) {
     next(err);

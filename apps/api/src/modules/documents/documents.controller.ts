@@ -29,8 +29,9 @@ function getActorMeta(req: Request) {
 
 export async function listDocumentsController(req: Request, res: Response, next: NextFunction) {
   try {
+    const { auth } = getActorMeta(req);
     const query = listCommercialDocumentsQuerySchema.parse(req.query);
-    const result = await documentsService.listDocuments(query);
+    const result = await documentsService.listDocuments(query, auth);
     sendSuccess(req, res, result.items, 200, result.pagination);
   } catch (err) {
     next(err);
@@ -39,8 +40,9 @@ export async function listDocumentsController(req: Request, res: Response, next:
 
 export async function getDocumentController(req: Request, res: Response, next: NextFunction) {
   try {
+    const { auth } = getActorMeta(req);
     const { documentId } = docIdSchema.parse(req.params);
-    sendSuccess(req, res, await documentsService.getDocument(documentId));
+    sendSuccess(req, res, await documentsService.getDocument(documentId, auth));
   } catch (err) {
     next(err);
   }
@@ -48,9 +50,9 @@ export async function getDocumentController(req: Request, res: Response, next: N
 
 export async function createDocumentController(req: Request, res: Response, next: NextFunction) {
   try {
-    const { meta } = getActorMeta(req);
+    const { auth, meta } = getActorMeta(req);
     const input = createCommercialDocumentSchema.parse(req.body);
-    sendSuccess(req, res, await documentsService.createDocument(input, meta), 201);
+    sendSuccess(req, res, await documentsService.createDocument(input, meta, auth), 201);
   } catch (err) {
     next(err);
   }
@@ -58,10 +60,10 @@ export async function createDocumentController(req: Request, res: Response, next
 
 export async function updateDocumentController(req: Request, res: Response, next: NextFunction) {
   try {
-    const { meta } = getActorMeta(req);
+    const { auth, meta } = getActorMeta(req);
     const { documentId } = docIdSchema.parse(req.params);
     const input = updateCommercialDocumentSchema.parse(req.body);
-    sendSuccess(req, res, await documentsService.updateDraftDocument(documentId, input, meta));
+    sendSuccess(req, res, await documentsService.updateDraftDocument(documentId, input, meta, auth));
   } catch (err) {
     next(err);
   }
@@ -88,8 +90,9 @@ export async function downloadDocumentPdfController(
   next: NextFunction,
 ) {
   try {
+    const { auth } = getActorMeta(req);
     const { documentId } = docIdSchema.parse(req.params);
-    const { filename, buffer } = await documentsService.generatePdf(documentId);
+    const { filename, buffer } = await documentsService.generatePdf(documentId, auth);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(buffer);

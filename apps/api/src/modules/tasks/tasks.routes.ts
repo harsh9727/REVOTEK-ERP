@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAnyPermission, requireAuth, requirePermission } from '../../middleware/auth.js';
 import {
   addDependencyController,
   addTaskAttachmentController,
@@ -109,7 +109,7 @@ export function createTasksRouter(): Router {
   router.post('/:taskId/comments', requirePermission('tasks.update'), addTaskCommentController);
   router.post('/:taskId/attachments', requirePermission('tasks.update'), addTaskAttachmentController);
   router.get('/:taskId/audit-logs', requirePermission('tasks.read'), getTaskAuditLogsController);
-  router.post('/:taskId/archive', requirePermission('tasks.update'), archiveTaskController);
+  router.post('/:taskId/archive', requireAnyPermission(['tasks.delete', 'tasks.approve', 'tasks.dispatch']), archiveTaskController);
 
   return router;
 }

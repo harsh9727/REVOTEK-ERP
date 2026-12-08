@@ -17,6 +17,8 @@ import type {
   RecordSupplierPaymentInput,
   UpdateFinanceSettingsInput,
 } from '@revotek/shared';
+import type { AuthContext } from '../auth/auth.context.js';
+import { hrScopeRepository } from '../hr/hr.scope.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { financeAccountingRepository } from './finance-accounting.repository.js';
@@ -25,12 +27,33 @@ import { financeInvoicesRepository } from './finance-invoices.repository.js';
 import { financeOpsRepository } from './finance-ops.repository.js';
 import { financePlanningRepository } from './finance-planning.repository.js';
 import { ensureFinanceSeedDefaults, updateFinanceSettings } from './finance-seed.helper.js';
-import { financeRepository } from './finance.repository.js';
+import { financeRepository, type ExpenseAccessFilter } from './finance.repository.js';
+import { resolveFinanceScope } from './finance.scope.js';
 
 interface ActorMeta {
   actorUserId: string;
   ipAddress: string | null;
   requestId: string;
+}
+
+async function resolveExpenseAccessFilter(auth?: AuthContext): Promise<ExpenseAccessFilter | undefined> {
+  if (!auth) return undefined;
+  const scope = resolveFinanceScope(auth);
+  if (scope.hasFullExpenseRead) {
+    return {
+      userId: auth.user.id,
+      fullAccess: true,
+      ownEmployeeId: null,
+      managedDepartmentIds: [],
+    };
+  }
+  const empScope = await hrScopeRepository.findUserEmployeeScope(auth.user.id);
+  return {
+    userId: auth.user.id,
+    fullAccess: false,
+    ownEmployeeId: empScope.ownEmployeeId,
+    managedDepartmentIds: empScope.managedDepartmentIds,
+  };
 }
 
 export const financeService = {
@@ -59,8 +82,14 @@ export const financeService = {
   createExpenseCategory: (input: CreateExpenseCategoryInput, meta: ActorMeta) =>
     financeRepository.createExpenseCategory(input, meta.actorUserId),
 
-  listExpenses: () => financeRepository.listExpenses(),
-  listExpensesPaginated: (query: FinanceListQuery) => financeRepository.listExpensesPaginated(query),
+  async listExpenses(auth?: AuthContext) {
+    const accessFilter = await resolveExpenseAccessFilter(auth);
+    return financeRepository.listExpenses(accessFilter);
+  },
+  async listExpensesPaginated(query: FinanceListQuery, auth?: AuthContext) {
+    const accessFilter = await resolveExpenseAccessFilter(auth);
+    return financeRepository.listExpensesPaginated(query, accessFilter);
+  },
   async createExpense(input: CreateExpenseInput, meta: ActorMeta) {
     const created = await financeRepository.createExpense(input, meta.actorUserId);
     await recordAuditEvent({
@@ -75,8 +104,9 @@ export const financeService = {
     return created;
   },
 
-  async submitExpense(id: string, meta: ActorMeta) {
-    const updated = await financeRepository.submitExpense(id, meta.actorUserId);
+  async submitExpense(id: string, meta: ActorMeta, auth?: AuthContext) {
+    const accessFilter = await resolveExpenseAccessFilter(auth);
+    const updated = await financeRepository.submitExpense(id, meta.actorUserId, accessFilter);
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
       action: 'finance.expense_submit',

@@ -43,7 +43,7 @@ export const authRepository = {
       })
       .from(userRoles)
       .innerJoin(roles, eq(userRoles.roleId, roles.id))
-      .where(and(eq(userRoles.userId, userId), eq(roles.isActive, true)));
+      .where(and(eq(userRoles.userId, userId), eq(roles.isActive, true), isNull(roles.deletedAt)));
 
     if (userRoleRows.length === 0) {
       return { roles: [], permissions: [] as string[] };
@@ -84,6 +84,7 @@ export const authRepository = {
     const [row] = await db
       .select({
         sessionId: userSessions.id,
+        sessionCreatedAt: userSessions.createdAt,
         sessionLastSeenAt: userSessions.lastSeenAt,
         csrfToken: userSessions.csrfToken,
         userId: users.id,
@@ -93,6 +94,7 @@ export const authRepository = {
         status: users.status,
         mustChangePassword: users.mustChangePassword,
         lastLoginAt: users.lastLoginAt,
+        passwordChangedAt: users.passwordChangedAt,
       })
       .from(userSessions)
       .innerJoin(users, eq(userSessions.userId, users.id))
@@ -107,6 +109,13 @@ export const authRepository = {
       .limit(1);
 
     if (!row) return null;
+    if (
+      row.passwordChangedAt &&
+      row.sessionCreatedAt &&
+      row.sessionCreatedAt < row.passwordChangedAt
+    ) {
+      return null;
+    }
 
     const { roles: userRoleRows, permissions: userPerms } =
       await this.getUserRolesAndPermissions(row.userId);
@@ -180,12 +189,14 @@ export const authRepository = {
 
   async updateUserPassword(userId: string, passwordHash: string): Promise<void> {
     const db = getDb();
+    const now = new Date();
     await db
       .update(users)
       .set({
         passwordHash,
         mustChangePassword: false,
-        updatedAt: new Date(),
+        passwordChangedAt: now,
+        updatedAt: now,
       })
       .where(eq(users.id, userId));
   },
@@ -432,6 +443,7 @@ export const authRepository = {
         .set({
           passwordHash: input.passwordHash,
           mustChangePassword: false,
+          passwordChangedAt: now,
           failedLoginAttempts: 0,
           lockedUntil: null,
           updatedAt: now,

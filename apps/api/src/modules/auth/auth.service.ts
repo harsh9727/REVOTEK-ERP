@@ -411,6 +411,8 @@ export const authService = {
       throw new BadRequestError('This password reset session is invalid or has expired.');
     }
 
+    await adminSecurityService.assertPasswordMeetsPolicy(input.newPassword);
+
     const nextHash = await hashPassword(input.newPassword);
     const completed = await authRepository.completePasswordReset({
       tokenId: record.tokenId,
