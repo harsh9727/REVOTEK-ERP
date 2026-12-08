@@ -321,6 +321,7 @@ export const listAmcVisitsQuerySchema = paginationQuerySchema.extend({
   overdueOnly: z.coerce.boolean().default(false),
   fromDate: optionalIsoDateSchema,
   toDate: optionalIsoDateSchema,
+  updatedAfter: z.string().datetime({ offset: true }).optional(),
 });
 export type ListAmcVisitsQuery = z.infer<typeof listAmcVisitsQuerySchema>;
 

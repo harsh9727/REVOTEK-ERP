@@ -20,6 +20,8 @@ import {
   getCustomerDashboardController,
   getCustomerReportsController,
   getCustomerSettingsController,
+  getElevatorDetailController,
+  getSiteDetailController,
   listAddressesController,
   listContactsController,
   listCustomerActivityController,
@@ -108,12 +110,22 @@ export function createCustomersRouter(): Router {
 
   // Sites & Buildings
   router.get('/sites', requirePermission('sites.read'), listSitesController);
+  router.get(
+    '/sites/:siteId',
+    requireAnyPermission(['sites.read', 'tasks.read', 'amc.read']),
+    getSiteDetailController,
+  );
   router.post('/sites', requirePermission('sites.create'), createSiteController);
   router.post('/sites/:siteId/archive', requireAnyPermission(['sites.delete', 'sites.update']), archiveSiteController);
   router.post('/sites/:siteId/restore', requireAnyPermission(['customers.restore', 'sites.update']), restoreSiteController);
 
   // Elevators & Service History
   router.get('/elevators', requirePermission('elevators.read'), listElevatorsController);
+  router.get(
+    '/elevators/:elevatorId',
+    requireAnyPermission(['elevators.read', 'tasks.read', 'amc.read']),
+    getElevatorDetailController,
+  );
   router.post('/elevators', requirePermission('elevators.create'), createElevatorController);
   router.get('/service-history', requirePermission('elevators.read'), listServiceHistoryController);
   router.post('/service-history', requirePermission('elevators.create'), createServiceHistoryController);

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAnyPermission, requireAuth, requirePermission } from '../../middleware/auth.js';
+import { withMobileIdempotency } from '../../middleware/idempotency.js';
 import {
   addDependencyController,
   addTaskAttachmentController,
@@ -17,6 +18,7 @@ import {
   createTaskController,
   createTeamController,
   customerConfirmationController,
+  deleteTaskCommentController,
   dispatchTaskController,
   escalateTaskController,
   getTaskAuditLogsController,
@@ -28,8 +30,10 @@ import {
   listChecklistTemplatesController,
   listComplaintsController,
   listCustomTypesController,
+  listMyTasksController,
   listRecurringRulesController,
   listSchedulesController,
+  listTaskCommentsController,
   listTasksController,
   listTeamsController,
   progressUpdateController,
@@ -45,6 +49,7 @@ import {
   startWorkController,
   updateChecklistItemController,
   updateComplaintController,
+  updateTaskCommentController,
   updateTaskController,
 } from './tasks.controller.js';
 
@@ -79,6 +84,7 @@ export function createTasksRouter(): Router {
   router.get('/analytics/performance', requirePermission('tasks.read'), getTaskPerformanceAnalyticsController);
 
   // Core CRUD & Workflow
+  router.get('/my', listMyTasksController);
   router.get('/', requirePermission('tasks.read'), listTasksController);
   router.post('/', requirePermission('tasks.create'), createTaskController);
   router.get('/:taskId', requirePermission('tasks.read'), getTaskDetailController);
@@ -96,17 +102,20 @@ export function createTasksRouter(): Router {
   router.post('/:taskId/dispatch', requirePermission('tasks.dispatch'), dispatchTaskController);
 
   // Field Execution Lifecycle
-  router.post('/:taskId/site-check-in', requirePermission('tasks.update'), siteCheckInController);
-  router.post('/:taskId/start-work', requirePermission('tasks.update'), startWorkController);
-  router.post('/:taskId/progress', requirePermission('tasks.update'), progressUpdateController);
-  router.post('/:taskId/complete-work', requirePermission('tasks.update'), completeWorkController);
-  router.post('/:taskId/customer-confirmation', requirePermission('tasks.update'), customerConfirmationController);
-  router.post('/:taskId/site-check-out', requirePermission('tasks.update'), siteCheckOutController);
+  router.post('/:taskId/site-check-in', requirePermission('tasks.update'), withMobileIdempotency(), siteCheckInController);
+  router.post('/:taskId/start-work', requirePermission('tasks.update'), withMobileIdempotency(), startWorkController);
+  router.post('/:taskId/progress', requirePermission('tasks.update'), withMobileIdempotency(), progressUpdateController);
+  router.post('/:taskId/complete-work', requirePermission('tasks.update'), withMobileIdempotency(), completeWorkController);
+  router.post('/:taskId/customer-confirmation', requirePermission('tasks.update'), withMobileIdempotency(), customerConfirmationController);
+  router.post('/:taskId/site-check-out', requirePermission('tasks.update'), withMobileIdempotency(), siteCheckOutController);
 
   // Checklists, Materials, Comments, Attachments & Audit
   router.post('/:taskId/checklists', requirePermission('tasks.update'), attachChecklistController);
-  router.post('/:taskId/materials/request', requirePermission('tasks.update'), requestMaterialController);
-  router.post('/:taskId/comments', requirePermission('tasks.update'), addTaskCommentController);
+  router.post('/:taskId/materials/request', requirePermission('tasks.update'), withMobileIdempotency(), requestMaterialController);
+  router.get('/:taskId/comments', requirePermission('tasks.read'), listTaskCommentsController);
+  router.post('/:taskId/comments', requirePermission('tasks.update'), withMobileIdempotency(), addTaskCommentController);
+  router.patch('/:taskId/comments/:commentId', requirePermission('tasks.update'), updateTaskCommentController);
+  router.delete('/:taskId/comments/:commentId', requirePermission('tasks.update'), deleteTaskCommentController);
   router.post('/:taskId/attachments', requirePermission('tasks.update'), addTaskAttachmentController);
   router.get('/:taskId/audit-logs', requirePermission('tasks.read'), getTaskAuditLogsController);
   router.post('/:taskId/archive', requireAnyPermission(['tasks.delete', 'tasks.approve', 'tasks.dispatch']), archiveTaskController);

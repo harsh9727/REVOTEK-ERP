@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import { requireAnyPermission, requireAuth, requirePermission } from '../../middleware/auth.js';
+import { withMobileIdempotency } from '../../middleware/idempotency.js';
 import {
   adjustLeaveBalanceController,
   cancelLeaveRequestController,
   checkInAttendanceController,
+  checkInMeAttendanceController,
   checkOutAttendanceController,
+  checkOutMeAttendanceController,
   correctAttendanceController,
   createCorrectionRequestController,
   createHolidayController,
@@ -12,6 +15,7 @@ import {
   createLeaveTypeController,
   createShiftChangeRequestController,
   createShiftController,
+  getMyTodayAttendanceController,
   listAttendanceController,
   listCorrectionRequestsController,
   listHolidaysController,
@@ -56,11 +60,20 @@ export function createAttendanceRouter(): Router {
   router.post('/holidays', requirePermission('holidays.create'), createHolidayController);
 
   // Attendance Records & Corrections
+  router.get('/me/today', getMyTodayAttendanceController);
+  router.post('/me/check-in', withMobileIdempotency(), checkInMeAttendanceController);
+  router.post('/me/check-out', withMobileIdempotency(), checkOutMeAttendanceController);
   router.get('/records', requirePermission('attendance.read'), listAttendanceController);
-  router.post('/records/check-in', requirePermission('attendance.create'), checkInAttendanceController);
+  router.post(
+    '/records/check-in',
+    requirePermission('attendance.create'),
+    withMobileIdempotency(),
+    checkInAttendanceController,
+  );
   router.post(
     '/records/:recordId/check-out',
     requireAnyPermission(['attendance.create', 'attendance.update']),
+    withMobileIdempotency(),
     checkOutAttendanceController,
   );
   router.patch(

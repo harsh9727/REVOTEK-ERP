@@ -67,6 +67,7 @@ export const listNotificationsQuerySchema = z.object({
   scope: z.enum(['all', 'my', 'archived']).default('all'),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  updatedAfter: z.string().datetime({ offset: true }).optional(),
 });
 export type ListNotificationsQueryInput = z.infer<typeof listNotificationsQuerySchema>;
 
@@ -171,7 +172,10 @@ export type UpsertNotificationScheduleInput = z.infer<typeof upsertNotificationS
 
 export const registerNotificationDeviceSchema = z.object({
   platform: z.enum(NOTIFICATION_DEVICE_PLATFORMS),
+  deviceId: z.string().trim().min(1).max(128).optional(),
   deviceLabel: z.string().trim().max(120).optional(),
+  osVersion: z.string().trim().max(64).optional(),
+  deviceModel: z.string().trim().max(120).optional(),
   endpoint: z.string().trim().max(1000).optional(),
   p256dh: z.string().trim().max(500).optional(),
   authKey: z.string().trim().max(500).optional(),

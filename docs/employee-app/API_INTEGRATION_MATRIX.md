@@ -120,3 +120,11 @@
 | **Employee Requests** Access / Corrections / HR Helpdesk | `GET/POST /api/v1/admin/access-requests`, `/attendance/correction-requests`, `/shift-change-requests` | `requireAuth` | **PARTIALLY READY:** Existing request endpoints work; **General HR Requests (Salary Certificate, NOC, Travel, Asset Request)** are **MISSING**. |
 | **Announcements** | `/api/v1/announcements` | `requireAuth` / `admin` | **MISSING:** Entirely absent; needs new schema + endpoints if required. |
 | **Guidance Center** | `GET /api/v1/guidance/chapters`, `GET /api/v1/guidance/download/pdf` | `requireAuth` | **PARTIALLY READY:** Endpoints work cleanly; add mobile-app chapter/guide content alongside ERP web guide. |
+
+---
+
+## Phase 2B Implementation Status Update (2026-12-08)
+
+All Phase 2B mobile API gaps listed above are now implemented (details in `PHASE_2B_IMPLEMENTATION_REPORT.md` and `PHASE_2B_API_DOCUMENTATION.md`):
+- **Ready Now:** Mobile login (`/auth/login` with identifier + Bearer/refresh rotation), `/auth/refresh`, `/auth/logout-all`, `/auth/sessions`, `/dashboard/my`, `PATCH /hr/me`, `/finance/expenses/my`, `/payroll/my-structure|my-advances|my-loans`, `/attendance/me/today|check-in|check-out` (with half-day leave fix + field GPS policy), `/tasks/my`, task comment `GET/PATCH/DELETE`, `/customers/sites/:siteId`, `/customers/elevators/:elevatorId`, `/amc/visits/:visitId` & `/service-report/pdf`, bidirectional `tasks <-> amc_visits` sync, foreground action GPS (`action_location_events`), `Idempotency-Key` offline lock, `updatedAfter` delta sync, and Android+iOS Expo Push delivery.
+- **Deferred to Phase 2C (Optional):** Announcements and General HR Helpdesk Requests.

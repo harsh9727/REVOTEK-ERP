@@ -14,6 +14,7 @@ import {
   updateDesignationSchema,
   updateEmployeeDocumentSchema,
   updateEmployeeSchema,
+  updateMyHrProfileSchema,
   updatePerformanceGoalSchema,
   updatePerformanceReviewSchema,
 } from '@revotek/shared';
@@ -82,6 +83,19 @@ export async function getHrDashboardController(req: Request, res: Response, next
 export async function getMyHrProfileController(req: Request, res: Response, next: NextFunction) {
   try {
     sendSuccess(req, res, await hrService.getMyProfile(getRequiredAuth(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateMyHrProfileController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const input = updateMyHrProfileSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await hrService.updateMyProfile(input, getActorMeta(req), getRequiredAuth(req)),
+    );
   } catch (err) {
     next(err);
   }

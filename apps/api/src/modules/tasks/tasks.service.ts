@@ -35,11 +35,13 @@ import {
   type TaskReviewDecisionInput,
   type UpdateChecklistItemInput,
   type UpdateServiceComplaintInput,
+  type UpdateTaskCommentInput,
   type UpdateTaskInput,
 } from '@revotek/shared';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { hrScopeRepository } from '../hr/hr.scope.js';
+import { recordActionLocationEvent } from '../mobile/location.service.js';
 import { tasksAnalyticsRepository } from './tasks-analytics.repository.js';
 import { tasksFieldRepository } from './tasks-field.repository.js';
 import { tasksRepository } from './tasks.repository.js';
@@ -70,6 +72,16 @@ function detailToScopeCandidate(detail: TaskDetailItem): TaskScopeCandidate {
   };
 }
 
+function assertTaskNotStale(detail: TaskDetailItem, expectedUpdatedAt?: string) {
+  if (
+    expectedUpdatedAt &&
+    detail.updatedAt &&
+    new Date(expectedUpdatedAt).getTime() !== new Date(detail.updatedAt).getTime()
+  ) {
+    throw new ConflictError('Task was modified concurrently; refresh and retry.');
+  }
+}
+
 export const tasksService = {
   async getDashboard(query: TaskDashboardQuery, auth: AuthContext) {
     const scope = await resolveTaskAccessScope(auth);
@@ -91,6 +103,13 @@ export const tasksService = {
         totalPages: Math.max(1, Math.ceil(totalItems / query.pageSize)),
       },
     };
+  },
+
+  async listMyTasks(
+    query: ListTasksQuery,
+    auth: AuthContext,
+  ): Promise<{ items: TaskItem[]; pagination: PaginationMeta }> {
+    return this.listTasks({ ...query, scope: 'my' }, auth);
   },
 
   async getTaskDetail(taskId: string, auth?: AuthContext): Promise<TaskDetailItem> {
@@ -163,6 +182,7 @@ export const tasksService = {
     meta: ActorMeta,
   ): Promise<TaskDetailItem> {
     const existing = await this.getTaskDetail(taskId, meta.auth);
+    assertTaskNotStale(existing, input.expectedUpdatedAt);
     if (existing.status === input.status) {
       throw new BadRequestError(`Task is already in ${input.status} status`);
     }
@@ -412,6 +432,7 @@ export const tasksService = {
 
   async siteCheckIn(taskId: string, input: SiteCheckInInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
+    assertTaskNotStale(detail, input.expectedUpdatedAt);
     const scope = await resolveTaskAccessScope(meta.auth);
     const empScope = scope.ownEmployeeId
       ? scope
@@ -429,11 +450,32 @@ export const tasksService = {
       detail.status,
       meta.actorUserId,
     );
+    const locationEvent = await recordActionLocationEvent({
+      userId: meta.actorUserId,
+      employeeId,
+      actionType: 'VISIT_CHECK_IN',
+      entityType: 'task',
+      entityId: taskId,
+      siteId: detail.siteId ?? null,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracyMeters: input.accuracyMeters,
+      altitudeMeters: input.altitudeMeters,
+      isMockLocation: input.isMockLocation,
+      capturedAt: input.capturedAt,
+      deviceId: input.deviceId,
+      appVersion: input.appVersion,
+      metadata: { visitId: visit.id },
+    });
     await recordTaskAuditEntry({
       taskId,
       actorUserId: meta.actorUserId,
       action: 'tasks.site_check_in',
-      newValue: { visitId: visit.id, remarks: input.remarks },
+      newValue: {
+        visitId: visit.id,
+        remarks: input.remarks,
+        ...(locationEvent ? { geofenceStatus: locationEvent.geofenceStatus } : {}),
+      },
       locationLat: input.latitude ?? null,
       locationLng: input.longitude ?? null,
       ipAddress: meta.ipAddress,
@@ -445,33 +487,58 @@ export const tasksService = {
       title: `Technician Checked In: ${detail.taskNumber}`,
       message: `${meta.auth.user.fullName} arrived at ${detail.siteName || detail.title}.`,
       actionPath: `/tasks?taskId=${detail.id}`,
+      relatedEntityType: 'task',
+      relatedEntityId: detail.id,
     });
-    return visit;
+    return locationEvent ? { ...visit, locationEvent } : visit;
   },
 
   async startWork(taskId: string, input: StartWorkInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
+    assertTaskNotStale(detail, input.expectedUpdatedAt);
     const scope = await resolveTaskAccessScope(meta.auth);
     const empScope = scope.ownEmployeeId
       ? scope
       : { ...scope, ...(await hrScopeRepository.findUserEmployeeScope(meta.actorUserId)) };
     assertAssigneeOrSupervisor(empScope, detailToScopeCandidate(detail));
+    const actorEmployeeId = empScope.ownEmployeeId ?? detail.assignees[0]?.employeeId ?? null;
 
     await tasksRepository.assertReadyForCompletionOrStart(taskId, 'in_progress');
     await tasksFieldRepository.startWork(
       taskId,
-      empScope.ownEmployeeId ?? detail.assignees[0]?.employeeId ?? null,
+      actorEmployeeId,
       input,
       detail.status,
       meta.actorUserId,
       scope.isFullTaskAdmin || scope.canApproveTasks,
     );
+    const locationEvent = await recordActionLocationEvent({
+      userId: meta.actorUserId,
+      employeeId: actorEmployeeId,
+      actionType: 'TASK_START',
+      entityType: 'task',
+      entityId: taskId,
+      siteId: detail.siteId ?? null,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracyMeters: input.accuracyMeters,
+      altitudeMeters: input.altitudeMeters,
+      isMockLocation: input.isMockLocation,
+      capturedAt: input.capturedAt,
+      deviceId: input.deviceId,
+      appVersion: input.appVersion,
+    });
     await recordTaskAuditEntry({
       taskId,
       actorUserId: meta.actorUserId,
       action: 'tasks.work_started',
-      newValue: input,
+      newValue: {
+        ...input,
+        ...(locationEvent ? { geofenceStatus: locationEvent.geofenceStatus } : {}),
+      },
       reason: input.exceptionOverrideReason || null,
+      locationLat: input.latitude ?? null,
+      locationLng: input.longitude ?? null,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
@@ -508,6 +575,7 @@ export const tasksService = {
 
   async completeWork(taskId: string, input: CompleteWorkInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
+    assertTaskNotStale(detail, input.expectedUpdatedAt);
     const scope = await resolveTaskAccessScope(meta.auth);
     assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
     if (['completed', 'submitted_for_review', 'approved', 'verified', 'cancelled'].includes(detail.status)) {
@@ -525,12 +593,34 @@ export const tasksService = {
       detail.status,
       meta.actorUserId,
     );
+    const locationEvent = await recordActionLocationEvent({
+      userId: meta.actorUserId,
+      employeeId: actorEmployeeId,
+      actionType: 'TASK_COMPLETION',
+      entityType: 'task',
+      entityId: taskId,
+      siteId: detail.siteId ?? null,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracyMeters: input.accuracyMeters,
+      altitudeMeters: input.altitudeMeters,
+      isMockLocation: input.isMockLocation,
+      capturedAt: input.capturedAt,
+      deviceId: input.deviceId,
+      appVersion: input.appVersion,
+    });
     await recordTaskAuditEntry({
       taskId,
       actorUserId: meta.actorUserId,
       action: 'tasks.work_completed',
-      newValue: { workPerformed: input.workPerformed, submitForReview: input.submitForReview },
+      newValue: {
+        workPerformed: input.workPerformed,
+        submitForReview: input.submitForReview,
+        ...(locationEvent ? { geofenceStatus: locationEvent.geofenceStatus } : {}),
+      },
       reason: input.completionRemarks || null,
+      locationLat: input.latitude ?? null,
+      locationLng: input.longitude ?? null,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
@@ -541,6 +631,8 @@ export const tasksService = {
         title: `Work Report Submitted: ${detail.taskNumber}`,
         message: `${detail.title} completed and awaiting approval.`,
         actionPath: '/tasks/approvals',
+        relatedEntityType: 'task',
+        relatedEntityId: detail.id,
       });
     }
     return this.getTaskDetail(taskId);
@@ -580,6 +672,7 @@ export const tasksService = {
 
   async siteCheckOut(taskId: string, input: SiteCheckOutInput, meta: ActorMeta) {
     const detail = await this.getTaskDetail(taskId, meta.auth);
+    assertTaskNotStale(detail, input.expectedUpdatedAt);
     const scope = await resolveTaskAccessScope(meta.auth);
     assertAssigneeOrSupervisor(scope, detailToScopeCandidate(detail));
     if (['verified', 'cancelled'].includes(detail.status)) {
@@ -588,17 +681,38 @@ export const tasksService = {
     const employeeId = scope.ownEmployeeId ?? (scope.isFullTaskAdmin ? detail.assignees[0]?.employeeId : undefined);
     if (!employeeId) throw new BadRequestError('No employee linked for site check-out.');
     const visit = await tasksFieldRepository.siteCheckOut(taskId, employeeId, input);
+    const locationEvent = await recordActionLocationEvent({
+      userId: meta.actorUserId,
+      employeeId,
+      actionType: 'VISIT_CHECK_OUT',
+      entityType: 'task',
+      entityId: taskId,
+      siteId: detail.siteId ?? null,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracyMeters: input.accuracyMeters,
+      altitudeMeters: input.altitudeMeters,
+      isMockLocation: input.isMockLocation,
+      capturedAt: input.capturedAt,
+      deviceId: input.deviceId,
+      appVersion: input.appVersion,
+      metadata: { visitId: visit.id },
+    });
     await recordTaskAuditEntry({
       taskId,
       actorUserId: meta.actorUserId,
       action: 'tasks.site_check_out',
-      newValue: { visitId: visit.id, siteDurationMinutes: visit.siteDurationMinutes },
+      newValue: {
+        visitId: visit.id,
+        siteDurationMinutes: visit.siteDurationMinutes,
+        ...(locationEvent ? { geofenceStatus: locationEvent.geofenceStatus } : {}),
+      },
       locationLat: input.latitude ?? null,
       locationLng: input.longitude ?? null,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
-    return visit;
+    return locationEvent ? { ...visit, locationEvent } : visit;
   },
 
   async listChecklistTemplates() {
@@ -845,6 +959,57 @@ export const tasksService = {
       requestId: meta.requestId,
     });
     return comment;
+  },
+
+  async listComments(taskId: string, auth: AuthContext) {
+    await this.getTaskDetail(taskId, auth);
+    return tasksRepository.listComments(taskId);
+  },
+
+  async updateComment(
+    taskId: string,
+    commentId: string,
+    input: UpdateTaskCommentInput,
+    meta: ActorMeta,
+  ) {
+    await this.getTaskDetail(taskId, meta.auth);
+    const existing = await tasksRepository.findCommentById(taskId, commentId);
+    if (!existing) throw new NotFoundError('Task comment not found');
+    const scope = await resolveTaskAccessScope(meta.auth);
+    if (!scope.isFullTaskAdmin && existing.authorUserId !== meta.actorUserId) {
+      throw new ForbiddenError('You can only edit your own comments.');
+    }
+    const updated = await tasksRepository.updateComment(commentId, input.comment, input.isInternal);
+    await recordTaskAuditEntry({
+      taskId,
+      actorUserId: meta.actorUserId,
+      action: 'tasks.comment_updated',
+      previousValue: { comment: existing.comment },
+      newValue: { commentId, comment: input.comment },
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return updated;
+  },
+
+  async deleteComment(taskId: string, commentId: string, meta: ActorMeta) {
+    await this.getTaskDetail(taskId, meta.auth);
+    const existing = await tasksRepository.findCommentById(taskId, commentId);
+    if (!existing) throw new NotFoundError('Task comment not found');
+    const scope = await resolveTaskAccessScope(meta.auth);
+    if (!scope.isFullTaskAdmin && existing.authorUserId !== meta.actorUserId) {
+      throw new ForbiddenError('You can only delete your own comments.');
+    }
+    await tasksRepository.deleteComment(commentId);
+    await recordTaskAuditEntry({
+      taskId,
+      actorUserId: meta.actorUserId,
+      action: 'tasks.comment_deleted',
+      previousValue: { commentId, comment: existing.comment },
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return { deleted: true, commentId };
   },
 
   async addAttachment(taskId: string, input: AddTaskAttachmentInput, meta: ActorMeta) {

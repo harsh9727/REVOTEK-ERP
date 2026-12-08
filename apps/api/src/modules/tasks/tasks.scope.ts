@@ -7,6 +7,7 @@ import { isSmtpConfigured, sendMailMessage } from '../../shared/mail/mailer.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { hrScopeRepository } from '../hr/hr.scope.js';
+import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { notificationsRepository } from '../notifications/notifications.repository.js';
 
 const FULL_TASK_ADMIN_ROLES = new Set([
@@ -179,6 +180,9 @@ export async function notifyUsersForTaskEvent(params: {
   roleCodes?: string[];
   userIds?: string[];
   severity?: 'info' | 'warning' | 'critical';
+  eventType?: string;
+  relatedEntityType?: string | null;
+  relatedEntityId?: string | null;
   title: string;
   message: string;
   actionPath: string;
@@ -214,14 +218,45 @@ export async function notifyUsersForTaskEvent(params: {
     }
 
     if (targetUserIds.size > 0) {
-      await notificationsRepository.emitForUsers({
-        userIds: Array.from(targetUserIds),
-        category: 'task',
-        severity: params.severity ?? 'info',
-        title: params.title,
-        message: params.message,
-        actionPath: params.actionPath,
-      });
+      let dispatched = false;
+      try {
+        await dispatchDomainEvent({
+          module: 'task',
+          eventType: params.eventType ?? 'task.event',
+          priority:
+            params.severity === 'critical'
+              ? 'critical'
+              : params.severity === 'warning'
+                ? 'high'
+                : 'normal',
+          channels: ['in_app', 'mobile_push'],
+          title: params.title,
+          message: params.message,
+          actionPath: params.actionPath,
+          relatedEntityType: params.relatedEntityType ?? 'task',
+          relatedEntityId: params.relatedEntityId ?? null,
+          requiredPermission: 'tasks.read',
+          recipients: {
+            specificUserIds: Array.from(targetUserIds),
+          },
+        });
+        dispatched = true;
+      } catch {
+        dispatched = false;
+      }
+
+      if (!dispatched) {
+        await notificationsRepository.emitForUsers({
+          userIds: Array.from(targetUserIds),
+          category: 'task',
+          severity: params.severity ?? 'info',
+          title: params.title,
+          message: params.message,
+          actionPath: params.actionPath,
+          relatedEntityType: params.relatedEntityType ?? 'task',
+          relatedEntityId: params.relatedEntityId ?? null,
+        });
+      }
     }
 
     if (params.sendEmailForCritical && emailTargets.size > 0 && isSmtpConfigured()) {

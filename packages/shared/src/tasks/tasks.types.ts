@@ -78,6 +78,7 @@ export interface TaskItem {
   subtaskCount?: number;
   subtasksCompletedCount?: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface TaskSiteVisitDto {

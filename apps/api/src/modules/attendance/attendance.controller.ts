@@ -11,6 +11,7 @@ import {
   createLeaveTypeSchema,
   createShiftChangeRequestSchema,
   createShiftSchema,
+  isoDateSchema,
   listAttendanceQuerySchema,
   reviewAttendanceCorrectionRequestSchema,
   reviewLeaveRequestSchema,
@@ -145,6 +146,56 @@ export async function listAttendanceController(req: Request, res: Response, next
     const query = listAttendanceQuerySchema.parse(req.query);
     const result = await attendanceService.listAttendance(query, getRequiredAuth(req));
     sendSuccess(req, res, result.items, 200, result.pagination);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMyTodayAttendanceController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    sendSuccess(req, res, await attendanceService.getMyTodayAttendance(getRequiredAuth(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function checkInMeAttendanceController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const selfSchema = attendanceCheckInSchema
+      .omit({ employeeId: true })
+      .extend({ attendanceDate: isoDateSchema.optional() });
+    const input = selfSchema.parse(req.body ?? {});
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.checkInMe(input, getActorMeta(req), getRequiredAuth(req)),
+      201,
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function checkOutMeAttendanceController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const input = attendanceCheckOutSchema.parse(req.body ?? {});
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.checkOutMe(input, getActorMeta(req), getRequiredAuth(req)),
+    );
   } catch (err) {
     next(err);
   }

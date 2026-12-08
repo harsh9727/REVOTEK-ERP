@@ -226,6 +226,15 @@ export const notificationsRepository = {
     if (opts.toDate) {
       filterConds.push(lte(notifications.createdAt, new Date(`${opts.toDate}T23:59:59.999Z`)));
     }
+    if (opts.updatedAfter) {
+      const cutoff = new Date(opts.updatedAfter);
+      filterConds.push(
+        or(
+          gte(notifications.createdAt, cutoff),
+          gte(notificationRecipients.updatedAt, cutoff),
+        )!,
+      );
+    }
     if (opts.search) {
       const q = `%${opts.search.trim()}%`;
       filterConds.push(or(sql`${notifications.title} ILIKE ${q}`, sql`${notifications.message} ILIKE ${q}`)!);

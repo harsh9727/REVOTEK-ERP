@@ -1,4 +1,17 @@
-import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import type {
   CompleteWorkInput,
   ConsumeReturnMaterialInput,
@@ -920,6 +933,36 @@ export const tasksFieldRepository = {
   ) {
     const db = getDb();
     return db.transaction(async (tx) => {
+      const now = new Date();
+      const nextStatus: TaskStatus = input.submitForReview ? 'submitted_for_review' : 'completed';
+      const [transitioned] = await tx
+        .update(tasks)
+        .set({
+          status: nextStatus,
+          completedAt: now,
+          ...(input.submitForReview ? { submittedForReviewAt: now } : {}),
+          updatedBy: actorUserId,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(tasks.id, taskId),
+            isNull(tasks.deletedAt),
+            notInArray(tasks.status, [
+              'completed',
+              'submitted_for_review',
+              'approved',
+              'verified',
+              'cancelled',
+            ]),
+          ),
+        )
+        .returning({ id: tasks.id });
+
+      if (!transitioned) {
+        throw new ConflictError('Work cannot be completed because task status already changed.');
+      }
+
       const requiredOpen = await tx
         .select({ title: taskChecklistItems.title })
         .from(taskChecklistItems)
@@ -937,7 +980,6 @@ export const tasksFieldRepository = {
         );
       }
 
-      const now = new Date();
       if (employeeId) {
         const [visit] = await tx
           .select({ id: taskSiteVisits.id })
@@ -974,18 +1016,6 @@ export const tasksFieldRepository = {
           })),
         );
       }
-
-      const nextStatus: TaskStatus = input.submitForReview ? 'submitted_for_review' : 'completed';
-      await tx
-        .update(tasks)
-        .set({
-          status: nextStatus,
-          completedAt: now,
-          ...(input.submitForReview ? { submittedForReviewAt: now } : {}),
-          updatedBy: actorUserId,
-          updatedAt: now,
-        })
-        .where(eq(tasks.id, taskId));
 
       await tx.insert(taskProgressUpdates).values({
         taskId,
@@ -1031,11 +1061,28 @@ export const tasksFieldRepository = {
       }
 
       if (tRow?.amcVisitId) {
+        const clItems = await tx
+          .select({ status: taskChecklistItems.status })
+          .from(taskChecklistItems)
+          .innerJoin(taskChecklists, eq(taskChecklistItems.checklistId, taskChecklists.id))
+          .where(eq(taskChecklists.taskId, taskId));
+        const checklistSummary = {
+          total: clItems.length,
+          completed: clItems.filter((c) => c.status === 'completed').length,
+          notApplicable: clItems.filter((c) => c.status === 'not_applicable').length,
+          failed: clItems.filter((c) => c.status === 'failed').length,
+          pending: clItems.filter((c) => c.status === 'pending').length,
+          syncedAt: now.toISOString(),
+        };
+
         await tx
           .update(amcVisits)
           .set({
             status: 'completed',
             completedDate: getIstTodayIsoDate(),
+            technicianSummary: input.workPerformed,
+            elevatorConditionOnExit: input.elevatorFinalCondition || null,
+            checklistSummary,
             remarks: input.completionRemarks || input.workPerformed,
             updatedBy: actorUserId,
             updatedAt: now,
@@ -1084,7 +1131,7 @@ export const tasksFieldRepository = {
 
       if (input.submitForSupervisorReview) {
         const [taskRow] = await tx
-          .select({ status: tasks.status })
+          .select({ status: tasks.status, amcVisitId: tasks.amcVisitId })
           .from(tasks)
           .where(eq(tasks.id, taskId))
           .limit(1);
@@ -1107,6 +1154,32 @@ export const tasksFieldRepository = {
               : `Submitted for supervisor review (${input.unavailableOrRefusedReason})`,
             changedByUserId: actorUserId,
           });
+        }
+        if (taskRow?.amcVisitId) {
+          await tx
+            .update(amcVisits)
+            .set({
+              customerConfirmed: input.confirmed,
+              updatedBy: actorUserId,
+              updatedAt: new Date(),
+            })
+            .where(eq(amcVisits.id, taskRow.amcVisitId));
+        }
+      } else {
+        const [taskRow] = await tx
+          .select({ amcVisitId: tasks.amcVisitId })
+          .from(tasks)
+          .where(eq(tasks.id, taskId))
+          .limit(1);
+        if (taskRow?.amcVisitId) {
+          await tx
+            .update(amcVisits)
+            .set({
+              customerConfirmed: input.confirmed,
+              updatedBy: actorUserId,
+              updatedAt: new Date(),
+            })
+            .where(eq(amcVisits.id, taskRow.amcVisitId));
         }
       }
 
@@ -1420,12 +1493,16 @@ export const tasksFieldRepository = {
     return created!;
   },
 
-  async generateDueRecurringAndAmcTasks(actorUserId: string): Promise<{ generatedCount: number }> {
+  async generateDueRecurringAndAmcTasks(
+    actorUserId: string | null = null,
+  ): Promise<{ generatedCount: number }> {
     const db = getDb();
     const todayStr = getIstTodayIsoDate();
     let generatedCount = 0;
 
     await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(74001)`);
+
       // 1. Recurring task rules due on or before today
       const dueRules = await tx
         .select()
@@ -1543,6 +1620,7 @@ export const tasksFieldRepository = {
           and(
             eq(amcContracts.status, 'active'),
             isNull(amcContracts.deletedAt),
+            isNull(amcVisits.linkedTaskId),
             inArray(amcVisits.status, ['scheduled', 'rescheduled']),
             lte(amcVisits.scheduledDate, horizonDate),
           ),
@@ -1557,7 +1635,8 @@ export const tasksFieldRepository = {
         if (existingVisitTask) continue;
 
         const taskNumber = await generateNextTaskNumber(tx);
-        const status: TaskStatus = item.visit.assignedEmployeeId ? 'scheduled' : 'new';
+        const status: TaskStatus = item.visit.assignedEmployeeId ? 'assigned' : 'new';
+        const now = new Date();
         const [created] = await tx
           .insert(tasks)
           .values({
@@ -1579,10 +1658,20 @@ export const tasksFieldRepository = {
             teamLeaderEmployeeId: item.visit.assignedEmployeeId,
             dueDate: item.visit.scheduledDate,
             scheduledVisitDate: item.visit.scheduledDate,
+            firstAssignedAt: item.visit.assignedEmployeeId ? now : null,
             createdBy: actorUserId,
             updatedBy: actorUserId,
           })
           .returning({ id: tasks.id });
+
+        await tx
+          .update(amcVisits)
+          .set({
+            linkedTaskId: created!.id,
+            updatedBy: actorUserId,
+            updatedAt: now,
+          })
+          .where(eq(amcVisits.id, item.visit.id));
 
         if (item.visit.assignedEmployeeId) {
           await tx.insert(taskAssignments).values({

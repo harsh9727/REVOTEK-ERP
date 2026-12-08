@@ -215,7 +215,10 @@ export interface NotificationJobRunItem {
 export interface NotificationUserDeviceItem {
   id: string;
   platform: NotificationDevicePlatform;
+  deviceId?: string | null;
   deviceLabel: string | null;
+  osVersion?: string | null;
+  deviceModel?: string | null;
   endpointMasked: string | null;
   appVersion: string | null;
   isActive: boolean;

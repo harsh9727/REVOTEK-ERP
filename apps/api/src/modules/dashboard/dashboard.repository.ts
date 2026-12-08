@@ -1,7 +1,7 @@
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
-import type { ChartSeriesPoint } from '@revotek/shared';
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import type { ChartSeriesPoint, MobileHomeDashboardResponse } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
-import { amcContracts, attendanceRecords, commercialDocuments, crmOpportunities, customers, departments, employees, expenses, itemCategories, items, leads, roles, stockBalances, tasks, users } from '../../db/schema/index.js';
+import { amcContracts, amcVisits, attendanceRecords, commercialDocuments, crmOpportunities, customers, departments, designations, employees, expenses, itemCategories, items, leads, roles, sites, stockBalances, taskAssignments, tasks, users } from '../../db/schema/index.js';
 
 export const dashboardRepository = {
   async getPlatformSummary(): Promise<{
@@ -464,5 +464,213 @@ export const dashboardRepository = {
     } catch {
       return { monthlyExpenses: 0, outstandingPayments: 0, expenseSeries: [], available: false };
     }
+  },
+
+  async getMobileHomeSummary(
+    userId: string,
+  ): Promise<Omit<MobileHomeDashboardResponse, 'generatedAt' | 'notifications'>> {
+    const db = getDb();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const monthStartStr = `${todayStr.slice(0, 7)}-01`;
+
+    const [empRow] = await db
+      .select({
+        id: employees.id,
+        employeeCode: employees.employeeCode,
+        fullName: employees.fullName,
+        email: employees.email,
+        phone: employees.phone,
+        status: employees.status,
+        departmentName: departments.name,
+        designationName: designations.name,
+        profileMediaId: employees.profileMediaId,
+      })
+      .from(employees)
+      .leftJoin(departments, eq(employees.departmentId, departments.id))
+      .leftJoin(designations, eq(employees.designationId, designations.id))
+      .where(and(eq(employees.userId, userId), isNull(employees.deletedAt)))
+      .limit(1);
+
+    const emptyAttendance: MobileHomeDashboardResponse['attendanceToday'] = {
+      attendanceDate: todayStr,
+      hasRecord: false,
+      recordId: null,
+      status: null,
+      checkInAt: null,
+      checkOutAt: null,
+      workMinutes: 0,
+      isFieldVisit: false,
+      canCheckIn: Boolean(empRow),
+      canCheckOut: false,
+    };
+
+    const emptyTasks: MobileHomeDashboardResponse['tasksSummary'] = {
+      openCount: 0,
+      inProgressCount: 0,
+      overdueCount: 0,
+      dueTodayCount: 0,
+      completedThisMonthCount: 0,
+      upcomingTasks: [],
+    };
+
+    const emptyAmc: MobileHomeDashboardResponse['amcSummary'] = {
+      upcomingVisitsCount: 0,
+      overdueVisitsCount: 0,
+      upcomingVisits: [],
+    };
+
+    if (!empRow) {
+      return {
+        employee: null,
+        attendanceToday: emptyAttendance,
+        tasksSummary: emptyTasks,
+        amcSummary: emptyAmc,
+      };
+    }
+
+    const [todayAtt] = await db
+      .select({
+        id: attendanceRecords.id,
+        status: attendanceRecords.status,
+        checkInAt: attendanceRecords.checkInAt,
+        checkOutAt: attendanceRecords.checkOutAt,
+        workMinutes: attendanceRecords.workMinutes,
+        isFieldVisit: attendanceRecords.isFieldVisit,
+      })
+      .from(attendanceRecords)
+      .where(
+        and(
+          eq(attendanceRecords.employeeId, empRow.id),
+          eq(attendanceRecords.attendanceDate, todayStr),
+        ),
+      )
+      .limit(1);
+
+    const attendanceToday: MobileHomeDashboardResponse['attendanceToday'] = todayAtt
+      ? {
+          attendanceDate: todayStr,
+          hasRecord: true,
+          recordId: todayAtt.id,
+          status: todayAtt.status,
+          checkInAt: todayAtt.checkInAt ? todayAtt.checkInAt.toISOString() : null,
+          checkOutAt: todayAtt.checkOutAt ? todayAtt.checkOutAt.toISOString() : null,
+          workMinutes: todayAtt.workMinutes ?? 0,
+          isFieldVisit: todayAtt.isFieldVisit,
+          canCheckIn: todayAtt.status === 'half_day' && !todayAtt.checkInAt,
+          canCheckOut: Boolean(todayAtt.checkInAt && !todayAtt.checkOutAt),
+        }
+      : emptyAttendance;
+
+    const assignedTaskRows = await db
+      .select({
+        id: tasks.id,
+        taskNumber: tasks.taskNumber,
+        title: tasks.title,
+        taskType: tasks.taskType,
+        priority: tasks.priority,
+        status: tasks.status,
+        dueDate: tasks.dueDate,
+        scheduledVisitDate: tasks.scheduledVisitDate,
+        siteName: tasks.siteName,
+        isEmergency: tasks.isEmergency,
+        completedAt: tasks.completedAt,
+      })
+      .from(tasks)
+      .where(
+        and(
+          isNull(tasks.deletedAt),
+          or(
+            eq(tasks.teamLeaderEmployeeId, empRow.id),
+            eq(tasks.supervisorEmployeeId, empRow.id),
+            sql`EXISTS (
+              SELECT 1 FROM ${taskAssignments} ta
+              WHERE ta.task_id = ${tasks.id} AND ta.employee_id = ${empRow.id}
+            )`,
+          ),
+        ),
+      )
+      .orderBy(desc(tasks.isEmergency), asc(tasks.dueDate));
+
+    const openStatuses = new Set([
+      'new',
+      'pending',
+      'assigned',
+      'accepted',
+      'scheduled',
+      'dispatched',
+      'in_progress',
+      'on_hold',
+      'pending_material',
+      'pending_customer',
+      'reopened',
+    ]);
+    const completedStatuses = new Set(['completed', 'submitted_for_review', 'approved', 'verified']);
+
+    const openTasks = assignedTaskRows.filter((t) => openStatuses.has(t.status));
+    const completedThisMonthCount = assignedTaskRows.filter(
+      (t) =>
+        completedStatuses.has(t.status) &&
+        t.completedAt &&
+        t.completedAt.toISOString().slice(0, 10) >= monthStartStr,
+    ).length;
+
+    const tasksSummary: MobileHomeDashboardResponse['tasksSummary'] = {
+      openCount: openTasks.length,
+      inProgressCount: openTasks.filter((t) => t.status === 'in_progress').length,
+      overdueCount: openTasks.filter((t) => t.dueDate < todayStr).length,
+      dueTodayCount: openTasks.filter((t) => t.dueDate === todayStr).length,
+      completedThisMonthCount,
+      upcomingTasks: openTasks.slice(0, 10).map((t) => ({
+        id: t.id,
+        taskCode: t.taskNumber,
+        title: t.title,
+        taskType: t.taskType,
+        priority: t.priority,
+        status: t.status,
+        dueDate: t.dueDate,
+        scheduledVisitDate: t.scheduledVisitDate,
+        siteName: t.siteName,
+        isEmergency: t.isEmergency,
+      })),
+    };
+
+    const activeVisitStatuses = ['scheduled', 'in_progress', 'rescheduled'] as const;
+    const visitRows = await db
+      .select({
+        id: amcVisits.id,
+        visitNumber: amcVisits.visitNumber,
+        visitType: amcVisits.visitType,
+        status: amcVisits.status,
+        scheduledDate: amcVisits.scheduledDate,
+        contractNumber: amcContracts.contractNumber,
+        customerName: customers.companyName,
+        siteName: sites.siteName,
+        linkedTaskId: amcVisits.linkedTaskId,
+      })
+      .from(amcVisits)
+      .innerJoin(amcContracts, eq(amcVisits.amcContractId, amcContracts.id))
+      .innerJoin(customers, eq(amcContracts.customerId, customers.id))
+      .leftJoin(sites, eq(amcContracts.siteId, sites.id))
+      .where(
+        and(
+          isNull(amcContracts.deletedAt),
+          eq(amcVisits.assignedEmployeeId, empRow.id),
+          inArray(amcVisits.status, activeVisitStatuses),
+        ),
+      )
+      .orderBy(asc(amcVisits.scheduledDate));
+
+    const amcSummary: MobileHomeDashboardResponse['amcSummary'] = {
+      upcomingVisitsCount: visitRows.filter((v) => v.scheduledDate >= todayStr).length,
+      overdueVisitsCount: visitRows.filter((v) => v.scheduledDate < todayStr).length,
+      upcomingVisits: visitRows.slice(0, 5),
+    };
+
+    return {
+      employee: empRow,
+      attendanceToday,
+      tasksSummary,
+      amcSummary,
+    };
   },
 };

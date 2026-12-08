@@ -35,6 +35,7 @@ import { customersRepository } from '../customers/customers.repository.js';
 import { amcAnalyticsRepository } from './amc-analytics.repository.js';
 import { amcOpsRepository } from './amc-ops.repository.js';
 import { ensureAmcDefaults, getAmcSettings, saveAmcSettings } from './amc-seed.helper.js';
+import { renderAmcServiceReportPdf } from './amc-visit-pdf.js';
 import { amcRepository } from './amc.repository.js';
 import { canAccessAmcVisit, resolveAmcAccessScope } from './amc.scope.js';
 
@@ -312,6 +313,68 @@ export const amcService = {
       }).catch(() => {});
     }
     return updated;
+  },
+
+  async getVisitDetail(visitId: string, auth?: AuthContext) {
+    const scope = auth ? await resolveAmcAccessScope(auth) : undefined;
+    const row = await amcRepository.findVisitDetailById(visitId);
+    if (!row) throw new NotFoundError('AMC visit not found');
+
+    if (scope && !scope.isFullAmcAccess) {
+      const allowed = canAccessAmcVisit(scope, {
+        amcContractId: row.visit.amcContractId,
+        assignedEmployeeId: row.visit.assignedEmployeeId,
+        contractTechnicianId: row.contract.technicianEmployeeId,
+        backupTechnicianId: row.contract.backupTechnicianEmployeeId,
+        salesOwnerId: row.contract.salesOwnerId,
+        createdBy: row.contract.createdBy,
+      });
+      if (!allowed) throw new ForbiddenError('You do not have permission to view this AMC visit');
+    }
+
+    return {
+      id: row.visit.id,
+      visitNumber: row.visit.visitNumber,
+      visitGroupCode: row.visit.visitGroupCode,
+      amcContractId: row.visit.amcContractId,
+      contractNumber: row.contract.contractNumber,
+      planType: row.contract.planType,
+      customerId: row.contract.customerId,
+      customerName: row.customerName,
+      siteId: row.contract.siteId,
+      siteName: row.siteName,
+      siteAddress: row.siteAddress,
+      elevatorId: row.visit.elevatorId,
+      elevatorCode: row.elevatorCode ?? null,
+      elevatorName: row.elevatorName ?? null,
+      visitType: row.visit.visitType,
+      status: row.visit.status,
+      scheduledDate: row.visit.scheduledDate,
+      completedDate: row.visit.completedDate,
+      technicianEmployeeId: row.visit.assignedEmployeeId,
+      technicianName: row.technicianName ?? null,
+      linkedTaskId: row.visit.linkedTaskId,
+      linkedTaskNumber: row.linkedTask?.taskNumber ?? null,
+      linkedTaskStatus: row.linkedTask?.status ?? null,
+      technicianSummary: row.visit.technicianSummary,
+      elevatorConditionOnExit: row.visit.elevatorConditionOnExit,
+      checklistSummary: row.visit.checklistSummary,
+      customerConfirmed: row.visit.customerConfirmed,
+      verifiedByUserId: row.visit.verifiedByUserId,
+      verifiedAt: row.visit.verifiedAt ? row.visit.verifiedAt.toISOString() : null,
+      verificationRemarks: row.visit.verificationRemarks,
+      notes: row.visit.remarks,
+      updatedAt: row.visit.updatedAt.toISOString(),
+    };
+  },
+
+  async generateVisitReportPdf(visitId: string, auth?: AuthContext) {
+    const detail = await this.getVisitDetail(visitId, auth);
+    const buffer = await renderAmcServiceReportPdf(detail);
+    return {
+      filename: `${detail.visitNumber || `amc-visit-${visitId.slice(0, 8)}`}-service-report.pdf`,
+      buffer,
+    };
   },
 
   // -------- Packages --------

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type {
   AdminSecurityPolicy,
   LoginEventItem,
@@ -8,9 +8,11 @@ import type {
 import { getDb } from '../../db/index.js';
 import {
   loginEvents,
+  mobileIdempotencyKeys,
   passwordResetTokens,
   roles,
   securityEvents,
+  userRefreshTokens,
   userRoles,
   userSessions,
   users,
@@ -438,14 +440,21 @@ export const adminSecurityService = {
     }
 
     const now = new Date();
-    await db
-      .update(userSessions)
-      .set({
-        revokedAt: now,
-        revokedByUserId: meta.actorUserId,
-        revokeReason: 'Revoked by administrator',
-      })
-      .where(eq(userSessions.id, sessionId));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(userSessions)
+        .set({
+          revokedAt: now,
+          revokedByUserId: meta.actorUserId,
+          revokeReason: 'Revoked by administrator',
+        })
+        .where(eq(userSessions.id, sessionId));
+
+      await tx
+        .update(userRefreshTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(userRefreshTokens.sessionId, sessionId), isNull(userRefreshTokens.revokedAt)));
+    });
 
     await db.insert(loginEvents).values({
       userId: target.userId,
@@ -472,16 +481,63 @@ export const adminSecurityService = {
     const now = new Date();
     const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
+    await db.transaction(async (tx) => {
+      const revokedSessions = await tx
+        .update(userSessions)
+        .set({
+          revokedAt: now,
+          revokeReason: 'Expired automatically',
+        })
+        .where(
+          and(
+            isNull(userSessions.revokedAt),
+            or(
+              and(isNull(userSessions.refreshExpiresAt), lt(userSessions.expiresAt, now)),
+              lt(userSessions.refreshExpiresAt, now),
+            ),
+          ),
+        )
+        .returning({ id: userSessions.id });
+
+      if (revokedSessions.length > 0) {
+        await tx
+          .update(userRefreshTokens)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              inArray(
+                userRefreshTokens.sessionId,
+                revokedSessions.map((row) => row.id),
+              ),
+              isNull(userRefreshTokens.revokedAt),
+            ),
+          );
+      }
+    });
+
     await db
-      .update(userSessions)
-      .set({
-        revokedAt: now,
-        revokeReason: 'Expired automatically',
-      })
-      .where(and(isNull(userSessions.revokedAt), lt(userSessions.expiresAt, now)));
+      .delete(userRefreshTokens)
+      .where(lt(userRefreshTokens.expiresAt, sevenDaysAgo));
 
     await db
       .delete(passwordResetTokens)
       .where(lt(passwordResetTokens.expiresAt, sevenDaysAgo));
+
+    // MEDIUM-05: Batched cleanup of expired mobile idempotency keys to bound table growth safely
+    for (let batch = 0; batch < 20; batch += 1) {
+      const expiredKeys = await db
+        .select({ id: mobileIdempotencyKeys.id })
+        .from(mobileIdempotencyKeys)
+        .where(lt(mobileIdempotencyKeys.expiresAt, now))
+        .limit(500);
+
+      if (expiredKeys.length === 0) break;
+
+      await db
+        .delete(mobileIdempotencyKeys)
+        .where(inArray(mobileIdempotencyKeys.id, expiredKeys.map((k) => k.id)));
+
+      if (expiredKeys.length < 500) break;
+    }
   },
 };

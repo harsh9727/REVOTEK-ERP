@@ -142,3 +142,11 @@ The primary blockers are:
    - My Tasks & AMC Visits Today, Site Arrival Check-In (`VISIT_CHECK_IN`), Start Work (`TASK_START`), Elevator Checklist + Compressed Photo Evidence, Material Requests, Customer Sign-Off + Feedback, Complete & Check-Out (`TASK_COMPLETION` / `VISIT_CHECK_OUT`), Offline Sync Queue Viewer.
 7. **Phase 6 — End-to-End QA, Security Penetration Testing & Store Release:**
    - Test IDOR boundaries per role, offline airplane-mode queue replay, Android/iOS foreground GPS & mock-location flags, and push deep linking.
+
+---
+
+## Phase 2B Completion Note (2026-12-08)
+
+- **Phase 2A** (Security Hardening & RBAC Fixes) and **Phase 2B** (Database Migration `0034` & Core Mobile API Foundations) are complete and verified.
+- Detailed deliverables: `PHASE_2B_IMPLEMENTATION_REPORT.md`, `PHASE_2B_API_DOCUMENTATION.md`, `PHASE_2B_DATABASE_MIGRATION_REPORT.md`, and `PHASE_2B_TEST_REPORT.md`.
+- **Gate Status:** Phase 3 (`apps/employee-mobile`) has not started and awaits explicit approval.

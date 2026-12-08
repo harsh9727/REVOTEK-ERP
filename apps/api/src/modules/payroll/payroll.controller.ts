@@ -233,3 +233,37 @@ export async function downloadPayslipPdfController(
     next(err);
   }
 }
+
+export async function getMySalaryStructureController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+    sendSuccess(req, res, await payrollService.getMySalaryStructure(auth));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listMyAdvancesController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+    sendSuccess(req, res, await payrollService.listMyAdvances(auth));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listMyLoansController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+    sendSuccess(req, res, await payrollService.listMyLoans(auth));
+  } catch (err) {
+    next(err);
+  }
+}

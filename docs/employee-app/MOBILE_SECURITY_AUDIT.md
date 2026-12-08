@@ -90,3 +90,15 @@
 - **Sensitive Field Masking (`hr.scope.ts:174-200`, `payroll.repository.ts:92-95`, `finance.scope.ts:34-37`, `customers.scope.ts:207-215`):** Bank accounts, Aadhar/PAN/UAN/ESIC, and customer GST/PAN are masked when unauthorized.
 - **Self-Service Attendance & Leave Isolation (`attendance.service.ts:168-229, 305-313`):** Employees can punch/request only for their own `employeeId` and cannot approve their own requests (`assertNotSelfApproval`).
 - **Media Extension & Size Screening (`media.service.ts:48-138`):** Rejects executable/HTML/SVG files, validates MIME types, and signs Cloudinary parameters server-side (`CLOUDINARY_API_SECRET` never leaves API).
+
+---
+
+## Phase 2B Security Status Update (2026-12-08)
+
+- **Resolved in Phase 2B:**
+  - **HIGH-07 (iOS Push Ignored):** Fixed `notification-dispatcher.service.ts` to target `['android', 'ios']` devices and wired Expo Push API (`exp.host/--/api/v2/push/send`) + deep-link metadata.
+  - **LOW-03 (`audit_logs.user_agent` & `audit_logs.module` Null):** Populated automatically via `AsyncLocalStorage` request context (`request-context.ts`, `request-id.ts`, `audit.service.ts`).
+  - **Mobile Session Security:** Opt-in Bearer access tokens with opaque SHA-256 hashed rotating refresh tokens, refresh reuse detection revoking all active user sessions, `GET/DELETE /auth/sessions`, and `POST /auth/logout-all`.
+  - **GPS & Offline Integrity:** Action-based foreground GPS (`capturedAt` bounds + `isMockLocation` audit event `mobile.mock_location_detected`), server-side Haversine geofencing, strict `.strict()` self-service `PATCH /hr/me` allowlist, and SHA-256 payload-verified `Idempotency-Key` replay locks.
+- **Deferred Beyond Phase 2B:**
+  - **HIGH-06 (`express-rate-limit` in-memory store):** External Redis rate-limit store recommended before multi-instance production deployment.

@@ -283,10 +283,18 @@ export async function dispatchSmsChannel(params: {
 
 export async function dispatchPushRelayChannel(params: {
   platform: 'browser_push' | 'mobile_push';
-  devices: Array<{ endpoint: string | null; pushToken: string | null; p256dh: string | null; authKey: string | null }>;
+  devices: Array<{
+    platform?: string | null;
+    deviceId?: string | null;
+    endpoint: string | null;
+    pushToken: string | null;
+    p256dh: string | null;
+    authKey: string | null;
+  }>;
   title: string;
   body: string;
   actionPath: string | null;
+  data?: Record<string, unknown>;
 }): Promise<ChannelDispatchOutcome> {
   if (params.devices.length === 0) {
     return {
@@ -319,6 +327,74 @@ export async function dispatchPushRelayChannel(params: {
     };
   }
 
+  const allTokens = params.devices.map((d) => d.pushToken).filter((t): t is string => Boolean(t));
+  const expoTokens = allTokens.filter(
+    (t) => t.startsWith('ExponentPushToken[') || t.startsWith('ExpoPushToken['),
+  );
+  const nonExpoTokens = allTokens.filter(
+    (t) => !t.startsWith('ExponentPushToken[') && !t.startsWith('ExpoPushToken['),
+  );
+
+  // Native Expo Push Notification service for Expo React Native Android & iOS tokens
+  if (expoTokens.length > 0 && (!env.MOBILE_PUSH_WEBHOOK_URL || nonExpoTokens.length === 0)) {
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (env.EXPO_ACCESS_TOKEN) {
+        headers.Authorization = `Bearer ${env.EXPO_ACCESS_TOKEN}`;
+      }
+      const messages = expoTokens.map((to) => ({
+        to,
+        sound: 'default',
+        title: params.title,
+        body: params.body,
+        data: {
+          actionPath: params.actionPath ?? '/notifications',
+          ...(params.data ?? {}),
+        },
+      }));
+      const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(messages),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status >= 400 && res.status < 500 ? 'failed' : 'retrying',
+          providerName: 'expo_push',
+          providerResponse: data,
+          failureReason: `Expo Push HTTP ${res.status}`,
+          isPermanentFailure: res.status >= 400 && res.status < 500,
+        };
+      }
+      const ticketData = Array.isArray(data.data) ? data.data : [];
+      const firstId =
+        ticketData[0] && typeof (ticketData[0] as Record<string, unknown>).id === 'string'
+          ? ((ticketData[0] as Record<string, unknown>).id as string)
+          : undefined;
+      return {
+        ok: true,
+        status: 'sent',
+        providerName: 'expo_push',
+        providerMessageId: firstId,
+        providerResponse: data,
+        isPermanentFailure: false,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 'retrying',
+        providerName: 'expo_push',
+        failureReason: err instanceof Error ? err.message : 'Expo Push network error',
+        isPermanentFailure: false,
+      };
+    }
+  }
+
   if (!env.MOBILE_PUSH_WEBHOOK_URL || !env.MOBILE_PUSH_API_KEY) {
     return {
       ok: false,
@@ -337,10 +413,12 @@ export async function dispatchPushRelayChannel(params: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        tokens: params.devices.map((d) => d.pushToken).filter(Boolean),
+        tokens: allTokens,
+        platforms: params.devices.map((d) => d.platform ?? 'unknown'),
         title: params.title,
         body: params.body,
         deepLink: params.actionPath ?? '/notifications',
+        data: params.data ?? {},
       }),
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;

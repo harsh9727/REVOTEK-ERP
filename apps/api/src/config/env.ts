@@ -30,6 +30,8 @@ const envSchema = z.object({
   API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   SESSION_COOKIE_NAME: z.string().trim().min(1).default('revotek_session'),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(24),
+  MOBILE_ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(120),
+  MOBILE_REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   SEED_ADMIN_EMAIL: z.string().trim().optional().default(''),
   SEED_ADMIN_PASSWORD: z.string().optional().default(''),
   SEED_ADMIN_NAME: z.string().trim().default('Revotek CEO Admin'),
@@ -66,6 +68,7 @@ const envSchema = z.object({
   VAPID_SUBJECT: z.string().trim().optional().default('mailto:support@revotek.in'),
   MOBILE_PUSH_WEBHOOK_URL: z.string().trim().optional().default(''),
   MOBILE_PUSH_API_KEY: z.string().trim().optional().default(''),
+  EXPO_ACCESS_TOKEN: z.string().trim().optional().default(''),
   NOTIFICATION_WEBHOOK_SECRET: z.string().trim().optional().default(''),
   TRUST_PROXY: z.string().trim().optional().default(''),
 });

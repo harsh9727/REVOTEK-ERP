@@ -6,7 +6,21 @@ export const openApiSpec = {
     title: `${APP_CONSTANTS.productName} API`,
     version: '0.1.0',
     description:
-      'Modular monolith REST API for Revotek Elevators ERP Admin Web Panel and future Employee Mobile App.',
+      'Modular monolith REST API for Revotek Elevators ERP Admin Web Panel and Employee Mobile App (Cookie/CSRF for Web; Bearer JWT + Rotating Refresh Token for Mobile).',
+  },
+  components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+      },
+      cookieAuth: {
+        type: 'apiKey',
+        in: 'cookie',
+        name: 'revotek_access',
+      },
+    },
   },
   servers: [
     {
@@ -86,6 +100,11 @@ export const openApiSpec = {
     },
     '/hr/me': {
       get: { tags: ['HR Management'], summary: 'Authenticated employee self-service profile bundle', responses: { '200': { description: 'Employee profile bundle' } } },
+      patch: {
+        tags: ['Mobile Self-Service'],
+        summary: 'Update allowlisted personal/contact/emergency/avatar profile fields for self',
+        responses: { '200': { description: 'Updated employee self-service profile' } },
+      },
     },
     '/hr/settings': {
       get: { tags: ['HR Management'], summary: 'Read HR module policy defaults and alert thresholds', responses: { '200': { description: 'HR settings' } } },
@@ -309,6 +328,150 @@ export const openApiSpec = {
         tags: ['Roles & Permissions'],
         summary: 'List all system permission definitions grouped by module',
         responses: { '200': { description: 'Permissions catalog' } },
+      },
+    },
+    '/auth/refresh': {
+      post: {
+        tags: ['Mobile Auth'],
+        summary: 'Rotate mobile refresh token and issue fresh Bearer access/refresh token pair',
+        responses: {
+          '200': { description: 'Rotated access & refresh tokens' },
+          '401': { description: 'Invalid, expired, or reused refresh token' },
+        },
+      },
+    },
+    '/auth/logout-all': {
+      post: {
+        tags: ['Mobile Auth'],
+        summary: 'Revoke all active sessions for authenticated user',
+        responses: { '200': { description: 'All sessions revoked' } },
+      },
+    },
+    '/auth/sessions': {
+      get: {
+        tags: ['Mobile Auth'],
+        summary: 'List active web and mobile device sessions for current user',
+        responses: { '200': { description: 'Active device sessions' } },
+      },
+    },
+    '/auth/sessions/{sessionId}': {
+      delete: {
+        tags: ['Mobile Auth'],
+        summary: 'Revoke a specific owned device session',
+        responses: { '200': { description: 'Session revoked' } },
+      },
+    },
+    '/dashboard/my': {
+      get: {
+        tags: ['Mobile Self-Service'],
+        summary: 'Employee mobile home summary (attendance today, open tasks, AMC visits, unread alerts)',
+        responses: { '200': { description: 'Mobile home dashboard payload' } },
+      },
+    },
+    '/finance/expenses/my': {
+      get: {
+        tags: ['Mobile Self-Service'],
+        summary: 'List authenticated user own expense claims (paginated)',
+        responses: { '200': { description: 'Own paginated expenses' } },
+      },
+    },
+    '/payroll/my-structure': {
+      get: {
+        tags: ['Mobile Self-Service'],
+        summary: 'Get authenticated employee active salary structure with masked statutory identifiers',
+        responses: { '200': { description: 'Own salary structure or null' } },
+      },
+    },
+    '/payroll/my-advances': {
+      get: {
+        tags: ['Mobile Self-Service'],
+        summary: 'List authenticated employee salary advances',
+        responses: { '200': { description: 'Own salary advances' } },
+      },
+    },
+    '/payroll/my-loans': {
+      get: {
+        tags: ['Mobile Self-Service'],
+        summary: 'List authenticated employee loans & remaining balances',
+        responses: { '200': { description: 'Own employee loans' } },
+      },
+    },
+    '/attendance/me/today': {
+      get: {
+        tags: ['Mobile Attendance'],
+        summary: 'Get authenticated employee today attendance status, assigned shift, and punch eligibility',
+        responses: { '200': { description: 'Today attendance summary' } },
+      },
+    },
+    '/attendance/me/check-in': {
+      post: {
+        tags: ['Mobile Attendance'],
+        summary: 'Self check-in supporting Idempotency-Key header, action GPS geofence event, and half-day leave punch',
+        responses: {
+          '201': { description: 'Checked in with optional action location geofence evaluation' },
+          '409': { description: 'Already checked in or idempotency payload mismatch' },
+        },
+      },
+    },
+    '/attendance/me/check-out': {
+      post: {
+        tags: ['Mobile Attendance'],
+        summary: 'Self check-out supporting Idempotency-Key header, expectedUpdatedAt optimistic check, and action GPS',
+        responses: { '200': { description: 'Checked out cleanly' } },
+      },
+    },
+    '/tasks/my': {
+      get: {
+        tags: ['Mobile Field Work'],
+        summary: 'List tasks assigned to authenticated employee with updatedAfter delta sync support',
+        responses: { '200': { description: 'Assigned tasks list' } },
+      },
+    },
+    '/tasks/{taskId}/comments': {
+      get: {
+        tags: ['Mobile Field Work'],
+        summary: 'List non-deleted comments on an accessible task',
+        responses: { '200': { description: 'Task comments list' } },
+      },
+    },
+    '/tasks/{taskId}/comments/{commentId}': {
+      patch: {
+        tags: ['Mobile Field Work'],
+        summary: 'Edit own task comment (or any comment as task admin)',
+        responses: { '200': { description: 'Updated comment' } },
+      },
+      delete: {
+        tags: ['Mobile Field Work'],
+        summary: 'Soft-delete own task comment (or any comment as task admin)',
+        responses: { '200': { description: 'Comment deleted' } },
+      },
+    },
+    '/customers/sites/{siteId}': {
+      get: {
+        tags: ['Mobile Field Work'],
+        summary: 'Fetch scoped site detail including GPS geofence coordinates and elevator units',
+        responses: { '200': { description: 'Site detail bundle' } },
+      },
+    },
+    '/customers/elevators/{elevatorId}': {
+      get: {
+        tags: ['Mobile Field Work'],
+        summary: 'Fetch scoped elevator technical specs and recent service history',
+        responses: { '200': { description: 'Elevator detail bundle' } },
+      },
+    },
+    '/amc/visits/{visitId}': {
+      get: {
+        tags: ['Mobile Field Work'],
+        summary: 'Fetch scoped AMC visit detail with linked task, customer confirmation, and checklist summary',
+        responses: { '200': { description: 'AMC visit detail' } },
+      },
+    },
+    '/amc/visits/{visitId}/service-report/pdf': {
+      get: {
+        tags: ['Mobile Field Work'],
+        summary: 'Download AMC service report PDF for an authorized visit',
+        responses: { '200': { description: 'PDF binary stream' } },
       },
     },
   },

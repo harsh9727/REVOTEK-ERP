@@ -20,10 +20,13 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  ValidationError,
 } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { hrRepository } from '../hr/hr.repository.js';
+import { hrService } from '../hr/hr.service.js';
+import { recordActionLocationEvent } from '../mobile/location.service.js';
 import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import {
   assertNotSelfApproval,
@@ -167,6 +170,88 @@ export const attendanceService = {
     };
   },
 
+  async getMyTodayAttendance(auth: AuthContext) {
+    const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (!emp) {
+      return {
+        linked: false as const,
+        attendanceDate: todayStr,
+        employee: null,
+        shift: null,
+        record: null,
+        canCheckIn: false,
+        canCheckOut: false,
+      };
+    }
+
+    const [todayRecord, openRecord, shift] = await Promise.all([
+      attendanceRepository.findAttendanceByEmployeeAndDate(emp.id, todayStr),
+      attendanceRepository.findOpenAttendanceByEmployee(emp.id),
+      emp.assignedShiftId ? attendanceRepository.findShiftById(emp.assignedShiftId) : Promise.resolve(null),
+    ]);
+
+    const activeRecord = todayRecord ?? openRecord;
+    const canCheckIn = !todayRecord || (todayRecord.status === 'half_day' && !todayRecord.checkInAt);
+    const canCheckOut = Boolean(activeRecord && activeRecord.checkInAt && !activeRecord.checkOutAt);
+
+    return {
+      linked: true as const,
+      attendanceDate: todayStr,
+      employee: {
+        id: emp.id,
+        employeeCode: emp.employeeCode,
+        fullName: emp.fullName,
+        assignedShiftId: emp.assignedShiftId,
+      },
+      shift,
+      record: activeRecord ?? null,
+      canCheckIn,
+      canCheckOut,
+    };
+  },
+
+  async checkInMe(
+    input: Omit<AttendanceCheckInInput, 'employeeId' | 'attendanceDate'> & {
+      attendanceDate?: string;
+    },
+    meta: ActorMeta,
+    auth: AuthContext,
+  ) {
+    const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
+    if (!emp) {
+      throw new NotFoundError('Current user is not linked to an active employee profile.');
+    }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    return this.checkIn(
+      {
+        ...input,
+        employeeId: emp.id,
+        attendanceDate: input.attendanceDate || todayStr,
+      },
+      meta,
+      auth,
+    );
+  },
+
+  async checkOutMe(input: AttendanceCheckOutInput, meta: ActorMeta, auth: AuthContext) {
+    const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
+    if (!emp) {
+      throw new NotFoundError('Current user is not linked to an active employee profile.');
+    }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayRecord = await attendanceRepository.findAttendanceByEmployeeAndDate(emp.id, todayStr);
+    const targetRecord =
+      todayRecord && todayRecord.checkInAt && !todayRecord.checkOutAt
+        ? todayRecord
+        : await attendanceRepository.findOpenAttendanceByEmployee(emp.id);
+
+    if (!targetRecord || !targetRecord.checkInAt) {
+      throw new NotFoundError('No open attendance check-in record found to check out.');
+    }
+    return this.checkOut(targetRecord.id, input, meta, auth);
+  },
+
   async checkIn(input: AttendanceCheckInInput, meta: ActorMeta, auth?: AuthContext) {
     const emp = await hrRepository.findEmployeeById(input.employeeId);
     if (!emp) {
@@ -179,11 +264,20 @@ export const attendanceService = {
       }
     }
 
+    if (input.isFieldVisit) {
+      const hrSettings = await hrService
+        .getHrSettings()
+        .catch(() => ({ fieldVisitGpsRequired: false }));
+      if (hrSettings.fieldVisitGpsRequired && (input.latitude == null || input.longitude == null)) {
+        throw new ValidationError('Foreground GPS coordinates are required for field visit check-in.');
+      }
+    }
+
     const existing = await attendanceRepository.findAttendanceByEmployeeAndDate(
       input.employeeId,
       input.attendanceDate,
     );
-    if (existing) {
+    if (existing && !(existing.status === 'half_day' && !existing.checkInAt)) {
       throw new ConflictError(
         `Attendance has already been logged for ${emp.employeeCode} on ${input.attendanceDate}.`,
       );
@@ -193,6 +287,25 @@ export const attendanceService = {
     if (!created) {
       throw new BadRequestError('Unable to create attendance check-in record.');
     }
+
+    const locationEvent = await recordActionLocationEvent({
+      userId: meta.actorUserId,
+      employeeId: input.employeeId,
+      actionType: 'ATTENDANCE_CHECK_IN',
+      entityType: 'attendance_record',
+      entityId: created.id,
+      siteId: input.siteId ?? null,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracyMeters: input.accuracyMeters,
+      altitudeMeters: input.altitudeMeters,
+      isMockLocation: input.isMockLocation,
+      capturedAt: input.capturedAt,
+      deviceId: input.deviceId,
+      appVersion: input.appVersion,
+      metadata: { isFieldVisit: input.isFieldVisit, taskId: input.taskId ?? null },
+    });
+
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
       action: 'attendance.check_in',
@@ -203,11 +316,12 @@ export const attendanceService = {
         attendanceDate: created.attendanceDate,
         status: created.status,
         isFieldVisit: created.isFieldVisit,
+        ...(locationEvent ? { geofenceStatus: locationEvent.geofenceStatus } : {}),
       },
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
-    return created;
+    return locationEvent ? { ...created, locationEvent } : created;
   },
 
   async checkOut(
@@ -223,10 +337,26 @@ export const attendanceService = {
     if (existing.checkOutAt) {
       throw new ConflictError('Employee has already checked out for this attendance record.');
     }
+    if (
+      input.expectedUpdatedAt &&
+      existing.updatedAt &&
+      new Date(input.expectedUpdatedAt).getTime() !== existing.updatedAt.getTime()
+    ) {
+      throw new ConflictError('Attendance record was modified by another request. Refresh and retry.');
+    }
     if (auth) {
       const scope = await resolveHrAccessScope(auth);
       if (!scope.isFullHrAdmin && scope.ownEmployeeId !== existing.employeeId) {
         throw new ForbiddenError('You can only check out your own attendance record.');
+      }
+    }
+
+    if (existing.isFieldVisit) {
+      const hrSettings = await hrService
+        .getHrSettings()
+        .catch(() => ({ fieldVisitGpsRequired: false }));
+      if (hrSettings.fieldVisitGpsRequired && (input.latitude == null || input.longitude == null)) {
+        throw new ValidationError('Foreground GPS coordinates are required for field visit check-out.');
       }
     }
 
@@ -239,6 +369,25 @@ export const attendanceService = {
     if (!updated) {
       throw new NotFoundError('Attendance record not found.');
     }
+
+    const locationEvent = await recordActionLocationEvent({
+      userId: meta.actorUserId,
+      employeeId: existing.employeeId,
+      actionType: 'ATTENDANCE_CHECK_OUT',
+      entityType: 'attendance_record',
+      entityId: recordId,
+      siteId: existing.siteId ?? null,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracyMeters: input.accuracyMeters,
+      altitudeMeters: input.altitudeMeters,
+      isMockLocation: input.isMockLocation,
+      capturedAt: input.capturedAt,
+      deviceId: input.deviceId,
+      appVersion: input.appVersion,
+      metadata: { isFieldVisit: existing.isFieldVisit },
+    });
+
     await recordAuditEvent({
       actorUserId: meta.actorUserId,
       action: 'attendance.check_out',
@@ -248,11 +397,12 @@ export const attendanceService = {
         workMinutes: updated.workMinutes,
         overtimeMinutes: updated.overtimeMinutes,
         earlyDepartureMinutes: updated.earlyDepartureMinutes,
+        ...(locationEvent ? { geofenceStatus: locationEvent.geofenceStatus } : {}),
       },
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
     });
-    return updated;
+    return locationEvent ? { ...updated, locationEvent } : updated;
   },
 
   async correctAttendance(

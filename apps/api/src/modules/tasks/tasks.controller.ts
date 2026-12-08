@@ -30,6 +30,7 @@ import {
   taskReviewDecisionSchema,
   updateChecklistItemSchema,
   updateServiceComplaintSchema,
+  updateTaskCommentSchema,
   updateTaskSchema,
 } from '@revotek/shared';
 import { z } from 'zod';
@@ -434,11 +435,57 @@ export async function escalateTaskController(req: Request, res: Response, next: 
   }
 }
 
+export async function listMyTasksController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = listTasksQuerySchema.parse(req.query);
+    const meta = getActorMeta(req);
+    const result = await tasksService.listMyTasks(query, meta.auth);
+    sendSuccess(req, res, result.items, 200, result.pagination);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function addTaskCommentController(req: Request, res: Response, next: NextFunction) {
   try {
     const { taskId } = taskIdSchema.parse(req.params);
     const input = createTaskCommentSchema.parse(req.body);
     sendSuccess(req, res, await tasksService.addComment(taskId, input, getActorMeta(req)), 201);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listTaskCommentsController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { taskId } = taskIdSchema.parse(req.params);
+    const meta = getActorMeta(req);
+    sendSuccess(req, res, await tasksService.listComments(taskId, meta.auth));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateTaskCommentController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { taskId } = taskIdSchema.parse(req.params);
+    const { commentId } = uuidParam('commentId').parse(req.params);
+    const input = updateTaskCommentSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await tasksService.updateComment(taskId, commentId!, input, getActorMeta(req)),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteTaskCommentController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { taskId } = taskIdSchema.parse(req.params);
+    const { commentId } = uuidParam('commentId').parse(req.params);
+    sendSuccess(req, res, await tasksService.deleteComment(taskId, commentId!, getActorMeta(req)));
   } catch (err) {
     next(err);
   }

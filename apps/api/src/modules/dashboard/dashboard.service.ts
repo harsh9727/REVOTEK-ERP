@@ -3,9 +3,11 @@ import type {
   DashboardFilterQuery,
   DashboardKpiCardData,
   DashboardOverviewData,
+  MobileHomeDashboardResponse,
 } from '@revotek/shared';
 import { BadRequestError } from '../../shared/errors/app-error.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import { notificationsRepository } from '../notifications/notifications.repository.js';
 import { dashboardRepository } from './dashboard.repository.js';
 
 export function resolveDashboardDateRange(query: DashboardFilterQuery): {
@@ -317,6 +319,24 @@ export const dashboardService = {
       platformSummary,
       kpis,
       charts,
+    };
+  },
+
+  async getMyHomeDashboard(auth: AuthContext): Promise<MobileHomeDashboardResponse> {
+    const roleCodes = auth.roles.map((r) => r.code);
+    const [summary, unread] = await Promise.all([
+      dashboardRepository.getMobileHomeSummary(auth.user.id),
+      notificationsRepository
+        .getUnreadCount(auth.user.id, auth.permissions, roleCodes)
+        .catch(() => ({ unreadCount: 0, criticalUnreadCount: 0 })),
+    ]);
+
+    return {
+      generatedAt: new Date().toISOString(),
+      ...summary,
+      notifications: {
+        unreadCount: unread.unreadCount ?? 0,
+      },
     };
   },
 };

@@ -35,6 +35,8 @@ import { customersOpsRepository } from './customers-ops.repository.js';
 import { customersRepository } from './customers.repository.js';
 import {
   assertCanAccessCustomerId,
+  assertCanAccessCustomerRecord,
+  getTechnicianCustomerIds,
   resolveCustomerAccessScope,
 } from './customers.scope.js';
 
@@ -350,12 +352,86 @@ export const customersService = {
     return customersOpsRepository.restoreSite(siteId, meta.actorUserId);
   },
 
+  async getSiteDetail(siteId: string, auth?: AuthContext) {
+    const site = await customersRepository.findSiteById(siteId);
+    if (!site) throw new NotFoundError('Site not found');
+
+    const [customer, siteElevators] = await Promise.all([
+      customersRepository.findCustomerById(site.customerId),
+      customersRepository.listElevators({ siteId, page: 1, pageSize: 100 }),
+    ]);
+
+    if (auth) {
+      const scope = await resolveCustomerAccessScope(auth);
+      assertCanAccessCustomerRecord(scope, {
+        id: site.customerId,
+        createdBy: (customer as { createdBy?: string | null } | null)?.createdBy ?? null,
+        accountManagerEmployeeId: customer?.accountManagerEmployeeId ?? null,
+      });
+      if (!scope.isFullCustomerAdmin && !scope.permissions.has('sites.read') && !scope.permissions.has('customers.read')) {
+        const assignedCustomerIds =
+          scope.technicianCustomerIds ?? (await getTechnicianCustomerIds(scope.ownEmployeeId));
+        if (!assignedCustomerIds.includes(site.customerId)) {
+          throw new ForbiddenError('You do not have permission to view this site.');
+        }
+      }
+    }
+
+    return {
+      ...site,
+      customerName: customer?.companyName ?? null,
+      elevators: siteElevators.items,
+    };
+  },
+
   async listElevators(query?: Partial<ListCustomerSubResourceQuery>, auth?: AuthContext) {
     const scope = auth ? await resolveCustomerAccessScope(auth) : undefined;
     const { items, totalItems } = await customersRepository.listElevators(query, scope);
     return {
       items,
       pagination: makePagination(query?.page ?? 1, query?.pageSize ?? 200, totalItems),
+    };
+  },
+
+  async getElevatorDetail(elevatorId: string, auth?: AuthContext) {
+    const elevator = await customersRepository.findElevatorById(elevatorId);
+    if (!elevator) throw new NotFoundError('Elevator not found');
+
+    const site = await customersRepository.findSiteById(elevator.siteId);
+    if (!site) throw new NotFoundError('Parent site not found');
+
+    const [customer, history] = await Promise.all([
+      customersRepository.findCustomerById(site.customerId),
+      customersRepository.listServiceHistory({ elevatorId, page: 1, pageSize: 20 }),
+    ]);
+
+    if (auth) {
+      const scope = await resolveCustomerAccessScope(auth);
+      assertCanAccessCustomerRecord(scope, {
+        id: site.customerId,
+        createdBy: (customer as { createdBy?: string | null } | null)?.createdBy ?? null,
+        accountManagerEmployeeId: customer?.accountManagerEmployeeId ?? null,
+      });
+      if (
+        !scope.isFullCustomerAdmin &&
+        !scope.permissions.has('elevators.read') &&
+        !scope.permissions.has('customers.read')
+      ) {
+        const assignedCustomerIds =
+          scope.technicianCustomerIds ?? (await getTechnicianCustomerIds(scope.ownEmployeeId));
+        if (!assignedCustomerIds.includes(site.customerId)) {
+          throw new ForbiddenError('You do not have permission to view this elevator.');
+        }
+      }
+    }
+
+    return {
+      ...elevator,
+      siteName: site.siteName,
+      siteAddress: site.address,
+      customerId: site.customerId,
+      customerName: customer?.companyName ?? null,
+      serviceHistory: history.items,
     };
   },
 

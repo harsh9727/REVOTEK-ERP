@@ -178,7 +178,8 @@ export async function listAmcVisitsController(req: Request, res: Response, next:
       req.query.status !== undefined ||
       req.query.overdueOnly !== undefined ||
       req.query.search !== undefined ||
-      req.query.fromDate !== undefined;
+      req.query.fromDate !== undefined ||
+      req.query.updatedAfter !== undefined;
 
     if (hasPaginationOrFilter) {
       const query = listAmcVisitsQuerySchema.parse(req.query);
@@ -192,6 +193,34 @@ export async function listAmcVisitsController(req: Request, res: Response, next:
     }
 
     sendSuccess(req, res, await amcService.listVisits(undefined, getAuthContext(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAmcVisitDetailController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { visitId } = uuidParam('visitId').parse(req.params);
+    sendSuccess(req, res, await amcService.getVisitDetail(visitId!, getAuthContext(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function downloadAmcVisitReportPdfController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const { visitId } = uuidParam('visitId').parse(req.params);
+    const { filename, buffer } = await amcService.generateVisitReportPdf(
+      visitId!,
+      getAuthContext(req),
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
   } catch (err) {
     next(err);
   }

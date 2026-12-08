@@ -59,7 +59,7 @@ export const payrollRepository = {
     );
   },
 
-  async listSalaryStructures(): Promise<SalaryStructureItem[]> {
+  async listSalaryStructures(employeeId?: string): Promise<SalaryStructureItem[]> {
     const db = getDb();
     const rows = await db
       .select({
@@ -69,6 +69,7 @@ export const payrollRepository = {
       })
       .from(salaryStructures)
       .innerJoin(employees, eq(salaryStructures.employeeId, employees.id))
+      .where(employeeId ? eq(salaryStructures.employeeId, employeeId) : undefined)
       .orderBy(employees.employeeCode);
 
     return rows.map(({ s, employeeCode, employeeName }) => {
@@ -172,7 +173,7 @@ export const payrollRepository = {
     return created;
   },
 
-  async listSalaryAdvances(): Promise<SalaryAdvanceItem[]> {
+  async listSalaryAdvances(employeeId?: string): Promise<SalaryAdvanceItem[]> {
     const db = getDb();
     return db
       .select({
@@ -190,6 +191,7 @@ export const payrollRepository = {
       })
       .from(salaryAdvances)
       .innerJoin(employees, eq(salaryAdvances.employeeId, employees.id))
+      .where(employeeId ? eq(salaryAdvances.employeeId, employeeId) : undefined)
       .orderBy(desc(salaryAdvances.createdAt));
   },
 
@@ -224,7 +226,7 @@ export const payrollRepository = {
     });
   },
 
-  async listEmployeeLoans(): Promise<EmployeeLoanItem[]> {
+  async listEmployeeLoans(employeeId?: string): Promise<EmployeeLoanItem[]> {
     const db = getDb();
     return db
       .select({
@@ -242,6 +244,7 @@ export const payrollRepository = {
       })
       .from(employeeLoans)
       .innerJoin(employees, eq(employeeLoans.employeeId, employees.id))
+      .where(employeeId ? eq(employeeLoans.employeeId, employeeId) : undefined)
       .orderBy(desc(employeeLoans.createdAt));
   },
 

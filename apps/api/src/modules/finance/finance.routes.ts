@@ -40,6 +40,7 @@ import {
   listExpenseCategoriesController,
   listExpensesController,
   listExpensesPaginatedController,
+  listMyExpensesController,
   listFinanceApprovalsController,
   listFollowUpsController,
   listIncomesController,
@@ -97,6 +98,7 @@ export function createFinanceRouter(): Router {
   router.get('/expense-categories', requirePermission('expenses.read'), listExpenseCategoriesController);
   router.post('/expense-categories', requirePermission('expenses.approve'), createExpenseCategoryController);
   router.get('/expenses', requirePermission('expenses.read'), listExpensesController);
+  router.get('/expenses/my', listMyExpensesController);
   router.get('/expenses/paginated', requirePermission('expenses.read'), listExpensesPaginatedController);
   router.post(
     '/expenses',

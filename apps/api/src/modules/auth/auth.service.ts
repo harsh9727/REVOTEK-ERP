@@ -1,16 +1,19 @@
 import type {
+  AuthClientType,
   AuthenticatedUserSummary,
   ChangePasswordInput,
   ForgotPasswordInput,
   ForgotPasswordResponse,
   LoginInput,
+  RefreshTokenInput,
   ResetPasswordInput,
   ResetPasswordResponse,
+  UserDeviceSessionItem,
   VerifyResetOtpInput,
   VerifyResetOtpResponse,
 } from '@revotek/shared';
 import { getEnv } from '../../config/env.js';
-import { BadRequestError, UnauthorizedError } from '../../shared/errors/app-error.js';
+import { BadRequestError, NotFoundError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getLogger } from '../../shared/logger/logger.js';
 import { sendPasswordResetOtpEmail } from '../../shared/mail/mailer.js';
 import {
@@ -111,24 +114,31 @@ export interface LoginResult {
   summary: AuthenticatedUserSummary;
   rawSessionToken: string;
   expiresAt: Date;
+  clientType: AuthClientType;
 }
 
 export const authService = {
   async login(
     input: LoginInput,
-    meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
+    meta: { ipAddress: string | null; userAgent: string | null; requestId: string; clientTypeOverride?: AuthClientType },
   ): Promise<LoginResult> {
     const env = getEnv();
-    const user = await authRepository.findUserByEmail(input.email);
+    const rawIdentifier = (input.identifier ?? input.email ?? '').trim();
+    const clientType: AuthClientType = meta.clientTypeOverride ?? input.clientType ?? 'web';
+    const isMobileClient = clientType === 'mobile_android' || clientType === 'mobile_ios';
+
+    const user = rawIdentifier.includes('@')
+      ? await authRepository.findUserByEmail(rawIdentifier.toLowerCase())
+      : await authRepository.findUserByLoginIdentifier(rawIdentifier);
 
     if (!user) {
       await authRepository.insertLoginEvent({
         userId: null,
-        email: input.email,
+        email: rawIdentifier.toLowerCase(),
         eventType: 'login_failed',
         ipAddress: meta.ipAddress,
         userAgent: meta.userAgent,
-        failureReason: 'unknown_email',
+        failureReason: 'unknown_identifier',
         requestId: meta.requestId,
       });
       throw new UnauthorizedError('Invalid email or password');
@@ -212,19 +222,37 @@ export const authService = {
 
     await authRepository.recordLoginSuccess(user.id);
     const { roles, permissions } = await authRepository.getUserRolesAndPermissions(user.id);
+    const employee = await authRepository.findEmployeeSummaryByUserId(user.id).catch(() => null);
 
     const rawSessionToken = generateOpaqueToken(32);
     const tokenHash = hashSessionToken(rawSessionToken);
     const csrfToken = generateOpaqueToken(24);
-    const expiresAt = new Date(Date.now() + env.SESSION_TTL_HOURS * 3_600_000);
+    const expiresAt = isMobileClient
+      ? new Date(Date.now() + env.MOBILE_ACCESS_TOKEN_TTL_MINUTES * 60_000)
+      : new Date(Date.now() + env.SESSION_TTL_HOURS * 3_600_000);
 
-    await authRepository.createSession({
+    const rawRefreshToken = isMobileClient ? generateOpaqueToken(48) : null;
+    const refreshTokenHash = rawRefreshToken ? hashSessionToken(rawRefreshToken) : null;
+    const refreshExpiresAt = isMobileClient
+      ? new Date(Date.now() + env.MOBILE_REFRESH_TOKEN_TTL_DAYS * 86_400_000)
+      : null;
+
+    const createdSession = await authRepository.createSession({
       userId: user.id,
       tokenHash,
       csrfToken,
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       expiresAt,
+      ...(isMobileClient
+        ? {
+            deviceType: clientType,
+            deviceLabel: input.deviceLabel ?? null,
+            deviceId: input.deviceId ?? null,
+            refreshTokenHash,
+            refreshExpiresAt,
+          }
+        : {}),
     });
 
     await authRepository.insertLoginEvent({
@@ -238,16 +266,20 @@ export const authService = {
 
     await recordAuditEvent({
       actorUserId: user.id,
-      action: 'auth.login',
+      action: isMobileClient ? 'auth.mobile_login' : 'auth.login',
       entityType: 'user',
       entityId: user.id,
       ipAddress: meta.ipAddress,
       requestId: meta.requestId,
+      afterData: isMobileClient
+        ? { clientType, deviceId: input.deviceId ?? null, deviceLabel: input.deviceLabel ?? null }
+        : undefined,
     });
 
     return {
       rawSessionToken,
       expiresAt,
+      clientType,
       summary: {
         id: user.id,
         email: user.email,
@@ -259,8 +291,213 @@ export const authService = {
         roles,
         permissions,
         csrfToken,
+        employee,
+        ...(isMobileClient && rawRefreshToken && refreshExpiresAt
+          ? {
+              session: {
+                id: createdSession?.id ?? '',
+                tokenType: 'Bearer' as const,
+                accessToken: rawSessionToken,
+                expiresAt: expiresAt.toISOString(),
+                refreshToken: rawRefreshToken,
+                refreshExpiresAt: refreshExpiresAt.toISOString(),
+                deviceId: input.deviceId ?? null,
+                deviceType: clientType,
+              },
+            }
+          : {}),
       },
     };
+  },
+
+  async refreshMobileSession(
+    input: RefreshTokenInput,
+    meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
+  ): Promise<AuthenticatedUserSummary> {
+    const env = getEnv();
+    const refreshHash = hashSessionToken(input.refreshToken);
+    const found = await authRepository.findSessionByRefreshTokenHash(refreshHash);
+    if (!found) {
+      throw new UnauthorizedError('Refresh token is invalid or expired.');
+    }
+
+    const { session, user, refreshTokenRecord } = found;
+
+    const handleReuseDetected = async (): Promise<never> => {
+      await authRepository.revokeSessionFamily(session.id, 'refresh_token_reuse_detected');
+      await authRepository.insertLoginEvent({
+        userId: user.id,
+        email: user.email,
+        eventType: 'session_revoked',
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        failureReason: 'refresh_token_reuse_detected',
+        requestId: meta.requestId,
+      });
+      await recordAuditEvent({
+        actorUserId: user.id,
+        action: 'auth.refresh_reuse_detected',
+        entityType: 'session',
+        entityId: session.id,
+        ipAddress: meta.ipAddress,
+        requestId: meta.requestId,
+      });
+      throw new UnauthorizedError(
+        'Refresh token was already used or revoked. Compromised session terminated.',
+      );
+    };
+
+    const isExpiredCleanup =
+      Boolean(session.revokedAt) && session.revokeReason === 'Expired automatically';
+    const isTokenConsumedOrRevoked =
+      Boolean(refreshTokenRecord?.consumedAt) ||
+      Boolean(refreshTokenRecord?.revokedAt && !isExpiredCleanup) ||
+      Boolean(session.revokedAt && !isExpiredCleanup) ||
+      session.refreshTokenHash !== refreshHash;
+
+    if (isTokenConsumedOrRevoked) {
+      return handleReuseDetected();
+    }
+
+    const now = new Date();
+    if (
+      user.status !== 'active' ||
+      session.revokedAt ||
+      !session.refreshExpiresAt ||
+      session.refreshExpiresAt <= now ||
+      (user.passwordChangedAt && session.createdAt < user.passwordChangedAt)
+    ) {
+      await authRepository.revokeSessionById(session.id, 'refresh_expired_or_inactive');
+      throw new UnauthorizedError('Session is expired or inactive. Please log in again.');
+    }
+
+    if (session.deviceId && input.deviceId && session.deviceId !== input.deviceId) {
+      await authRepository.revokeSessionById(session.id, 'device_mismatch');
+      throw new UnauthorizedError('Device verification failed for this refresh token.');
+    }
+
+    const nextAccessToken = generateOpaqueToken(32);
+    const nextTokenHash = hashSessionToken(nextAccessToken);
+    const nextExpiresAt = new Date(Date.now() + env.MOBILE_ACCESS_TOKEN_TTL_MINUTES * 60_000);
+    const nextRefreshToken = generateOpaqueToken(48);
+    const nextRefreshTokenHash = hashSessionToken(nextRefreshToken);
+    const nextRefreshExpiresAt = new Date(Date.now() + env.MOBILE_REFRESH_TOKEN_TTL_DAYS * 86_400_000);
+
+    const rotation = await authRepository.rotateMobileSessionToken({
+      sessionId: session.id,
+      userId: user.id,
+      presentedRefreshTokenId: refreshTokenRecord?.id ?? null,
+      expectedRefreshTokenHash: refreshHash,
+      nextTokenHash,
+      nextExpiresAt,
+      nextRefreshTokenHash,
+      nextRefreshExpiresAt,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      deviceLabel: input.deviceLabel,
+    });
+    if (rotation.status === 'reuse_detected') {
+      return handleReuseDetected();
+    }
+    if (rotation.status !== 'rotated') {
+      throw new UnauthorizedError('Session could not be refreshed. Please log in again.');
+    }
+
+    const [{ roles, permissions }, employee] = await Promise.all([
+      authRepository.getUserRolesAndPermissions(user.id),
+      authRepository.findEmployeeSummaryByUserId(user.id).catch(() => null),
+    ]);
+
+    await recordAuditEvent({
+      actorUserId: user.id,
+      action: 'auth.mobile_refresh',
+      entityType: 'session',
+      entityId: session.id,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      phone: user.phone,
+      status: user.status,
+      mustChangePassword: user.mustChangePassword,
+      lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
+      roles,
+      permissions,
+      csrfToken: session.csrfToken,
+      employee,
+      session: {
+        id: session.id,
+        tokenType: 'Bearer',
+        accessToken: nextAccessToken,
+        expiresAt: nextExpiresAt.toISOString(),
+        refreshToken: nextRefreshToken,
+        refreshExpiresAt: nextRefreshExpiresAt.toISOString(),
+        deviceId: session.deviceId ?? null,
+        deviceType: session.deviceType,
+      },
+    };
+  },
+
+  listMySessions(userId: string, currentSessionId: string): Promise<UserDeviceSessionItem[]> {
+    return authRepository.listActiveUserSessions(userId, currentSessionId);
+  },
+
+  async revokeMySession(
+    sessionId: string,
+    userId: string,
+    email: string,
+    meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
+  ): Promise<void> {
+    const revoked = await authRepository.revokeUserSessionOwned(sessionId, userId, 'user_revoked');
+    if (!revoked) {
+      throw new NotFoundError('Active session not found.');
+    }
+    await authRepository.insertLoginEvent({
+      userId,
+      email,
+      eventType: 'session_revoked',
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      failureReason: 'user_revoked_device',
+      requestId: meta.requestId,
+    });
+    await recordAuditEvent({
+      actorUserId: userId,
+      action: 'auth.session_revoke',
+      entityType: 'session',
+      entityId: sessionId,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+  },
+
+  async logoutAll(
+    userId: string,
+    email: string,
+    meta: { ipAddress: string | null; userAgent: string | null; requestId: string },
+  ): Promise<void> {
+    await authRepository.revokeAllUserSessions(userId, 'logout_all');
+    await authRepository.insertLoginEvent({
+      userId,
+      email,
+      eventType: 'session_revoked',
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      failureReason: 'logout_all',
+      requestId: meta.requestId,
+    });
+    await recordAuditEvent({
+      actorUserId: userId,
+      action: 'auth.logout_all',
+      entityType: 'user',
+      entityId: userId,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
   },
 
   async logout(

@@ -14,6 +14,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const MUST_CHANGE_ALLOWED_PATHS = [
   '/api/v1/auth/me',
   '/api/v1/auth/logout',
+  '/api/v1/auth/logout-all',
+  '/api/v1/auth/sessions',
   '/api/v1/auth/change-password',
   '/api/v1/admin/public-config',
 ];
@@ -75,7 +77,13 @@ export async function requireAuth(
       const idleMs = Date.now() - new Date(sessionContext.sessionLastSeenAt).getTime();
       const timeoutMs = policy.sessionTimeoutMinutes * 60_000;
       if (idleMs > timeoutMs) {
-        await authRepository.revokeSessionById(sessionContext.sessionId).catch(() => {});
+        const hasValidRefreshWindow =
+          authScheme === 'bearer' &&
+          sessionContext.sessionRefreshExpiresAt &&
+          new Date(sessionContext.sessionRefreshExpiresAt).getTime() > Date.now();
+        if (!hasValidRefreshWindow) {
+          await authRepository.revokeSessionById(sessionContext.sessionId).catch(() => {});
+        }
         throw new UnauthorizedError('Session expired due to inactivity');
       }
       if (idleMs > 60_000) {

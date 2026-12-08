@@ -409,7 +409,8 @@ describe('Phase 16 HR Security, Lifecycle, Payroll Math & Reporting', () => {
       .get('/api/v1/notifications')
       .set('Authorization', 'Bearer tech-token');
     expect(notifRes.status).toBe(200);
-    const passedCategories = vi.mocked(notificationsRepository.listFeed).mock.calls[0]?.[2];
+    const listFeedCallArg = vi.mocked(notificationsRepository.listFeed).mock.calls[0]?.[1];
+    const passedCategories = listFeedCallArg?.allowedCategories;
     expect(passedCategories?.has('task')).toBe(true);
     expect(passedCategories?.has('hr')).toBe(false);
     expect(passedCategories?.has('finance')).toBe(false);

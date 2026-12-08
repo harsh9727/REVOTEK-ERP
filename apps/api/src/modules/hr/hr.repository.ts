@@ -22,6 +22,7 @@ import type {
   UpdateDesignationInput,
   UpdateEmployeeDocumentInput,
   UpdateEmployeeInput,
+  UpdateMyHrProfileInput,
   UpdatePerformanceGoalInput,
   UpdatePerformanceReviewInput,
   VerifiedEmployeeMetrics,
@@ -1129,6 +1130,90 @@ export const hrRepository = {
     });
 
     const updated = await this.findEmployeeById(id);
+    if (!updated) throw new NotFoundError('Employee not found');
+    return updated;
+  },
+
+  async updateMyEmployeeProfile(
+    employeeId: string,
+    input: UpdateMyHrProfileInput,
+    actorUserId: string,
+  ): Promise<EmployeeItem> {
+    const db = getDb();
+    if (input.profileMediaId) {
+      const [asset] = await db
+        .select({
+          id: mediaAssets.id,
+          ownerUserId: mediaAssets.ownerUserId,
+          relatedEntityType: mediaAssets.relatedEntityType,
+          relatedEntityId: mediaAssets.relatedEntityId,
+        })
+        .from(mediaAssets)
+        .where(and(eq(mediaAssets.id, input.profileMediaId), isNull(mediaAssets.deletedAt)))
+        .limit(1);
+
+      if (!asset) {
+        throw new NotFoundError('Referenced profile media asset was not found');
+      }
+      const isOwned =
+        asset.ownerUserId === actorUserId ||
+        (asset.relatedEntityType === 'employee' && asset.relatedEntityId === employeeId);
+      if (!isOwned) {
+        throw new BadRequestError('Profile media asset is not owned by this employee');
+      }
+    }
+
+    await db
+      .update(employees)
+      .set({
+        ...(input.phone !== undefined ? { phone: input.phone.trim() } : {}),
+        ...(input.alternatePhone !== undefined
+          ? { alternatePhone: input.alternatePhone ? input.alternatePhone.trim() || null : null }
+          : {}),
+        ...(input.personalEmail !== undefined
+          ? { personalEmail: input.personalEmail ? input.personalEmail.trim().toLowerCase() || null : null }
+          : {}),
+        ...(input.address !== undefined
+          ? { address: input.address ? input.address.trim() || null : null }
+          : {}),
+        ...(input.permanentAddress !== undefined
+          ? { permanentAddress: input.permanentAddress ? input.permanentAddress.trim() || null : null }
+          : {}),
+        ...(input.city !== undefined
+          ? { city: input.city ? input.city.trim() || null : null }
+          : {}),
+        ...(input.state !== undefined
+          ? { state: input.state ? input.state.trim() || null : null }
+          : {}),
+        ...(input.postalCode !== undefined
+          ? { postalCode: input.postalCode ? input.postalCode.trim() || null : null }
+          : {}),
+        ...(input.country !== undefined
+          ? { country: input.country ? input.country.trim() || null : null }
+          : {}),
+        ...(input.emergencyContactName !== undefined
+          ? { emergencyContactName: input.emergencyContactName ? input.emergencyContactName.trim() || null : null }
+          : {}),
+        ...(input.emergencyContactPhone !== undefined
+          ? { emergencyContactPhone: input.emergencyContactPhone ? input.emergencyContactPhone.trim() || null : null }
+          : {}),
+        ...(input.emergencyContactRelationship !== undefined
+          ? {
+              emergencyContactRelationship: input.emergencyContactRelationship
+                ? input.emergencyContactRelationship.trim() || null
+                : null,
+            }
+          : {}),
+        ...(input.bloodGroup !== undefined
+          ? { bloodGroup: input.bloodGroup ? input.bloodGroup.trim() || null : null }
+          : {}),
+        ...(input.profileMediaId !== undefined ? { profileMediaId: input.profileMediaId } : {}),
+        updatedBy: actorUserId,
+        updatedAt: new Date(),
+      })
+      .where(eq(employees.id, employeeId));
+
+    const updated = await this.findEmployeeById(employeeId);
     if (!updated) throw new NotFoundError('Employee not found');
     return updated;
   },

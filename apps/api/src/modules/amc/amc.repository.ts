@@ -710,6 +710,9 @@ export const amcRepository = {
     }
     if (query?.fromDate) conditions.push(gte(amcVisits.scheduledDate, query.fromDate));
     if (query?.toDate) conditions.push(lte(amcVisits.scheduledDate, query.toDate));
+    if (query?.updatedAfter) {
+      conditions.push(gte(amcVisits.updatedAt, new Date(query.updatedAfter)));
+    }
 
     if (query?.search) {
       const pattern = `%${query.search}%`;
@@ -819,6 +822,45 @@ export const amcRepository = {
       .where(and(eq(amcVisits.id, visitId), isNull(amcContracts.deletedAt)))
       .limit(1);
     return row ?? null;
+  },
+
+  async findVisitDetailById(visitId: string) {
+    const db = getDb();
+    const [row] = await db
+      .select({
+        visit: amcVisits,
+        contract: amcContracts,
+        customerName: customers.companyName,
+        siteName: sites.siteName,
+        siteAddress: sites.address,
+        elevatorCode: elevators.elevatorCode,
+        elevatorName: elevators.elevatorName,
+        technicianName: employees.fullName,
+      })
+      .from(amcVisits)
+      .innerJoin(amcContracts, eq(amcVisits.amcContractId, amcContracts.id))
+      .innerJoin(customers, eq(amcContracts.customerId, customers.id))
+      .innerJoin(sites, eq(amcContracts.siteId, sites.id))
+      .leftJoin(elevators, eq(amcVisits.elevatorId, elevators.id))
+      .leftJoin(employees, eq(amcVisits.assignedEmployeeId, employees.id))
+      .where(and(eq(amcVisits.id, visitId), isNull(amcContracts.deletedAt)))
+      .limit(1);
+    if (!row) return null;
+
+    let linkedTask: { id: string; taskNumber: string; status: string } | null = null;
+    if (row.visit.linkedTaskId) {
+      const [tRow] = await db
+        .select({ id: tasks.id, taskNumber: tasks.taskNumber, status: tasks.status })
+        .from(tasks)
+        .where(eq(tasks.id, row.visit.linkedTaskId))
+        .limit(1);
+      linkedTask = tRow ?? null;
+    }
+
+    return {
+      ...row,
+      linkedTask,
+    };
   },
 
   async generateVisitsForContract(

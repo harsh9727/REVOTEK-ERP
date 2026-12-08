@@ -476,6 +476,9 @@ export const attendanceRepository = {
     if (query.isFieldVisit === 'true') conds.push(eq(attendanceRecords.isFieldVisit, true));
     if (query.isFieldVisit === 'false') conds.push(eq(attendanceRecords.isFieldVisit, false));
     if (query.status !== 'all') conds.push(eq(attendanceRecords.status, query.status));
+    if (query.updatedAfter) {
+      conds.push(gte(attendanceRecords.updatedAt, new Date(query.updatedAfter)));
+    }
     if (scopedIds) conds.push(inArray(attendanceRecords.employeeId, scopedIds));
     if (query.search?.trim()) {
       const term = `%${query.search.trim()}%`;
@@ -564,6 +567,23 @@ export const attendanceRepository = {
     return row ?? null;
   },
 
+  async findOpenAttendanceByEmployee(employeeId: string) {
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(attendanceRecords)
+      .where(
+        and(
+          eq(attendanceRecords.employeeId, employeeId),
+          sql`${attendanceRecords.checkInAt} IS NOT NULL`,
+          sql`${attendanceRecords.checkOutAt} IS NULL`,
+        ),
+      )
+      .orderBy(desc(attendanceRecords.checkInAt))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+
   async checkIn(input: AttendanceCheckInInput, actorUserId: string) {
     const db = getDb();
     const checkInDate = input.checkInTime ? new Date(input.checkInTime) : new Date();
@@ -577,6 +597,43 @@ export const attendanceRepository = {
     const shift = effectiveShiftId ? await this.findShiftById(effectiveShiftId) : null;
     const metrics = computeShiftMetrics(shift, input.attendanceDate, checkInDate, null);
 
+    const [existingRow] = await db
+      .select()
+      .from(attendanceRecords)
+      .where(
+        and(
+          eq(attendanceRecords.employeeId, input.employeeId),
+          eq(attendanceRecords.attendanceDate, input.attendanceDate),
+        ),
+      )
+      .limit(1);
+
+    if (existingRow && existingRow.status === 'half_day' && !existingRow.checkInAt) {
+      const [updatedHalfDay] = await db
+        .update(attendanceRecords)
+        .set({
+          shiftId: effectiveShiftId,
+          checkInAt: checkInDate,
+          lateMinutes: metrics.lateMinutes,
+          isMissingPunch: true,
+          isFieldVisit: input.isFieldVisit,
+          siteId: input.siteId || null,
+          taskId: input.taskId || null,
+          checkInLat:
+            input.latitude !== null && input.latitude !== undefined ? String(input.latitude) : null,
+          checkInLng:
+            input.longitude !== null && input.longitude !== undefined
+              ? String(input.longitude)
+              : null,
+          ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+          updatedBy: actorUserId,
+          updatedAt: new Date(),
+        })
+        .where(eq(attendanceRecords.id, existingRow.id))
+        .returning();
+      return updatedHalfDay;
+    }
+
     const derivedStatus =
       input.status === 'wfh'
         ? 'wfh'
@@ -584,27 +641,43 @@ export const attendanceRepository = {
           ? 'late'
           : 'present';
 
-    const [created] = await db
-      .insert(attendanceRecords)
-      .values({
-        employeeId: input.employeeId,
-        shiftId: effectiveShiftId,
-        attendanceDate: input.attendanceDate,
-        checkInAt: checkInDate,
-        lateMinutes: metrics.lateMinutes,
-        isMissingPunch: true,
-        isFieldVisit: input.isFieldVisit,
-        siteId: input.siteId || null,
-        taskId: input.taskId || null,
-        checkInLat: input.latitude !== null && input.latitude !== undefined ? String(input.latitude) : null,
-        checkInLng: input.longitude !== null && input.longitude !== undefined ? String(input.longitude) : null,
-        status: derivedStatus,
-        notes: input.notes?.trim() || null,
-        createdBy: actorUserId,
-        updatedBy: actorUserId,
-      })
-      .returning();
-    return created;
+    try {
+      const [created] = await db
+        .insert(attendanceRecords)
+        .values({
+          employeeId: input.employeeId,
+          shiftId: effectiveShiftId,
+          attendanceDate: input.attendanceDate,
+          checkInAt: checkInDate,
+          lateMinutes: metrics.lateMinutes,
+          isMissingPunch: true,
+          isFieldVisit: input.isFieldVisit,
+          siteId: input.siteId || null,
+          taskId: input.taskId || null,
+          checkInLat:
+            input.latitude !== null && input.latitude !== undefined ? String(input.latitude) : null,
+          checkInLng:
+            input.longitude !== null && input.longitude !== undefined
+              ? String(input.longitude)
+              : null,
+          status: derivedStatus,
+          notes: input.notes?.trim() || null,
+          createdBy: actorUserId,
+          updatedBy: actorUserId,
+        })
+        .returning();
+      return created;
+    } catch (err) {
+      const pgCode =
+        err && typeof err === 'object'
+          ? ((err as { code?: unknown }).code ??
+            (err as { cause?: { code?: unknown } }).cause?.code)
+          : undefined;
+      if (pgCode === '23505') {
+        throw new ConflictError('Attendance has already been logged for this employee and date.');
+      }
+      throw err;
+    }
   },
 
   async checkOut(recordId: string, input: AttendanceCheckOutInput, actorUserId: string) {
@@ -803,21 +876,51 @@ export const attendanceRepository = {
       }
 
       if (input.decision === 'approved') {
-        const checkInAt = existing.requestedCheckInAt;
-        const checkOutAt = existing.requestedCheckOutAt;
-        const workMinutes =
-          checkInAt && checkOutAt && checkOutAt.getTime() > checkInAt.getTime()
-            ? Math.floor((checkOutAt.getTime() - checkInAt.getTime()) / 60_000)
-            : null;
+        const [empRow] = await tx
+          .select({ assignedShiftId: employees.assignedShiftId })
+          .from(employees)
+          .where(eq(employees.id, existing.employeeId))
+          .limit(1);
+
+        const existingAtt = existing.attendanceRecordId
+          ? await tx
+              .select()
+              .from(attendanceRecords)
+              .where(eq(attendanceRecords.id, existing.attendanceRecordId))
+              .limit(1)
+              .then((rows) => rows[0] ?? null)
+          : null;
+
+        const effectiveShiftId = existingAtt?.shiftId ?? empRow?.assignedShiftId ?? null;
+        const shift = effectiveShiftId ? await this.findShiftById(effectiveShiftId) : null;
+        const checkInAt = existing.requestedCheckInAt ?? existingAtt?.checkInAt ?? null;
+        const checkOutAt = existing.requestedCheckOutAt ?? existingAtt?.checkOutAt ?? null;
+        const hasValidPair = Boolean(
+          checkInAt && checkOutAt && checkOutAt.getTime() > checkInAt.getTime(),
+        );
+        const metrics = checkInAt
+          ? computeShiftMetrics(shift, existing.attendanceDate, checkInAt, checkOutAt)
+          : { workMinutes: 0, lateMinutes: 0, earlyDepartureMinutes: 0, overtimeMinutes: 0 };
 
         if (existing.attendanceRecordId) {
           await tx
             .update(attendanceRecords)
             .set({
               status: existing.requestedStatus,
-              ...(checkInAt ? { checkInAt } : {}),
-              ...(checkOutAt ? { checkOutAt } : {}),
-              ...(workMinutes !== null ? { workMinutes, isMissingPunch: false } : {}),
+              ...(existing.requestedCheckInAt ? { checkInAt: existing.requestedCheckInAt } : {}),
+              ...(existing.requestedCheckOutAt ? { checkOutAt: existing.requestedCheckOutAt } : {}),
+              ...(checkInAt
+                ? {
+                    lateMinutes: metrics.lateMinutes,
+                    earlyDepartureMinutes: hasValidPair ? metrics.earlyDepartureMinutes : 0,
+                    overtimeMinutes: hasValidPair ? metrics.overtimeMinutes : 0,
+                  }
+                : {}),
+              ...(hasValidPair
+                ? { workMinutes: metrics.workMinutes, isMissingPunch: false }
+                : checkInAt && !checkOutAt
+                  ? { isMissingPunch: true }
+                  : {}),
               correctionReason: existing.reason,
               correctedByUserId: actorUserId,
               updatedBy: actorUserId,
@@ -827,10 +930,14 @@ export const attendanceRepository = {
         } else {
           await tx.insert(attendanceRecords).values({
             employeeId: existing.employeeId,
+            shiftId: effectiveShiftId,
             attendanceDate: existing.attendanceDate,
             checkInAt,
             checkOutAt,
-            workMinutes,
+            workMinutes: hasValidPair ? metrics.workMinutes : null,
+            lateMinutes: checkInAt ? metrics.lateMinutes : 0,
+            earlyDepartureMinutes: hasValidPair ? metrics.earlyDepartureMinutes : 0,
+            overtimeMinutes: hasValidPair ? metrics.overtimeMinutes : 0,
             status: existing.requestedStatus,
             isMissingPunch: Boolean(checkInAt && !checkOutAt),
             correctionReason: existing.reason,

@@ -29,6 +29,7 @@ import {
 import { getDb } from '../../db/index.js';
 import {
   amcContracts,
+  amcVisits,
   customers,
   departments,
   elevators,
@@ -186,6 +187,9 @@ export const tasksRepository = {
       conds.push(
         sql`${tasks.dueDate} < ${todayStr} AND ${tasks.status} NOT IN ('completed', 'submitted_for_review', 'approved', 'verified', 'cancelled')`,
       );
+    }
+    if (query.updatedAfter) {
+      conds.push(gte(tasks.updatedAt, new Date(query.updatedAfter)));
     }
 
     if (query.scope === 'field') {
@@ -415,6 +419,7 @@ export const tasksRepository = {
           subtaskCount: stCounts?.total ?? 0,
           subtasksCompletedCount: stCounts?.done ?? 0,
           createdAt: r.createdAt.toISOString(),
+          updatedAt: r.updatedAt.toISOString(),
         };
       }),
       totalItems: countRows[0]?.count ?? 0,
@@ -760,6 +765,7 @@ export const tasksRepository = {
         ['completed', 'submitted_for_review', 'approved', 'verified'].includes(s.status),
       ).length,
       createdAt: t.createdAt.toISOString(),
+      updatedAt: t.updatedAt.toISOString(),
       history: historyRows.map((h) => ({
         ...h,
         createdAt: h.createdAt.toISOString(),
@@ -1198,6 +1204,27 @@ export const tasksRepository = {
           remarks: input.remarks,
         });
       }
+
+      if (input.toStatus === 'verified') {
+        const [tRow] = await tx
+          .select({ amcVisitId: tasks.amcVisitId })
+          .from(tasks)
+          .where(eq(tasks.id, input.taskId))
+          .limit(1);
+        if (tRow?.amcVisitId) {
+          await tx
+            .update(amcVisits)
+            .set({
+              status: 'verified',
+              verifiedByUserId: input.actorUserId,
+              verifiedAt: now,
+              verificationRemarks: input.remarks || null,
+              updatedBy: input.actorUserId,
+              updatedAt: now,
+            })
+            .where(eq(amcVisits.id, tRow.amcVisitId));
+        }
+      }
     });
   },
 
@@ -1426,6 +1453,73 @@ export const tasksRepository = {
       })
       .returning();
     return created;
+  },
+
+  async listComments(taskId: string) {
+    const db = getDb();
+    const rows = await db
+      .select({
+        id: taskComments.id,
+        taskId: taskComments.taskId,
+        parentCommentId: taskComments.parentCommentId,
+        isInternal: taskComments.isInternal,
+        comment: taskComments.comment,
+        authorUserId: taskComments.authorUserId,
+        authorName: users.fullName,
+        editedAt: taskComments.editedAt,
+        createdAt: taskComments.createdAt,
+      })
+      .from(taskComments)
+      .leftJoin(users, eq(taskComments.authorUserId, users.id))
+      .where(and(eq(taskComments.taskId, taskId), isNull(taskComments.deletedAt)))
+      .orderBy(asc(taskComments.createdAt));
+
+    return rows.map((r) => ({
+      ...r,
+      editedAt: r.editedAt ? r.editedAt.toISOString() : null,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  },
+
+  async findCommentById(taskId: string, commentId: string) {
+    const db = getDb();
+    const [row] = await db
+      .select()
+      .from(taskComments)
+      .where(
+        and(
+          eq(taskComments.id, commentId),
+          eq(taskComments.taskId, taskId),
+          isNull(taskComments.deletedAt),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  },
+
+  async updateComment(commentId: string, comment: string, isInternal?: boolean) {
+    const db = getDb();
+    const now = new Date();
+    const [updated] = await db
+      .update(taskComments)
+      .set({
+        comment,
+        ...(isInternal !== undefined ? { isInternal } : {}),
+        editedAt: now,
+      })
+      .where(and(eq(taskComments.id, commentId), isNull(taskComments.deletedAt)))
+      .returning();
+    return updated ?? null;
+  },
+
+  async deleteComment(commentId: string) {
+    const db = getDb();
+    const [deleted] = await db
+      .update(taskComments)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(taskComments.id, commentId), isNull(taskComments.deletedAt)))
+      .returning({ id: taskComments.id });
+    return deleted ?? null;
   },
 
   async addAttachment(

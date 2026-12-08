@@ -59,6 +59,7 @@ import {
   updateEmployeeController,
   updateEmployeeDocumentController,
   updateHrSettingsController,
+  updateMyHrProfileController,
   updatePerformanceGoalController,
   updatePerformanceReviewController,
 } from './hr.controller.js';
@@ -70,6 +71,7 @@ export function createHrRouter(): Router {
   // Dashboard & Settings & Self-Service Profile
   router.get('/dashboard', requirePermission('employees.read'), getHrDashboardController);
   router.get('/me', getMyHrProfileController);
+  router.patch('/me', updateMyHrProfileController);
   router.get('/settings', requirePermission('hr.settings.read'), getHrSettingsController);
   router.patch('/settings', requirePermission('hr.settings.update'), updateHrSettingsController);
 

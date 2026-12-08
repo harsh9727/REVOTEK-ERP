@@ -12,6 +12,7 @@ import type {
   UpdateDesignationInput,
   UpdateEmployeeDocumentInput,
   UpdateEmployeeInput,
+  UpdateMyHrProfileInput,
   UpdatePerformanceGoalInput,
   UpdatePerformanceReviewInput,
 } from '@revotek/shared';
@@ -97,6 +98,32 @@ export const hrService = {
     const scope = await resolveHrAccessScope(auth, { requireEmployeeLookup: true });
     const profile = await hrRepository.getEmployeeProfileBundle(emp.id, scope);
     return { linked: true as const, employee: emp, profile };
+  },
+
+  async updateMyProfile(input: UpdateMyHrProfileInput, meta: ActorMeta, auth: AuthContext) {
+    const before = await hrRepository.findEmployeeByUserId(auth.user.id);
+    if (!before) {
+      throw new NotFoundError('No linked employee profile found for the current user');
+    }
+    await hrRepository.updateMyEmployeeProfile(before.id, input, meta.actorUserId);
+    await recordAuditEvent({
+      actorUserId: meta.actorUserId,
+      action: 'hr.employee_self_profile_update',
+      entityType: 'employee',
+      entityId: before.id,
+      beforeData: {
+        phone: before.phone,
+        personalEmail: before.personalEmail,
+        address: before.address,
+        emergencyContactName: before.emergencyContactName,
+        emergencyContactPhone: before.emergencyContactPhone,
+        profileMediaId: before.profileMediaId,
+      },
+      afterData: input,
+      ipAddress: meta.ipAddress,
+      requestId: meta.requestId,
+    });
+    return this.getMyProfile(auth);
   },
 
   listDepartments: () => hrRepository.listDepartments(),

@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { paginationQuerySchema } from '../api/response.js';
 import {
+  actionLocationTelemetryShape,
+  deltaSyncQueryShape,
+  optimisticLockShape,
+} from '../mobile/mobile.schema.js';
+import {
   ASSIGNMENT_ACCEPTANCE_STATUSES,
   CHECKLIST_ITEM_STATUSES,
   COMPLAINT_SEVERITIES,
@@ -100,6 +105,7 @@ export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export const changeTaskStatusSchema = z.object({
   status: z.enum(TASK_STATUSES),
   remarks: z.string().trim().max(1000).optional().or(z.literal('')),
+  ...optimisticLockShape,
 });
 export type ChangeTaskStatusInput = z.infer<typeof changeTaskStatusSchema>;
 
@@ -159,14 +165,16 @@ export const dispatchTaskSchema = z.object({
 export type DispatchTaskInput = z.infer<typeof dispatchTaskSchema>;
 
 export const siteCheckInSchema = z.object({
-  latitude: z.number().min(-90).max(90).nullable().optional(),
-  longitude: z.number().min(-180).max(180).nullable().optional(),
+  ...actionLocationTelemetryShape,
+  ...optimisticLockShape,
   remarks: z.string().trim().max(1000).optional().or(z.literal('')),
   photoMediaId: optionalUuidSchema,
 });
 export type SiteCheckInInput = z.infer<typeof siteCheckInSchema>;
 
 export const startWorkSchema = z.object({
+  ...actionLocationTelemetryShape,
+  ...optimisticLockShape,
   workDescription: z.string().trim().max(2000).optional().or(z.literal('')),
   initialElevatorCondition: z.string().trim().max(500).optional().or(z.literal('')),
   initialInspectionNotes: z.string().trim().max(2000).optional().or(z.literal('')),
@@ -191,6 +199,8 @@ export const progressUpdateSchema = z.object({
 export type ProgressUpdateInput = z.infer<typeof progressUpdateSchema>;
 
 export const completeWorkSchema = z.object({
+  ...actionLocationTelemetryShape,
+  ...optimisticLockShape,
   workPerformed: z.string().trim().min(3, 'Work performed description is required').max(3000),
   partsReplacedSummary: z.string().trim().max(1000).optional().or(z.literal('')),
   testingResults: z.string().trim().max(2000).optional().or(z.literal('')),
@@ -228,8 +238,8 @@ export const customerConfirmationSchema = z
 export type CustomerConfirmationInput = z.infer<typeof customerConfirmationSchema>;
 
 export const siteCheckOutSchema = z.object({
-  latitude: z.number().min(-90).max(90).nullable().optional(),
-  longitude: z.number().min(-180).max(180).nullable().optional(),
+  ...actionLocationTelemetryShape,
+  ...optimisticLockShape,
   workSummary: z.string().trim().max(2000).optional().or(z.literal('')),
   pendingWork: z.string().trim().max(1000).optional().or(z.literal('')),
 });
@@ -411,6 +421,7 @@ export const listTasksQuerySchema = paginationQuerySchema
     scheduledTo: optionalTaskDateSchema,
     overdueOnly: z.coerce.boolean().default(false),
     emergencyOnly: z.coerce.boolean().default(false),
+    ...deltaSyncQueryShape,
   })
   .refine((data) => !data.dueFrom || !data.dueTo || data.dueFrom <= data.dueTo, {
     message: 'Due from date cannot be after due to date',

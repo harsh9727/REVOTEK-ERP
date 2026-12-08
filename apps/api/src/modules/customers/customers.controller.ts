@@ -28,6 +28,7 @@ const leadIdSchema = z.object({ leadId: z.string().uuid('Invalid lead ID') });
 const customerIdSchema = z.object({ customerId: z.string().uuid('Invalid customer ID') });
 const contactIdSchema = z.object({ contactId: z.string().uuid('Invalid contact ID') });
 const siteIdSchema = z.object({ siteId: z.string().uuid('Invalid site ID') });
+const elevatorIdSchema = z.object({ elevatorId: z.string().uuid('Invalid elevator ID') });
 const docIdSchema = z.object({ docId: z.string().uuid('Invalid document ID') });
 
 function getActorMeta(req: Request) {
@@ -226,6 +227,15 @@ export async function listSitesController(req: Request, res: Response, next: Nex
   }
 }
 
+export async function getSiteDetailController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { siteId } = siteIdSchema.parse(req.params);
+    sendSuccess(req, res, await customersService.getSiteDetail(siteId, getAuthContext(req) ?? undefined));
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function createSiteController(req: Request, res: Response, next: NextFunction) {
   try {
     const input = createSiteSchema.parse(req.body);
@@ -258,6 +268,19 @@ export async function listElevatorsController(req: Request, res: Response, next:
     const query = listCustomerSubResourceQuerySchema.partial().parse(req.query);
     const result = await customersService.listElevators(query, getAuthContext(req) ?? undefined);
     sendSuccess(req, res, result.items, 200, result.pagination);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getElevatorDetailController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { elevatorId } = elevatorIdSchema.parse(req.params);
+    sendSuccess(
+      req,
+      res,
+      await customersService.getElevatorDetail(elevatorId, getAuthContext(req) ?? undefined),
+    );
   } catch (err) {
     next(err);
   }

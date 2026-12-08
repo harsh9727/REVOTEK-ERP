@@ -5,6 +5,7 @@ import { notificationSchedulerService } from './modules/notifications/notificati
 import { accessRequestsService } from './modules/admin/access-requests.service.js';
 import { adminSecurityService } from './modules/admin/admin-security.service.js';
 import { reportSchedulerService } from './modules/reports/report-scheduler.service.js';
+import { tasksFieldRepository } from './modules/tasks/tasks-field.repository.js';
 import { getLogger } from './shared/logger/logger.js';
 import { validateSmtpStartup } from './shared/mail/mailer.js';
 
@@ -23,6 +24,7 @@ function startServer(): void {
 
   // Persistent Notification & Report Scheduler Tick (60s polling)
   const SCHEDULER_TICK_MS = 60 * 1000;
+  let lastRecurringTaskRunAt = 0;
   const schedulerTimer = setInterval(() => {
     void notificationSchedulerService.runTick().catch((err) => {
       logger.warn({ err }, 'Notification scheduler tick skipped or failed');
@@ -36,6 +38,13 @@ function startServer(): void {
     void accessRequestsService.expireTemporaryAccessGrants().catch((err) => {
       logger.warn({ err }, 'Temporary access grant expiry check skipped or failed');
     });
+    const nowMs = Date.now();
+    if (nowMs - lastRecurringTaskRunAt >= 15 * 60 * 1000) {
+      lastRecurringTaskRunAt = nowMs;
+      void tasksFieldRepository.generateDueRecurringAndAmcTasks(null).catch((err) => {
+        logger.warn({ err }, 'Recurring task & AMC visit scheduler tick skipped or failed');
+      });
+    }
   }, SCHEDULER_TICK_MS);
   schedulerTimer.unref();
 

@@ -239,6 +239,20 @@
       "when": 1796558094343,
       "tag": "0033_harsh_nomad",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796714738924,
+      "tag": "0034_phase2b_mobile_foundations",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796722423024,
+      "tag": "0035_phase2b1_security_hardening",
+      "breakpoints": true
     }
   ]
 }

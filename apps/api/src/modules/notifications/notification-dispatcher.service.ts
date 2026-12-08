@@ -325,16 +325,17 @@ export async function dispatchDomainEvent(input: DispatchDomainEventInput): Prom
           .where(
             and(
               eq(notificationUserDevices.userId, target.userId),
-              eq(
-                notificationUserDevices.platform,
-                ch === 'browser_push' ? 'web_push' : 'android',
-              ),
+              ch === 'browser_push'
+                ? eq(notificationUserDevices.platform, 'web_push')
+                : inArray(notificationUserDevices.platform, ['android', 'ios']),
               eq(notificationUserDevices.isActive, true),
             ),
           );
         outcome = await dispatchPushRelayChannel({
           platform: ch === 'browser_push' ? 'browser_push' : 'mobile_push',
           devices: devices.map((d) => ({
+            platform: d.platform,
+            deviceId: d.deviceId,
             endpoint: d.endpoint,
             pushToken: d.pushToken,
             p256dh: d.p256dh,
@@ -343,6 +344,13 @@ export async function dispatchDomainEvent(input: DispatchDomainEventInput): Prom
           title: subj,
           body: bodyText,
           actionPath: input.actionPath ?? '/notifications',
+          data: {
+            module: input.module,
+            eventType: input.eventType,
+            relatedEntityType: input.relatedEntityType ?? null,
+            relatedEntityId: input.relatedEntityId ?? null,
+            actionPath: input.actionPath ?? '/notifications',
+          },
         });
       }
 

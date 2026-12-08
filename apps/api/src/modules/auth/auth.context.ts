@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { UserStatus } from '@revotek/shared';
+import type { AuthEmployeeSummary, UserStatus } from '@revotek/shared';
 
 export interface AuthContext {
   user: {
@@ -19,8 +19,10 @@ export interface AuthContext {
   permissions: string[];
   sessionId: string;
   sessionLastSeenAt?: Date | null;
+  sessionRefreshExpiresAt?: Date | null;
   csrfToken: string;
   authScheme: 'cookie' | 'bearer';
+  employee?: AuthEmployeeSummary | null;
 }
 
 const authContextStore = new WeakMap<IncomingMessage, AuthContext>();

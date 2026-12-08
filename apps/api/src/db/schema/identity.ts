@@ -7,6 +7,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -141,6 +142,10 @@ export const userSessions = pgTable(
     userAgent: text('user_agent'),
     deviceType: varchar('device_type', { length: 32 }).default('web').notNull(),
     deviceLabel: varchar('device_label', { length: 160 }),
+    deviceId: varchar('device_id', { length: 128 }),
+    refreshTokenHash: varchar('refresh_token_hash', { length: 128 }).unique(),
+    refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }),
+    lastRefreshedAt: timestamp('last_refreshed_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     revokedByUserId: uuid('revoked_by_user_id').references(() => users.id, { onDelete: 'set null' }),
@@ -151,6 +156,32 @@ export const userSessions = pgTable(
   (table) => [
     index('idx_user_sessions_user_id').on(table.userId),
     index('idx_user_sessions_expires_at').on(table.expiresAt),
+    index('idx_user_sessions_device_id').on(table.userId, table.deviceId),
+  ],
+);
+
+export const userRefreshTokens = pgTable(
+  'user_refresh_tokens',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => userSessions.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: varchar('token_hash', { length: 128 }).notNull(),
+    replacedById: uuid('replaced_by_id'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_user_refresh_tokens_token_hash').on(table.tokenHash),
+    index('idx_user_refresh_tokens_session_consumed').on(table.sessionId, table.consumedAt),
+    index('idx_user_refresh_tokens_user_id').on(table.userId),
+    index('idx_user_refresh_tokens_expires_at').on(table.expiresAt),
   ],
 );
 
@@ -201,4 +232,5 @@ export type UserRecord = typeof users.$inferSelect;
 export type RoleRecord = typeof roles.$inferSelect;
 export type PermissionRecord = typeof permissions.$inferSelect;
 export type UserSessionRecord = typeof userSessions.$inferSelect;
+export type UserRefreshTokenRecord = typeof userRefreshTokens.$inferSelect;
 export type PasswordResetTokenRecord = typeof passwordResetTokens.$inferSelect;

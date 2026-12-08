@@ -90,6 +90,16 @@ export const financeService = {
     const accessFilter = await resolveExpenseAccessFilter(auth);
     return financeRepository.listExpensesPaginated(query, accessFilter);
   },
+  async listMyExpenses(query: FinanceListQuery, auth: AuthContext) {
+    const empScope = await hrScopeRepository.findUserEmployeeScope(auth.user.id);
+    const accessFilter: ExpenseAccessFilter = {
+      userId: auth.user.id,
+      fullAccess: false,
+      ownEmployeeId: empScope.ownEmployeeId,
+      managedDepartmentIds: [],
+    };
+    return financeRepository.listExpensesPaginated(query, accessFilter);
+  },
   async createExpense(input: CreateExpenseInput, meta: ActorMeta) {
     const created = await financeRepository.createExpense(input, meta.actorUserId);
     await recordAuditEvent({

@@ -232,6 +232,9 @@ export const notificationUserDevices = pgTable(
     p256dh: varchar('p256dh', { length: 500 }),
     authKey: varchar('auth_key', { length: 500 }),
     pushToken: varchar('push_token', { length: 1000 }),
+    deviceId: varchar('device_id', { length: 128 }),
+    osVersion: varchar('os_version', { length: 64 }),
+    deviceModel: varchar('device_model', { length: 120 }),
     appVersion: varchar('app_version', { length: 40 }),
     isActive: boolean('is_active').default(true).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow(),
@@ -240,5 +243,6 @@ export const notificationUserDevices = pgTable(
   },
   (table) => [
     index('idx_notif_devices_user_active').on(table.userId, table.isActive),
+    index('idx_notif_devices_user_device').on(table.userId, table.deviceId),
   ],
 );

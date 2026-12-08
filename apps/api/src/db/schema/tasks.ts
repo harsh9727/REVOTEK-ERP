@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   date,
@@ -8,6 +9,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -257,6 +259,9 @@ export const tasks = pgTable(
     index('idx_tasks_parent').on(table.parentTaskId),
     index('idx_tasks_complaint').on(table.complaintId),
     index('idx_tasks_amc_visit').on(table.amcVisitId),
+    uniqueIndex('uq_tasks_active_amc_visit')
+      .on(table.amcVisitId)
+      .where(sql`${table.amcVisitId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
     index('idx_tasks_emergency').on(table.isEmergency),
     index('idx_tasks_deleted_at').on(table.deletedAt),
   ],

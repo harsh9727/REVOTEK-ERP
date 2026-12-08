@@ -74,7 +74,25 @@ describe('AMC Management API', () => {
         elevatorIds: ['66666666-6666-4666-8666-666666666666'],
       });
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+
+    const sameDayRes = await request(app)
+      .post('/api/v1/amc/contracts')
+      .set('Authorization', 'Bearer amc-token')
+      .send({
+        customerId: '44444444-4444-4444-8444-444444444444',
+        siteId: '55555555-5555-4555-8555-555555555555',
+        planType: 'comprehensive',
+        billingFrequency: 'quarterly',
+        visitFrequency: 'monthly',
+        startDate: '2026-12-01',
+        endDate: '2026-12-01',
+        contractValue: 120000,
+        elevatorIds: ['66666666-6666-4666-8666-666666666666'],
+      });
+    expect(sameDayRes.status).toBe(400);
+    expect(sameDayRes.body.error.message).toContain('after start date');
   });
 
   it('prevents renewing an already-renewed AMC contract', async () => {

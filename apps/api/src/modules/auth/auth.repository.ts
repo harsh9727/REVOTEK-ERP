@@ -1,11 +1,16 @@
-import { and, desc, eq, gt, inArray, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, inArray, isNull, lt, or } from 'drizzle-orm';
+import type { AuthEmployeeSummary, UserDeviceSessionItem } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import {
+  departments,
+  designations,
+  employees,
   loginEvents,
   passwordResetTokens,
   permissions,
   rolePermissions,
   roles,
+  userRefreshTokens,
   userRoles,
   userSessions,
   users,
@@ -21,6 +26,78 @@ export const authRepository = {
       .where(and(eq(users.email, email.toLowerCase()), isNull(users.deletedAt)))
       .limit(1);
     return row ?? null;
+  },
+
+  async findUserByLoginIdentifier(identifier: string) {
+    const clean = identifier.trim();
+    if (!clean) return null;
+    if (clean.includes('@')) {
+      return this.findUserByEmail(clean.toLowerCase());
+    }
+
+    const db = getDb();
+    const digitsOnly = clean.replace(/\D/g, '');
+    const phoneConds = [eq(users.phone, clean)];
+    if (digitsOnly.length >= 10) {
+      const tail10 = digitsOnly.slice(-10);
+      phoneConds.push(eq(users.phone, tail10));
+      phoneConds.push(eq(users.phone, `+91${tail10}`));
+    }
+
+    const [byPhone] = await db
+      .select()
+      .from(users)
+      .where(and(or(...phoneConds)!, isNull(users.deletedAt)))
+      .limit(1);
+    if (byPhone) return byPhone;
+
+    const [byEmp] = await db
+      .select({ user: users })
+      .from(employees)
+      .innerJoin(users, eq(employees.userId, users.id))
+      .where(
+        and(
+          ilike(employees.employeeCode, clean),
+          isNull(employees.deletedAt),
+          isNull(users.deletedAt),
+        ),
+      )
+      .limit(1);
+    return byEmp?.user ?? null;
+  },
+
+  async findEmployeeSummaryByUserId(userId: string): Promise<AuthEmployeeSummary | null> {
+    const db = getDb();
+    const [row] = await db
+      .select({
+        id: employees.id,
+        employeeCode: employees.employeeCode,
+        fullName: employees.fullName,
+        departmentId: employees.departmentId,
+        departmentName: departments.name,
+        designationId: employees.designationId,
+        designationName: designations.name,
+        status: employees.status,
+        profileMediaId: employees.profileMediaId,
+      })
+      .from(employees)
+      .leftJoin(departments, eq(employees.departmentId, departments.id))
+      .leftJoin(designations, eq(employees.designationId, designations.id))
+      .where(and(eq(employees.userId, userId), isNull(employees.deletedAt)))
+      .limit(1);
+
+    if (!row) return null;
+    return {
+      id: row.id,
+      employeeCode: row.employeeCode,
+      fullName: row.fullName,
+      departmentId: row.departmentId ?? null,
+      departmentName: row.departmentName ?? null,
+      designationId: row.designationId ?? null,
+      designationName: row.designationName ?? null,
+      status: row.status,
+      profileMediaId: row.profileMediaId ?? null,
+    };
   },
 
   async findUserById(userId: string) {
@@ -67,13 +144,281 @@ export const authRepository = {
     ipAddress: string | null;
     userAgent: string | null;
     expiresAt: Date;
+    deviceType?: string;
+    deviceLabel?: string | null;
+    deviceId?: string | null;
+    refreshTokenHash?: string | null;
+    refreshExpiresAt?: Date | null;
   }) {
     const db = getDb();
+    if (input.refreshTokenHash && input.refreshExpiresAt) {
+      return db.transaction(async (tx) => {
+        const [session] = await tx
+          .insert(userSessions)
+          .values({
+            userId: input.userId,
+            tokenHash: input.tokenHash,
+            csrfToken: input.csrfToken,
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            expiresAt: input.expiresAt,
+            ...(input.deviceType ? { deviceType: input.deviceType } : {}),
+            ...(input.deviceLabel !== undefined ? { deviceLabel: input.deviceLabel } : {}),
+            ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+            refreshTokenHash: input.refreshTokenHash,
+            refreshExpiresAt: input.refreshExpiresAt,
+          })
+          .returning();
+
+        await tx.insert(userRefreshTokens).values({
+          sessionId: session!.id,
+          userId: input.userId,
+          tokenHash: input.refreshTokenHash!,
+          expiresAt: input.refreshExpiresAt!,
+        });
+
+        return session;
+      });
+    }
+
     const [session] = await db
       .insert(userSessions)
-      .values(input)
+      .values({
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        csrfToken: input.csrfToken,
+        ipAddress: input.ipAddress,
+        userAgent: input.userAgent,
+        expiresAt: input.expiresAt,
+        ...(input.deviceType ? { deviceType: input.deviceType } : {}),
+        ...(input.deviceLabel !== undefined ? { deviceLabel: input.deviceLabel } : {}),
+        ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+        ...(input.refreshTokenHash !== undefined ? { refreshTokenHash: input.refreshTokenHash } : {}),
+        ...(input.refreshExpiresAt !== undefined ? { refreshExpiresAt: input.refreshExpiresAt } : {}),
+      })
       .returning();
     return session;
+  },
+
+  async findSessionByRefreshTokenHash(refreshTokenHash: string) {
+    const db = getDb();
+    const [tokenRow] = await db
+      .select({
+        refreshTokenRecord: userRefreshTokens,
+        session: userSessions,
+        user: users,
+      })
+      .from(userRefreshTokens)
+      .innerJoin(userSessions, eq(userRefreshTokens.sessionId, userSessions.id))
+      .innerJoin(users, eq(userSessions.userId, users.id))
+      .where(and(eq(userRefreshTokens.tokenHash, refreshTokenHash), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (tokenRow) {
+      return tokenRow;
+    }
+
+    const [legacyRow] = await db
+      .select({
+        session: userSessions,
+        user: users,
+      })
+      .from(userSessions)
+      .innerJoin(users, eq(userSessions.userId, users.id))
+      .where(and(eq(userSessions.refreshTokenHash, refreshTokenHash), isNull(users.deletedAt)))
+      .limit(1);
+
+    return legacyRow ? { ...legacyRow, refreshTokenRecord: null } : null;
+  },
+
+  async rotateMobileSessionToken(input: {
+    sessionId: string;
+    userId: string;
+    presentedRefreshTokenId?: string | null;
+    expectedRefreshTokenHash: string;
+    nextTokenHash: string;
+    nextExpiresAt: Date;
+    nextRefreshTokenHash: string;
+    nextRefreshExpiresAt: Date;
+    ipAddress: string | null;
+    userAgent: string | null;
+    deviceLabel?: string | null;
+  }): Promise<{ status: 'rotated'; sessionId: string } | { status: 'reuse_detected' | 'session_revoked' }> {
+    const db = getDb();
+    const now = new Date();
+    try {
+      return await db.transaction(async (tx) => {
+        if (input.presentedRefreshTokenId) {
+          const [consumed] = await tx
+            .update(userRefreshTokens)
+            .set({ consumedAt: now })
+            .where(
+              and(
+                eq(userRefreshTokens.id, input.presentedRefreshTokenId),
+                isNull(userRefreshTokens.consumedAt),
+                isNull(userRefreshTokens.revokedAt),
+              ),
+            )
+            .returning({ id: userRefreshTokens.id });
+
+          if (!consumed) {
+            const [existingToken] = await tx
+              .select({
+                consumedAt: userRefreshTokens.consumedAt,
+                revokedAt: userRefreshTokens.revokedAt,
+              })
+              .from(userRefreshTokens)
+              .where(eq(userRefreshTokens.id, input.presentedRefreshTokenId))
+              .limit(1);
+
+            if (existingToken?.revokedAt && !existingToken.consumedAt) {
+              return { status: 'session_revoked' as const };
+            }
+            return { status: 'reuse_detected' as const };
+          }
+        }
+
+        const [updatedSession] = await tx
+          .update(userSessions)
+          .set({
+            tokenHash: input.nextTokenHash,
+            expiresAt: input.nextExpiresAt,
+            refreshTokenHash: input.nextRefreshTokenHash,
+            refreshExpiresAt: input.nextRefreshExpiresAt,
+            lastRefreshedAt: now,
+            lastSeenAt: now,
+            ipAddress: input.ipAddress,
+            userAgent: input.userAgent,
+            ...(input.deviceLabel !== undefined ? { deviceLabel: input.deviceLabel } : {}),
+          })
+          .where(
+            and(
+              eq(userSessions.id, input.sessionId),
+              eq(userSessions.refreshTokenHash, input.expectedRefreshTokenHash),
+              isNull(userSessions.revokedAt),
+            ),
+          )
+          .returning({ id: userSessions.id });
+
+        if (!updatedSession) {
+          throw new Error('REFRESH_SESSION_CAS_CONFLICT');
+        }
+
+        const [replacement] = await tx
+          .insert(userRefreshTokens)
+          .values({
+            sessionId: input.sessionId,
+            userId: input.userId,
+            tokenHash: input.nextRefreshTokenHash,
+            expiresAt: input.nextRefreshExpiresAt,
+          })
+          .returning({ id: userRefreshTokens.id });
+
+        if (input.presentedRefreshTokenId && replacement) {
+          await tx
+            .update(userRefreshTokens)
+            .set({ replacedById: replacement.id })
+            .where(eq(userRefreshTokens.id, input.presentedRefreshTokenId));
+        }
+
+        return { status: 'rotated' as const, sessionId: updatedSession.id };
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'REFRESH_SESSION_CAS_CONFLICT') {
+        return { status: 'reuse_detected' as const };
+      }
+      throw err;
+    }
+  },
+
+  async listActiveUserSessions(
+    userId: string,
+    currentSessionId: string,
+  ): Promise<UserDeviceSessionItem[]> {
+    const db = getDb();
+    const now = new Date();
+    const rows = await db
+      .select()
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, userId),
+          isNull(userSessions.revokedAt),
+          or(
+            and(isNull(userSessions.refreshExpiresAt), gt(userSessions.expiresAt, now)),
+            gt(userSessions.refreshExpiresAt, now),
+          ),
+        ),
+      )
+      .orderBy(desc(userSessions.lastSeenAt));
+
+    return rows.map((s) => ({
+      id: s.id,
+      deviceType: s.deviceType,
+      deviceLabel: s.deviceLabel ?? null,
+      deviceId: s.deviceId ?? null,
+      ipAddress: s.ipAddress ?? null,
+      lastSeenAt: s.lastSeenAt.toISOString(),
+      lastRefreshedAt: s.lastRefreshedAt ? s.lastRefreshedAt.toISOString() : null,
+      expiresAt: s.expiresAt.toISOString(),
+      refreshExpiresAt: s.refreshExpiresAt ? s.refreshExpiresAt.toISOString() : null,
+      createdAt: s.createdAt.toISOString(),
+      isCurrent: s.id === currentSessionId,
+    }));
+  },
+
+  async revokeUserSessionOwned(
+    sessionId: string,
+    userId: string,
+    reason = 'user_revoked',
+  ): Promise<boolean> {
+    const db = getDb();
+    const now = new Date();
+    return db.transaction(async (tx) => {
+      const updated = await tx
+        .update(userSessions)
+        .set({
+          revokedAt: now,
+          revokedByUserId: userId,
+          revokeReason: reason,
+        })
+        .where(
+          and(
+            eq(userSessions.id, sessionId),
+            eq(userSessions.userId, userId),
+            isNull(userSessions.revokedAt),
+          ),
+        )
+        .returning({ id: userSessions.id });
+
+      if (updated.length > 0) {
+        await tx
+          .update(userRefreshTokens)
+          .set({ revokedAt: now })
+          .where(and(eq(userRefreshTokens.sessionId, sessionId), isNull(userRefreshTokens.revokedAt)));
+      }
+
+      return updated.length > 0;
+    });
+  },
+
+  async revokeSessionFamily(
+    sessionId: string,
+    reason = 'refresh_token_reuse_detected',
+  ): Promise<void> {
+    const db = getDb();
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(userSessions)
+        .set({ revokedAt: now, revokeReason: reason })
+        .where(and(eq(userSessions.id, sessionId), isNull(userSessions.revokedAt)));
+
+      await tx
+        .update(userRefreshTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(userRefreshTokens.sessionId, sessionId), isNull(userRefreshTokens.revokedAt)));
+    });
   },
 
   async findActiveSessionContext(
@@ -86,6 +431,7 @@ export const authRepository = {
         sessionId: userSessions.id,
         sessionCreatedAt: userSessions.createdAt,
         sessionLastSeenAt: userSessions.lastSeenAt,
+        sessionRefreshExpiresAt: userSessions.refreshExpiresAt,
         csrfToken: userSessions.csrfToken,
         userId: users.id,
         email: users.email,
@@ -123,6 +469,7 @@ export const authRepository = {
     return {
       sessionId: row.sessionId,
       sessionLastSeenAt: row.sessionLastSeenAt,
+      sessionRefreshExpiresAt: row.sessionRefreshExpiresAt,
       csrfToken: row.csrfToken,
       user: {
         id: row.userId,
@@ -138,12 +485,20 @@ export const authRepository = {
     };
   },
 
-  async revokeSessionById(sessionId: string): Promise<void> {
+  async revokeSessionById(sessionId: string, reason = 'logout'): Promise<void> {
     const db = getDb();
-    await db
-      .update(userSessions)
-      .set({ revokedAt: new Date() })
-      .where(eq(userSessions.id, sessionId));
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(userSessions)
+        .set({ revokedAt: now, revokeReason: reason })
+        .where(and(eq(userSessions.id, sessionId), isNull(userSessions.revokedAt)));
+
+      await tx
+        .update(userRefreshTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(userRefreshTokens.sessionId, sessionId), isNull(userRefreshTokens.revokedAt)));
+    });
   },
 
   async touchSessionLastSeen(sessionId: string): Promise<void> {
@@ -154,12 +509,20 @@ export const authRepository = {
       .where(eq(userSessions.id, sessionId));
   },
 
-  async revokeAllUserSessions(userId: string): Promise<void> {
+  async revokeAllUserSessions(userId: string, reason = 'revoke_all'): Promise<void> {
     const db = getDb();
-    await db
-      .update(userSessions)
-      .set({ revokedAt: new Date() })
-      .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(userSessions)
+        .set({ revokedAt: now, revokeReason: reason })
+        .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
+
+      await tx
+        .update(userRefreshTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(userRefreshTokens.userId, userId), isNull(userRefreshTokens.revokedAt)));
+    });
   },
 
   async recordLoginSuccess(userId: string): Promise<void> {
@@ -452,8 +815,13 @@ export const authRepository = {
 
       await tx
         .update(userSessions)
-        .set({ revokedAt: now })
+        .set({ revokedAt: now, revokeReason: 'password_reset' })
         .where(and(eq(userSessions.userId, input.userId), isNull(userSessions.revokedAt)));
+
+      await tx
+        .update(userRefreshTokens)
+        .set({ revokedAt: now })
+        .where(and(eq(userRefreshTokens.userId, input.userId), isNull(userRefreshTokens.revokedAt)));
 
       return true;
     });

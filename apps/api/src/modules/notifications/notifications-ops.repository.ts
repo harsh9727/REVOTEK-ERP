@@ -362,7 +362,10 @@ export const notificationsOpsRepository = {
     return rows.map((d) => ({
       id: d.id,
       platform: d.platform,
+      deviceId: d.deviceId,
       deviceLabel: d.deviceLabel,
+      osVersion: d.osVersion,
+      deviceModel: d.deviceModel,
       endpointMasked: maskEndpoint(d.endpoint ?? d.pushToken),
       appVersion: d.appVersion,
       isActive: d.isActive,
@@ -377,17 +380,19 @@ export const notificationsOpsRepository = {
   ): Promise<NotificationUserDeviceItem> {
     const db = getDb();
     const now = new Date();
-    // Deduplicate same endpoint or pushToken for this user
-    if (input.endpoint || input.pushToken) {
+    // Deduplicate by physical deviceId first, otherwise endpoint or pushToken
+    if (input.deviceId || input.endpoint || input.pushToken) {
       const existing = await db
         .select()
         .from(notificationUserDevices)
         .where(
           and(
             eq(notificationUserDevices.userId, userId),
-            input.endpoint
-              ? eq(notificationUserDevices.endpoint, input.endpoint)
-              : eq(notificationUserDevices.pushToken, input.pushToken!),
+            input.deviceId
+              ? eq(notificationUserDevices.deviceId, input.deviceId)
+              : input.endpoint
+                ? eq(notificationUserDevices.endpoint, input.endpoint)
+                : eq(notificationUserDevices.pushToken, input.pushToken!),
           ),
         )
         .limit(1);
@@ -395,7 +400,13 @@ export const notificationsOpsRepository = {
         const [updated] = await db
           .update(notificationUserDevices)
           .set({
+            platform: input.platform,
+            deviceId: input.deviceId ?? existing[0].deviceId,
             deviceLabel: input.deviceLabel ?? existing[0].deviceLabel,
+            osVersion: input.osVersion ?? existing[0].osVersion,
+            deviceModel: input.deviceModel ?? existing[0].deviceModel,
+            endpoint: input.endpoint ?? existing[0].endpoint,
+            pushToken: input.pushToken ?? existing[0].pushToken,
             p256dh: input.p256dh ?? existing[0].p256dh,
             authKey: input.authKey ?? existing[0].authKey,
             appVersion: input.appVersion ?? existing[0].appVersion,
@@ -408,7 +419,10 @@ export const notificationsOpsRepository = {
         return {
           id: updated!.id,
           platform: updated!.platform,
+          deviceId: updated!.deviceId,
           deviceLabel: updated!.deviceLabel,
+          osVersion: updated!.osVersion,
+          deviceModel: updated!.deviceModel,
           endpointMasked: maskEndpoint(updated!.endpoint ?? updated!.pushToken),
           appVersion: updated!.appVersion,
           isActive: updated!.isActive,
@@ -423,7 +437,10 @@ export const notificationsOpsRepository = {
       .values({
         userId,
         platform: input.platform,
+        deviceId: input.deviceId ?? null,
         deviceLabel: input.deviceLabel ?? `${input.platform.toUpperCase()} Device`,
+        osVersion: input.osVersion ?? null,
+        deviceModel: input.deviceModel ?? null,
         endpoint: input.endpoint ?? null,
         p256dh: input.p256dh ?? null,
         authKey: input.authKey ?? null,
@@ -437,7 +454,10 @@ export const notificationsOpsRepository = {
     return {
       id: created!.id,
       platform: created!.platform,
+      deviceId: created!.deviceId,
       deviceLabel: created!.deviceLabel,
+      osVersion: created!.osVersion,
+      deviceModel: created!.deviceModel,
       endpointMasked: maskEndpoint(created!.endpoint ?? created!.pushToken),
       appVersion: created!.appVersion,
       isActive: created!.isActive,

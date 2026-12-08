@@ -6,11 +6,14 @@ import {
   createLoanController,
   downloadPayslipPdfController,
   getAttendancePreviewController,
+  getMySalaryStructureController,
   getPayrollPolicyController,
   getRunDetailsController,
   getStatutorySummaryController,
   listAdvancesController,
   listLoansController,
+  listMyAdvancesController,
+  listMyLoansController,
   listPayslipsController,
   listRunsController,
   listStructuresController,
@@ -33,10 +36,13 @@ export function createPayrollRouter(): Router {
     updatePayrollPolicyController,
   );
   router.get('/structures', requirePermission('payroll.read'), listStructuresController);
+  router.get('/my-structure', getMySalaryStructureController);
   router.post('/structures', requirePermission('payroll.create'), upsertStructureController);
   router.get('/advances', requirePermission('payroll.read'), listAdvancesController);
+  router.get('/my-advances', listMyAdvancesController);
   router.post('/advances', requirePermission('payroll.create'), createAdvanceController);
   router.get('/loans', requirePermission('payroll.read'), listLoansController);
+  router.get('/my-loans', listMyLoansController);
   router.post('/loans', requirePermission('payroll.create'), createLoanController);
   router.get(
     '/attendance-preview',

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requirePermission } from '../../middleware/auth.js';
+import { requireAnyPermission, requireAuth, requirePermission } from '../../middleware/auth.js';
 import {
   amendAmcContractController,
   assignAmcVisitController,
@@ -8,6 +8,7 @@ import {
   createAmcContractController,
   createAmcPackageController,
   deleteAmcContractController,
+  downloadAmcVisitReportPdfController,
   generateAmcMilestoneInvoiceController,
   generateAmcVisitsController,
   getAmcCalendarController,
@@ -15,6 +16,7 @@ import {
   getAmcDashboardController,
   getAmcReportController,
   getAmcSettingsController,
+  getAmcVisitDetailController,
   listAmcBillingMilestonesController,
   listAmcContractsController,
   listAmcPackagesController,
@@ -80,6 +82,16 @@ export function createAmcRouter(): Router {
 
   // Service Visits & Dispatch
   router.get('/visits', requirePermission('amc.read'), listAmcVisitsController);
+  router.get(
+    '/visits/:visitId',
+    requireAnyPermission(['amc.read', 'tasks.read']),
+    getAmcVisitDetailController,
+  );
+  router.get(
+    '/visits/:visitId/service-report/pdf',
+    requireAnyPermission(['amc.read', 'tasks.read']),
+    downloadAmcVisitReportPdfController,
+  );
   router.post(
     '/visits/:visitId/assign',
     requirePermission('amc.visits.assign'),

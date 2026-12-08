@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { paginationQuerySchema } from '../api/response.js';
 import { isoDateSchema, optionalIsoDateSchema } from '../hr/hr.schema.js';
+import { deltaSyncQueryShape, optimisticLockShape } from '../mobile/mobile.schema.js';
 
 export const ATTENDANCE_STATUSES = [
   'present',
@@ -81,6 +82,12 @@ export const attendanceCheckInSchema = z.object({
   taskId: z.string().uuid().nullable().optional(),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
+  accuracyMeters: z.number().min(0).max(50_000).nullable().optional(),
+  altitudeMeters: z.number().min(-1000).max(20_000).nullable().optional(),
+  isMockLocation: z.boolean().optional(),
+  capturedAt: z.string().datetime({ offset: true }).optional(),
+  deviceId: z.string().trim().min(1).max(128).optional(),
+  appVersion: z.string().trim().min(1).max(40).optional(),
   status: z.enum(['present', 'wfh']).optional().default('present'),
   notes: z.string().trim().max(500).optional().or(z.literal('')),
 });
@@ -90,6 +97,13 @@ export const attendanceCheckOutSchema = z.object({
   checkOutTime: z.string().trim().optional(),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
+  accuracyMeters: z.number().min(0).max(50_000).nullable().optional(),
+  altitudeMeters: z.number().min(-1000).max(20_000).nullable().optional(),
+  isMockLocation: z.boolean().optional(),
+  capturedAt: z.string().datetime({ offset: true }).optional(),
+  deviceId: z.string().trim().min(1).max(128).optional(),
+  appVersion: z.string().trim().min(1).max(40).optional(),
+  ...optimisticLockShape,
   notes: z.string().trim().max(500).optional().or(z.literal('')),
 });
 export type AttendanceCheckOutInput = z.infer<typeof attendanceCheckOutSchema>;
@@ -134,6 +148,7 @@ export const listAttendanceQuerySchema = paginationQuerySchema
     employeeId: z.string().uuid().optional(),
     shiftId: z.string().uuid().optional(),
     isFieldVisit: z.enum(['all', 'true', 'false']).default('all'),
+    ...deltaSyncQueryShape,
   })
   .refine((data) => !data.fromDate || !data.toDate || data.fromDate <= data.toDate, {
     message: 'From date cannot be after to date',

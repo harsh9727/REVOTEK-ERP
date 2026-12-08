@@ -10,6 +10,7 @@ import type {
 import { ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import { hrScopeRepository } from '../hr/hr.scope.js';
 import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
 import { payrollRepository } from './payroll.repository.js';
 import { renderPayslipPdf } from './payslip-pdf.js';
@@ -57,6 +58,13 @@ export const payrollService = {
 
   listStructures: () => payrollRepository.listSalaryStructures(),
 
+  async getMySalaryStructure(auth: AuthContext) {
+    const scope = await hrScopeRepository.findUserEmployeeScope(auth.user.id);
+    if (!scope.ownEmployeeId) return null;
+    const rows = await payrollRepository.listSalaryStructures(scope.ownEmployeeId);
+    return rows[0] ?? null;
+  },
+
   async upsertStructure(input: UpsertSalaryStructureInput, meta: ActorMeta) {
     const updated = await payrollRepository.upsertSalaryStructure(input, meta.actorUserId);
     if (!updated) throw new NotFoundError('Salary structure not found');
@@ -83,6 +91,12 @@ export const payrollService = {
 
   listAdvances: () => payrollRepository.listSalaryAdvances(),
 
+  async listMyAdvances(auth: AuthContext) {
+    const scope = await hrScopeRepository.findUserEmployeeScope(auth.user.id);
+    if (!scope.ownEmployeeId) return [];
+    return payrollRepository.listSalaryAdvances(scope.ownEmployeeId);
+  },
+
   async createAdvance(input: CreateSalaryAdvanceInput, meta: ActorMeta) {
     const created = await payrollRepository.createSalaryAdvance(input, meta.actorUserId);
     await recordAuditEvent({
@@ -98,6 +112,12 @@ export const payrollService = {
   },
 
   listLoans: () => payrollRepository.listEmployeeLoans(),
+
+  async listMyLoans(auth: AuthContext) {
+    const scope = await hrScopeRepository.findUserEmployeeScope(auth.user.id);
+    if (!scope.ownEmployeeId) return [];
+    return payrollRepository.listEmployeeLoans(scope.ownEmployeeId);
+  },
 
   async createLoan(input: CreateEmployeeLoanInput, meta: ActorMeta) {
     const created = await payrollRepository.createEmployeeLoan(input, meta.actorUserId);

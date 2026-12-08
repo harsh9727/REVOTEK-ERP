@@ -21,3 +21,19 @@ export async function dashboardOverviewController(
     next(err);
   }
 }
+
+export async function dashboardMyController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+
+    const data = await dashboardService.getMyHomeDashboard(auth);
+    sendSuccess(req, res, data);
+  } catch (err) {
+    next(err);
+  }
+}

@@ -108,6 +108,25 @@ export async function listExpensesPaginatedController(req: Request, res: Respons
   }
 }
 
+export async function listMyExpensesController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
+    const query = financeListQuerySchema.parse(req.query);
+    const { items, totalItems } = await financeService.listMyExpenses(query, auth);
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 25;
+    sendSuccess(req, res, items, 200, {
+      page,
+      pageSize,
+      totalItems,
+      totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function createExpenseController(req: Request, res: Response, next: NextFunction) {
   try {
     const input = createExpenseSchema.parse(req.body);
