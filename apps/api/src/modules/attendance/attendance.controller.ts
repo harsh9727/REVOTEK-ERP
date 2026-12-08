@@ -6,6 +6,7 @@ import {
   attendanceCheckOutSchema,
   attendanceCorrectionSchema,
   createAttendanceCorrectionRequestSchema,
+  createMyAttendanceCorrectionRequestSchema,
   createHolidaySchema,
   createLeaveRequestSchema,
   createLeaveTypeSchema,
@@ -158,6 +159,66 @@ export async function getMyTodayAttendanceController(
 ) {
   try {
     sendSuccess(req, res, await attendanceService.getMyTodayAttendance(getRequiredAuth(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listMyAttendanceController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const query = listAttendanceQuerySchema.parse(req.query);
+    const result = await attendanceService.listMyAttendance(query, getRequiredAuth(req));
+    sendSuccess(req, res, result.items, 200, result.pagination);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMyScheduleController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    sendSuccess(req, res, await attendanceService.getMySchedule(getRequiredAuth(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listMyCorrectionRequestsController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    sendSuccess(req, res, await attendanceService.listMyCorrectionRequests(getRequiredAuth(req)));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createMyCorrectionRequestController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const input = createMyAttendanceCorrectionRequestSchema.parse(req.body);
+    sendSuccess(
+      req,
+      res,
+      await attendanceService.createMyCorrectionRequest(
+        input,
+        getActorMeta(req),
+        getRequiredAuth(req),
+      ),
+      201,
+    );
   } catch (err) {
     next(err);
   }

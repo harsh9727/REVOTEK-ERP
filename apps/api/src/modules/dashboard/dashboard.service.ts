@@ -7,6 +7,7 @@ import type {
 } from '@revotek/shared';
 import { BadRequestError } from '../../shared/errors/app-error.js';
 import type { AuthContext } from '../auth/auth.context.js';
+import { essRepository } from '../ess/ess.repository.js';
 import { notificationsRepository } from '../notifications/notifications.repository.js';
 import { dashboardRepository } from './dashboard.repository.js';
 
@@ -331,11 +332,43 @@ export const dashboardService = {
         .catch(() => ({ unreadCount: 0, criticalUnreadCount: 0 })),
     ]);
 
+    const { _departmentId, ...restSummary } = summary;
+
+    const annResult = await essRepository
+      .listAnnouncements({
+        query: {
+          page: 1,
+          pageSize: 3,
+          sortOrder: 'desc',
+          scope: 'feed',
+          category: 'all',
+          status: 'all',
+          unreadOnly: false,
+        },
+        userId: auth.user.id,
+        userDepartmentId: _departmentId,
+        roleCodes,
+        isManageMode: false,
+      })
+      .catch(() => ({ items: [], totalItems: 0, unreadCount: 0 }));
+
     return {
       generatedAt: new Date().toISOString(),
-      ...summary,
+      ...restSummary,
       notifications: {
         unreadCount: unread.unreadCount ?? 0,
+      },
+      announcementsSummary: {
+        unreadCount: annResult.unreadCount,
+        recent: annResult.items.map((a) => ({
+          id: a.id,
+          title: a.title,
+          category: a.category,
+          priority: a.priority,
+          isPinned: a.isPinned,
+          publishedAt: a.publishedAt,
+          isRead: a.isRead,
+        })),
       },
     };
   },

@@ -16,9 +16,12 @@ import {
 import { getEnv } from '../../config/env.js';
 import { getDb } from '../../db/index.js';
 import {
+  companyAnnouncements,
   customers,
   elevators,
+  employeeRequests,
   expenses,
+  leaveRequests,
   mediaAssets,
   sites,
   taskAssignments,
@@ -307,12 +310,22 @@ function isCategoryCompatibleWithEntity(category: string, relatedEntityType: str
     return relatedEntityType === 'candidate';
   }
   if (HR_ENTITY_CATEGORIES.has(category)) {
-    return ['employee', 'leave_request', 'training', 'hr_policy', 'dms_upload', 'dms_document'].includes(
-      relatedEntityType,
-    );
+    return [
+      'employee',
+      'leave_request',
+      'employee_request',
+      'training',
+      'hr_policy',
+      'company_announcement',
+      'dms_upload',
+      'dms_document',
+    ].includes(relatedEntityType);
   }
   if (category === 'company_logo') {
     return relatedEntityType === 'system_setting' || relatedEntityType === 'company';
+  }
+  if (category === 'company_document' || category === 'general_document') {
+    return true;
   }
   return true;
 }
@@ -358,6 +371,8 @@ async function canAccessMediaEntity(
   if (
     target.relatedEntityType === 'employee' ||
     target.relatedEntityType === 'leave_request' ||
+    target.relatedEntityType === 'employee_request' ||
+    target.relatedEntityType === 'company_announcement' ||
     target.relatedEntityType === 'hr_policy'
   ) {
     if (
@@ -370,6 +385,27 @@ async function canAccessMediaEntity(
     if (hrScope.isFullHrAdmin || perms.has('employee_documents.verify')) {
       return true;
     }
+
+    if (target.relatedEntityType === 'company_announcement') {
+      if (mode === 'write') {
+        return (
+          perms.has('employees.update') ||
+          perms.has('hr.settings.update') ||
+          perms.has('notifications.manage')
+        );
+      }
+      if (UUID_REGEX.test(target.relatedEntityId)) {
+        const db = getDb();
+        const [ann] = await db
+          .select({ status: companyAnnouncements.status, deletedAt: companyAnnouncements.deletedAt })
+          .from(companyAnnouncements)
+          .where(eq(companyAnnouncements.id, target.relatedEntityId))
+          .limit(1);
+        return Boolean(ann && !ann.deletedAt && ann.status === 'published');
+      }
+      return false;
+    }
+
     let ownEmpId = hrScope.ownEmployeeId;
     if (!ownEmpId && !cache.hrOwnEmployeeIdResolved) {
       const empData = await hrScopeRepository.findUserEmployeeScope(auth.user.id);
@@ -389,6 +425,62 @@ async function canAccessMediaEntity(
         hrScope.teamEmployeeIds.includes(target.relatedEntityId)
       );
     }
+
+    if (target.relatedEntityType === 'leave_request') {
+      if (
+        mode === 'write' &&
+        ownEmpId !== null &&
+        (target.relatedEntityId === DRAFT_PLACEHOLDER_ID || target.relatedEntityId === ownEmpId)
+      ) {
+        return true;
+      }
+      if (UUID_REGEX.test(target.relatedEntityId)) {
+        const db = getDb();
+        const [leaveRow] = await db
+          .select({ employeeId: leaveRequests.employeeId })
+          .from(leaveRequests)
+          .where(eq(leaveRequests.id, target.relatedEntityId))
+          .limit(1);
+        if (!leaveRow) return false;
+        if (mode === 'write') {
+          return ownEmpId !== null && leaveRow.employeeId === ownEmpId;
+        }
+        return (
+          (ownEmpId !== null && leaveRow.employeeId === ownEmpId) ||
+          hrScope.teamEmployeeIds.includes(leaveRow.employeeId)
+        );
+      }
+      return false;
+    }
+
+    if (target.relatedEntityType === 'employee_request') {
+      if (
+        mode === 'write' &&
+        ownEmpId !== null &&
+        (target.relatedEntityId === DRAFT_PLACEHOLDER_ID || target.relatedEntityId === ownEmpId)
+      ) {
+        return true;
+      }
+      if (UUID_REGEX.test(target.relatedEntityId)) {
+        const db = getDb();
+        const [reqRow] = await db
+          .select({ employeeId: employeeRequests.employeeId, userId: employeeRequests.userId })
+          .from(employeeRequests)
+          .where(eq(employeeRequests.id, target.relatedEntityId))
+          .limit(1);
+        if (!reqRow) return false;
+        if (mode === 'write') {
+          return (ownEmpId !== null && reqRow.employeeId === ownEmpId) || reqRow.userId === auth.user.id;
+        }
+        return (
+          (ownEmpId !== null && reqRow.employeeId === ownEmpId) ||
+          reqRow.userId === auth.user.id ||
+          perms.has('employees.update')
+        );
+      }
+      return false;
+    }
+
     return false;
   }
 

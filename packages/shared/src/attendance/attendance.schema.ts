@@ -130,6 +130,12 @@ export type CreateAttendanceCorrectionRequestInput = z.infer<
   typeof createAttendanceCorrectionRequestSchema
 >;
 
+export const createMyAttendanceCorrectionRequestSchema =
+  createAttendanceCorrectionRequestSchema.omit({ employeeId: true });
+export type CreateMyAttendanceCorrectionRequestInput = z.infer<
+  typeof createMyAttendanceCorrectionRequestSchema
+>;
+
 export const reviewAttendanceCorrectionRequestSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
   reviewRemarks: z.string().trim().max(500).optional().or(z.literal('')),

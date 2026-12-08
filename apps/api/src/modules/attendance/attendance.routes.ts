@@ -13,8 +13,10 @@ import {
   createHolidayController,
   createLeaveRequestController,
   createLeaveTypeController,
+  createMyCorrectionRequestController,
   createShiftChangeRequestController,
   createShiftController,
+  getMyScheduleController,
   getMyTodayAttendanceController,
   listAttendanceController,
   listCorrectionRequestsController,
@@ -23,6 +25,8 @@ import {
   listLeaveBalancesController,
   listLeaveRequestsController,
   listLeaveTypesController,
+  listMyAttendanceController,
+  listMyCorrectionRequestsController,
   listShiftChangeRequestsController,
   listShiftsController,
   reviewCorrectionRequestController,
@@ -61,6 +65,10 @@ export function createAttendanceRouter(): Router {
 
   // Attendance Records & Corrections
   router.get('/me/today', getMyTodayAttendanceController);
+  router.get('/me/records', listMyAttendanceController);
+  router.get('/me/schedule', getMyScheduleController);
+  router.get('/me/correction-requests', listMyCorrectionRequestsController);
+  router.post('/me/correction-requests', createMyCorrectionRequestController);
   router.post('/me/check-in', withMobileIdempotency(), checkInMeAttendanceController);
   router.post('/me/check-out', withMobileIdempotency(), checkOutMeAttendanceController);
   router.get('/records', requirePermission('attendance.read'), listAttendanceController);

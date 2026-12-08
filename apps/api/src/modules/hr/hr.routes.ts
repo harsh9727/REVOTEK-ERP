@@ -31,6 +31,7 @@ import {
   updateRecruitmentJobController,
   updateTrainingEnrollmentController,
 } from './hr-lifecycle.controller.js';
+import { createHrRequestsRouter } from '../ess/ess.routes.js';
 import {
   archiveDepartmentController,
   archiveDesignationController,
@@ -258,6 +259,9 @@ export function createHrRouter(): Router {
     requirePermission('training.update'),
     updateTrainingEnrollmentController,
   );
+
+  // Self-Service Requests & HR Review
+  router.use('/requests', createHrRequestsRouter());
 
   // Employee Asset Allocations (linked with Inventory)
   router.get('/assets', requirePermission('hr_assets.read'), listAssetAllocationsController);

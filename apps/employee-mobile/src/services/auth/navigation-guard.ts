@@ -19,7 +19,7 @@ export function isAuthRouteSegment(segments: readonly string[]): boolean {
 
 export function isProtectedRouteSegment(segments: readonly string[]): boolean {
   const root = segments[0];
-  return root === '(tabs)' || root === 'settings';
+  return root === '(tabs)' || root === 'settings' || root === 'ess';
 }
 
 export function isChangePasswordRoute(segments: readonly string[]): boolean {

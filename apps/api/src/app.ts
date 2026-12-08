@@ -34,6 +34,7 @@ import { createCustomersRouter } from './modules/customers/customers.routes.js';
 import { createDashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { createDmsRouter } from './modules/dms/dms.routes.js';
 import { createDocumentsRouter } from './modules/documents/documents.routes.js';
+import { createAnnouncementsRouter } from './modules/ess/ess.routes.js';
 import { createRecordExportRouter } from './modules/exports/record-export.routes.js';
 import { createFinanceRouter } from './modules/finance/finance.routes.js';
 import { createGuidanceRouter } from './modules/guidance/guidance.routes.js';
@@ -78,6 +79,7 @@ export function createApp(): Express {
   apiRouter.use('/admin', createAdminCrudRouter());
   apiRouter.use('/amc', createAmcRouter());
   apiRouter.use('/amc', createAmcCrudRouter());
+  apiRouter.use('/announcements', createAnnouncementsRouter());
   apiRouter.use('/auth', createAuthRouter());
   apiRouter.use('/attendance', createAttendanceRouter());
   apiRouter.use('/attendance', createAttendanceCrudRouter());

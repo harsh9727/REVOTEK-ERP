@@ -1,7 +1,34 @@
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { ChartSeriesPoint, MobileHomeDashboardResponse } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
-import { amcContracts, amcVisits, attendanceRecords, commercialDocuments, crmOpportunities, customers, departments, designations, employees, expenses, itemCategories, items, leads, roles, sites, stockBalances, taskAssignments, tasks, users } from '../../db/schema/index.js';
+import {
+  amcContracts,
+  amcVisits,
+  attendanceCorrectionRequests,
+  attendanceRecords,
+  commercialDocuments,
+  crmOpportunities,
+  customers,
+  departments,
+  designations,
+  employeeRequests,
+  employees,
+  expenses,
+  holidays,
+  itemCategories,
+  items,
+  leads,
+  leaveBalances,
+  leaveRequests,
+  leaveTypes,
+  roles,
+  shiftChangeRequests,
+  sites,
+  stockBalances,
+  taskAssignments,
+  tasks,
+  users,
+} from '../../db/schema/index.js';
 
 export const dashboardRepository = {
   async getPlatformSummary(): Promise<{
@@ -468,10 +495,15 @@ export const dashboardRepository = {
 
   async getMobileHomeSummary(
     userId: string,
-  ): Promise<Omit<MobileHomeDashboardResponse, 'generatedAt' | 'notifications'>> {
+  ): Promise<
+    Omit<MobileHomeDashboardResponse, 'generatedAt' | 'notifications' | 'announcementsSummary'> & {
+      _departmentId: string | null;
+    }
+  > {
     const db = getDb();
     const todayStr = new Date().toISOString().slice(0, 10);
     const monthStartStr = `${todayStr.slice(0, 7)}-01`;
+    const currentYear = Number(todayStr.slice(0, 4));
 
     const [empRow] = await db
       .select({
@@ -481,6 +513,7 @@ export const dashboardRepository = {
         email: employees.email,
         phone: employees.phone,
         status: employees.status,
+        departmentId: employees.departmentId,
         departmentName: departments.name,
         designationName: designations.name,
         profileMediaId: employees.profileMediaId,
@@ -521,10 +554,15 @@ export const dashboardRepository = {
 
     if (!empRow) {
       return {
+        _departmentId: null,
         employee: null,
         attendanceToday: emptyAttendance,
         tasksSummary: emptyTasks,
         amcSummary: emptyAmc,
+        monthlyAttendance: null,
+        leaveBalancesSummary: [],
+        upcomingHolidays: [],
+        pendingRequestsCount: 0,
       };
     }
 
@@ -666,11 +704,129 @@ export const dashboardRepository = {
       upcomingVisits: visitRows.slice(0, 5),
     };
 
+    const [monthAttRows, leaveBalRows, holidayRows, pendingEss, pendingAttCorr, pendingLeave, pendingShift] =
+      await Promise.all([
+        db
+          .select({
+            status: attendanceRecords.status,
+            overtimeMinutes: attendanceRecords.overtimeMinutes,
+          })
+          .from(attendanceRecords)
+          .where(
+            and(
+              eq(attendanceRecords.employeeId, empRow.id),
+              gte(attendanceRecords.attendanceDate, monthStartStr),
+            ),
+          ),
+        db
+          .select({
+            leaveTypeId: leaveBalances.leaveTypeId,
+            leaveTypeCode: leaveTypes.code,
+            leaveTypeName: leaveTypes.name,
+            isPaid: leaveTypes.isPaid,
+            allocatedDays: leaveBalances.allocatedDays,
+            usedDays: leaveBalances.usedDays,
+          })
+          .from(leaveBalances)
+          .innerJoin(leaveTypes, eq(leaveBalances.leaveTypeId, leaveTypes.id))
+          .where(
+            and(eq(leaveBalances.employeeId, empRow.id), eq(leaveBalances.year, currentYear)),
+          ),
+        db
+          .select({
+            id: holidays.id,
+            name: holidays.name,
+            holidayDate: holidays.holidayDate,
+            holidayType: holidays.holidayType,
+            isOptional: holidays.isOptional,
+          })
+          .from(holidays)
+          .where(
+            and(
+              gte(holidays.holidayDate, todayStr),
+              or(isNull(holidays.departmentId), eq(holidays.departmentId, empRow.departmentId)),
+            ),
+          )
+          .orderBy(asc(holidays.holidayDate))
+          .limit(5),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(employeeRequests)
+          .where(
+            and(
+              eq(employeeRequests.employeeId, empRow.id),
+              inArray(employeeRequests.status, ['pending', 'in_review']),
+            ),
+          ),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(attendanceCorrectionRequests)
+          .where(
+            and(
+              eq(attendanceCorrectionRequests.employeeId, empRow.id),
+              eq(attendanceCorrectionRequests.status, 'pending'),
+            ),
+          ),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(leaveRequests)
+          .where(
+            and(eq(leaveRequests.employeeId, empRow.id), eq(leaveRequests.status, 'pending')),
+          ),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(shiftChangeRequests)
+          .where(
+            and(
+              eq(shiftChangeRequests.employeeId, empRow.id),
+              eq(shiftChangeRequests.status, 'pending'),
+            ),
+          ),
+      ]);
+
+    const monthlyAttendance: NonNullable<MobileHomeDashboardResponse['monthlyAttendance']> = {
+      presentDays: monthAttRows.filter((r) => r.status === 'present' || r.status === 'wfh').length,
+      lateDays: monthAttRows.filter((r) => r.status === 'late').length,
+      halfDays: monthAttRows.filter((r) => r.status === 'half_day').length,
+      absentDays: monthAttRows.filter((r) => r.status === 'absent').length,
+      overtimeMinutes: monthAttRows.reduce((sum, r) => sum + Number(r.overtimeMinutes ?? 0), 0),
+    };
+
+    const leaveBalancesSummary: NonNullable<MobileHomeDashboardResponse['leaveBalancesSummary']> =
+      leaveBalRows.map((row) => ({
+        leaveTypeId: row.leaveTypeId,
+        leaveTypeCode: row.leaveTypeCode,
+        leaveTypeName: row.leaveTypeName,
+        isPaid: row.isPaid,
+        remainingDays: Math.max(0, Number(row.allocatedDays ?? 0) - Number(row.usedDays ?? 0)),
+      }));
+
+    const pendingRequestsCount =
+      (pendingEss[0]?.count ?? 0) +
+      (pendingAttCorr[0]?.count ?? 0) +
+      (pendingLeave[0]?.count ?? 0) +
+      (pendingShift[0]?.count ?? 0);
+
     return {
-      employee: empRow,
+      _departmentId: empRow.departmentId,
+      employee: {
+        id: empRow.id,
+        employeeCode: empRow.employeeCode,
+        fullName: empRow.fullName,
+        email: empRow.email,
+        phone: empRow.phone,
+        status: empRow.status,
+        departmentName: empRow.departmentName,
+        designationName: empRow.designationName,
+        profileMediaId: empRow.profileMediaId,
+      },
       attendanceToday,
       tasksSummary,
       amcSummary,
+      monthlyAttendance,
+      leaveBalancesSummary,
+      upcomingHolidays: holidayRows,
+      pendingRequestsCount,
     };
   },
 };

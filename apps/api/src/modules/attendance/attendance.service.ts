@@ -4,6 +4,7 @@ import type {
   AttendanceCheckOutInput,
   AttendanceCorrectionInput,
   CreateAttendanceCorrectionRequestInput,
+  CreateMyAttendanceCorrectionRequestInput,
   CreateHolidayInput,
   CreateLeaveRequestInput,
   CreateLeaveTypeInput,
@@ -33,8 +34,25 @@ import {
   assertReadableEmployee,
   assertSelfOrHr,
   resolveHrAccessScope,
+  type HrAccessScope,
 } from '../hr/hr.scope.js';
 import { attendanceRepository } from './attendance.repository.js';
+
+function buildSelfHrScope(auth: AuthContext, ownEmployeeId: string): HrAccessScope {
+  return {
+    userId: auth.user.id,
+    roleCodes: auth.roles.map((r) => r.code),
+    permissions: new Set(auth.permissions),
+    isFullHrAdmin: false,
+    isPayrollAdmin: false,
+    isManager: false,
+    canViewSensitiveIdentity: false,
+    canViewMaskedSalaryBank: false,
+    ownEmployeeId,
+    managedDepartmentIds: [],
+    teamEmployeeIds: [],
+  };
+}
 
 interface ActorMeta {
   actorUserId: string;
@@ -167,6 +185,67 @@ export const attendanceService = {
         totalItems,
         totalPages: Math.max(1, Math.ceil(totalItems / query.pageSize)),
       },
+    };
+  },
+
+  async listMyAttendance(query: ListAttendanceQuery, auth: AuthContext) {
+    const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
+    if (!emp) {
+      return {
+        items: [],
+        pagination: {
+          page: query.page,
+          pageSize: query.pageSize,
+          totalItems: 0,
+          totalPages: 1,
+        },
+      };
+    }
+    const selfQuery: ListAttendanceQuery = {
+      ...query,
+      employeeId: emp.id,
+      departmentId: undefined,
+    };
+    const selfScope = buildSelfHrScope(auth, emp.id);
+    const { items, totalItems } = await attendanceRepository.listAttendance(selfQuery, selfScope);
+    return {
+      items,
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        totalItems,
+        totalPages: Math.max(1, Math.ceil(totalItems / query.pageSize)),
+      },
+    };
+  },
+
+  async getMySchedule(auth: AuthContext) {
+    const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
+    const holidays = await attendanceRepository.listHolidays();
+    if (!emp) {
+      return {
+        linked: false as const,
+        employeeId: null,
+        shift: null,
+        holidays,
+        shiftChangeRequests: [],
+      };
+    }
+    const selfScope = buildSelfHrScope(auth, emp.id);
+    const [shift, shiftChangeRequests] = await Promise.all([
+      emp.assignedShiftId
+        ? attendanceRepository.findShiftById(emp.assignedShiftId)
+        : Promise.resolve(null),
+      attendanceRepository.listShiftChangeRequests(selfScope),
+    ]);
+    return {
+      linked: true as const,
+      employeeId: emp.id,
+      shift,
+      holidays: holidays.filter(
+        (h) => !h.departmentId || h.departmentId === emp.departmentId,
+      ),
+      shiftChangeRequests,
     };
   },
 
@@ -454,6 +533,32 @@ export const attendanceService = {
   async listCorrectionRequests(auth?: AuthContext) {
     const scope = auth ? await resolveHrAccessScope(auth) : undefined;
     return attendanceRepository.listCorrectionRequests(scope);
+  },
+
+  async listMyCorrectionRequests(auth: AuthContext) {
+    const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
+    if (!emp) return [];
+    const selfScope = buildSelfHrScope(auth, emp.id);
+    return attendanceRepository.listCorrectionRequests(selfScope);
+  },
+
+  async createMyCorrectionRequest(
+    input: CreateMyAttendanceCorrectionRequestInput,
+    meta: ActorMeta,
+    auth: AuthContext,
+  ) {
+    const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
+    if (!emp) {
+      throw new NotFoundError('Current user is not linked to an active employee profile.');
+    }
+    return this.createCorrectionRequest(
+      {
+        ...input,
+        employeeId: emp.id,
+      },
+      meta,
+      auth,
+    );
   },
 
   async createCorrectionRequest(

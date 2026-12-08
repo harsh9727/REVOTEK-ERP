@@ -253,6 +253,13 @@
       "when": 1796722423024,
       "tag": "0035_phase2b1_security_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796733656235,
+      "tag": "0036_phase3c_ess_extensions",
+      "breakpoints": true
     }
   ]
 }

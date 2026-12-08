@@ -119,4 +119,38 @@ export interface MobileHomeDashboardResponse {
   notifications: {
     unreadCount: number;
   };
+  monthlyAttendance?: {
+    presentDays: number;
+    lateDays: number;
+    halfDays: number;
+    absentDays: number;
+    overtimeMinutes: number;
+  } | null;
+  leaveBalancesSummary?: Array<{
+    leaveTypeId: string;
+    leaveTypeCode: string;
+    leaveTypeName: string;
+    isPaid: boolean;
+    remainingDays: number;
+  }>;
+  upcomingHolidays?: Array<{
+    id: string;
+    name: string;
+    holidayDate: string;
+    holidayType: string;
+    isOptional: boolean;
+  }>;
+  pendingRequestsCount?: number;
+  announcementsSummary?: {
+    unreadCount: number;
+    recent: Array<{
+      id: string;
+      title: string;
+      category: string;
+      priority: string;
+      isPinned: boolean;
+      publishedAt: string | null;
+      isRead: boolean;
+    }>;
+  };
 }

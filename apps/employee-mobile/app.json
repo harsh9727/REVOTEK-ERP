@@ -38,7 +38,23 @@
           "imageWidth": 96
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-sharing",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Revotek Employee uses your foreground location only when you submit attendance check-in or check-out.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Revotek Employee accesses photos only when you choose a profile picture or upload a supporting document.",
+          "cameraPermission": "Revotek Employee uses your camera only when you capture a profile picture or supporting document."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

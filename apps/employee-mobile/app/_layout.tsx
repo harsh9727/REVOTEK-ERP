@@ -91,6 +91,12 @@ function RootNavigator(): React.JSX.Element {
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/change-password" />
+        <Stack.Screen name="ess/schedule" />
+        <Stack.Screen name="ess/leave" />
+        <Stack.Screen name="ess/payslips" />
+        <Stack.Screen name="ess/documents" />
+        <Stack.Screen name="ess/requests" />
+        <Stack.Screen name="ess/announcements" />
       </Stack>
 
       {decision.action !== 'allow' ? (

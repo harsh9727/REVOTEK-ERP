@@ -15,6 +15,7 @@ export interface ScreenContainerProps {
   scrollable?: boolean;
   keyboardAvoiding?: boolean;
   edges?: readonly Edge[];
+  refreshControl?: React.JSX.Element;
   contentStyle?: ViewStyle;
   style?: ViewStyle;
 }
@@ -24,6 +25,7 @@ export function ScreenContainer({
   scrollable = true,
   keyboardAvoiding = false,
   edges = ['top', 'left', 'right'],
+  refreshControl,
   contentStyle,
   style,
 }: ScreenContainerProps): React.JSX.Element {
@@ -51,6 +53,7 @@ export function ScreenContainer({
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
+      refreshControl={refreshControl}
     >
       {innerContent}
     </ScrollView>
