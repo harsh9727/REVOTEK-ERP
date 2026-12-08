@@ -70,6 +70,7 @@ vi.mock('lucide-react-native', () => {
     AlertTriangle: icon('AlertTriangle'),
     ArrowLeft: icon('ArrowLeft'),
     Info: icon('Info'),
+    KeyRound: icon('KeyRound'),
     Moon: icon('Moon'),
     Sun: icon('Sun'),
   };

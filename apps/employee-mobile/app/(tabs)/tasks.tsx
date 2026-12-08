@@ -6,23 +6,35 @@ import { AppHeader } from '@/components/ui/AppHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 
 export default function TasksScreen(): React.JSX.Element {
   const { theme } = useTheme();
+  const { hasPermission } = useAuth();
+  const canReadTasks = hasPermission('tasks.read');
 
   return (
     <ScreenContainer>
       <AppHeader
         title="Tasks"
         subtitle="Field Service & Work Orders"
-        rightAction={<StatusBadge label="Upcoming Stage" tone="info" />}
+        rightAction={
+          <StatusBadge
+            label={canReadTasks ? 'Role Authorized' : 'Access Restricted'}
+            tone={canReadTasks ? 'info' : 'neutral'}
+          />
+        }
       />
 
       <EmptyState
         icon={<ClipboardCheck size={28} color={theme.colors.primary} />}
         title="Tasks & Field Workflows"
-        description="Assigned service tasks, preventive AMC visits, checklists, and site execution tools will be connected to the ERP API in an upcoming development stage."
+        description={
+          canReadTasks
+            ? 'Your role has access to tasks. Assigned service tasks, preventive AMC visits, checklists, and site execution connect in Phase 3D.'
+            : 'Your current Revotek ERP role does not grant tasks.read access. Contact an administrator if field task access is required.'
+        }
         style={styles.spacer}
       />
 

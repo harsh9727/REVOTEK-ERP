@@ -6,23 +6,38 @@ import { AppHeader } from '@/components/ui/AppHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 
 export default function AlertsScreen(): React.JSX.Element {
   const { theme } = useTheme();
+  const { hasAnyPermission } = useAuth();
+  const canReadAlerts = hasAnyPermission([
+    'notifications.read',
+    'notifications.view',
+  ]);
 
   return (
     <ScreenContainer>
       <AppHeader
         title="Alerts"
         subtitle="Company & Task Notifications"
-        rightAction={<StatusBadge label="Upcoming Stage" tone="info" />}
+        rightAction={
+          <StatusBadge
+            label={canReadAlerts ? 'Role Authorized' : 'Access Restricted'}
+            tone={canReadAlerts ? 'info' : 'neutral'}
+          />
+        }
       />
 
       <EmptyState
         icon={<Bell size={28} color={theme.colors.primary} />}
         title="Notifications Inbox"
-        description="Real-time task assignments, AMC reminders, approvals, and push alerts will be enabled in a future stage."
+        description={
+          canReadAlerts
+            ? 'Your role has access to notifications. Real-time task alerts, AMC reminders, and push delivery connect in Phase 3D.'
+            : 'Your current Revotek ERP role does not grant notifications access. Contact an administrator if alert access is required.'
+        }
         style={styles.spacer}
       />
 

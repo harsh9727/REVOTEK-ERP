@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 /**
- * Reserved keys for Phase 3B session credentials.
+ * Reserved keys for mobile session credentials.
  * Tokens must only live inside OS hardware-backed keystore/keychain via SecureStore.
  * Never store credentials in AsyncStorage or plaintext logs.
  */
@@ -78,3 +78,87 @@ export const secureStorage: SecureStorageAdapter = {
     }
   },
 };
+
+export async function getAccessToken(): Promise<string | null> {
+  const token = await secureStorage.getItem(SECURE_STORAGE_KEYS.accessToken);
+  const trimmed = token?.trim();
+  return trimmed ? trimmed : null;
+}
+
+export async function getRefreshToken(): Promise<string | null> {
+  const token = await secureStorage.getItem(SECURE_STORAGE_KEYS.refreshToken);
+  const trimmed = token?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/**
+ * Persists both access and refresh tokens cleanly. If writing the refresh token fails
+ * after saving the access token, rolls back the access token so no partial session remains.
+ */
+export async function saveTokens(
+  accessToken: string,
+  refreshToken: string,
+): Promise<boolean> {
+  const normalizedAccess = typeof accessToken === 'string' ? accessToken.trim() : '';
+  const normalizedRefresh = typeof refreshToken === 'string' ? refreshToken.trim() : '';
+
+  if (!normalizedAccess || !normalizedRefresh) {
+    return false;
+  }
+
+  const accessSaved = await secureStorage.setItem(
+    SECURE_STORAGE_KEYS.accessToken,
+    normalizedAccess,
+  );
+  if (!accessSaved) {
+    return false;
+  }
+
+  const refreshSaved = await secureStorage.setItem(
+    SECURE_STORAGE_KEYS.refreshToken,
+    normalizedRefresh,
+  );
+  if (!refreshSaved) {
+    await secureStorage.deleteItem(SECURE_STORAGE_KEYS.accessToken);
+    return false;
+  }
+
+  return true;
+}
+
+export async function clearTokens(): Promise<void> {
+  await Promise.allSettled([
+    secureStorage.deleteItem(SECURE_STORAGE_KEYS.accessToken),
+    secureStorage.deleteItem(SECURE_STORAGE_KEYS.refreshToken),
+  ]);
+}
+
+export async function hasStoredSession(): Promise<boolean> {
+  const [accessToken, refreshToken] = await Promise.all([
+    getAccessToken(),
+    getRefreshToken(),
+  ]);
+  return Boolean(accessToken || refreshToken);
+}
+
+function generateDeviceIdentifier(): string {
+  const cryptoUuid = globalThis.crypto?.randomUUID?.();
+  if (cryptoUuid) {
+    return `rev-mob-${cryptoUuid}`;
+  }
+  const timePart = Date.now().toString(36);
+  const randA = Math.random().toString(36).slice(2, 10);
+  const randB = Math.random().toString(36).slice(2, 10);
+  return `rev-mob-${timePart}-${randA}${randB}`;
+}
+
+export async function getOrCreateDeviceId(): Promise<string> {
+  const existing = await secureStorage.getItem(SECURE_STORAGE_KEYS.deviceId);
+  const trimmed = existing?.trim();
+  if (trimmed) {
+    return trimmed;
+  }
+  const generated = generateDeviceIdentifier();
+  await secureStorage.setItem(SECURE_STORAGE_KEYS.deviceId, generated);
+  return generated;
+}

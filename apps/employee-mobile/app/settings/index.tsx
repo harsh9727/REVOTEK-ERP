@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Info, Moon, Sun } from 'lucide-react-native';
+import { Info, KeyRound, Moon, Sun } from 'lucide-react-native';
+import { AppButton } from '@/components/ui/AppButton';
 import { AppCard } from '@/components/ui/AppCard';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
@@ -155,6 +156,19 @@ export default function SettingsScreen(): React.JSX.Element {
             )}
           </View>
         </View>
+      </AppCard>
+
+      <AppCard
+        title="Security"
+        subtitle="Manage account password credentials"
+      >
+        <AppButton
+          title="Change Password"
+          variant="outline"
+          fullWidth
+          leftIcon={<KeyRound size={18} color={theme.colors.primary} />}
+          onPress={() => router.push('/settings/change-password')}
+        />
       </AppCard>
     </ScreenContainer>
   );

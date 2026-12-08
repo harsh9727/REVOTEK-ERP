@@ -6,23 +6,35 @@ import { AppHeader } from '@/components/ui/AppHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 
 export default function AttendanceScreen(): React.JSX.Element {
   const { theme } = useTheme();
+  const { hasPermission } = useAuth();
+  const canReadAttendance = hasPermission('attendance.read');
 
   return (
     <ScreenContainer>
       <AppHeader
         title="Attendance"
         subtitle="Daily Check-In & Leave"
-        rightAction={<StatusBadge label="Upcoming Stage" tone="info" />}
+        rightAction={
+          <StatusBadge
+            label={canReadAttendance ? 'Role Authorized' : 'Access Restricted'}
+            tone={canReadAttendance ? 'info' : 'neutral'}
+          />
+        }
       />
 
       <EmptyState
         icon={<CalendarClock size={28} color={theme.colors.primary} />}
         title="Attendance & Leave Tracking"
-        description="Daily check-in/check-out, shift schedules, attendance history, and leave requests will be connected in an upcoming development stage."
+        description={
+          canReadAttendance
+            ? 'Your role has access to attendance. Daily check-in/check-out, shift schedules, and leave self-service connect in Phase 3C.'
+            : 'Your current Revotek ERP role does not grant attendance.read access. Contact an administrator if attendance access is required.'
+        }
         style={styles.spacer}
       />
 
