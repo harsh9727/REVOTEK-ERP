@@ -128,6 +128,8 @@ apps/employee-mobile/
 
 - **Primary Corporate Identity (`BRAND_COLORS`):** `#1769AA` (Primary Blue), `#102A43` (Deep Navy), `#0B3C68` (Dark Blue), `#3B82C4` (Secondary Blue), `#F5F7FA` (Light Canvas), `#FFFFFF` (Surface), `#172B4D` / `#64748B` (Text), `#E2E8F0` (Border), `#16A34A` / `#D97706` / `#DC2626` (Semantic statuses).
 - **Theme Tokens (`src/theme/index.ts`):** All UI primitives read strictly from `useTheme().theme`. Light mode (`lightTheme`) is the initial default; dark mode (`darkTheme`) is switchable via `Settings -> Appearance`.
+- **Theme Persistence (`AUD-09` Future Work):** In Phase 3A/3A.1, theme mode lives purely in React state (`ThemeProvider`) and resets to `'light'` on cold restart. Persistent theme preference storage will be implemented cleanly in a future phase using a non-credential user-preference mechanism, strictly separate from `SecureStore` authentication keys.
+- **Root ErrorBoundary (`AUD-03`):** `AppErrorBoundary` wraps root app navigation inside `ThemeProvider` (`app/_layout.tsx`) to catch unexpected React render errors, hide raw stack traces/tokens, and provide a recovery reload button cleanly.
 
 ---
 
@@ -157,7 +159,8 @@ apps/employee-mobile/
 
 ## 7. Security Rules & Future Integration Roadmap
 
-1. **No Secrets in Client Code:** `EXPO_PUBLIC_*` contains only public API base URL and environment name.
-2. **Phase 3B (Authentication):** Connect `/(auth)/login` and upcoming `forgot-password` / `verify-otp` routes to `/api/v1/auth/*`, wire `setAccessTokenProvider()` + single-flight refresh mutex to `secureStorage`, and gate `(tabs)` behind authenticated session state.
+1. **No Secrets in Client Code:** `EXPO_PUBLIC_*` contains only public API base URL and environment name. Staging and production builds strictly validate `EXPO_PUBLIC_API_BASE_URL` via `URL` parsing and enforce `https://` without embedded credentials, query strings, or silent HTTP upgrades.
+2. **Application Identifiers (`AUD-06`):** `app.json` currently uses temporary development identifiers (`com.revotek.employeemobile.dev`) for both Android `package` and iOS `bundleIdentifier`. Confirm the finalized production organization identifiers with the owner prior to Play Store / App Store release.
+3. **Phase 3B (Authentication):** Connect `/(auth)/login` and upcoming `forgot-password` / `verify-otp` / `reset-password` routes to `/api/v1/auth/*`, wire `setAccessTokenProvider()` + a single-flight refresh mutex (`401` retry handler must explicitly overwrite stale `Authorization` headers with the rotated token) to `secureStorage`, and gate `(tabs)` behind authenticated session state.
 3. **Phase 3C (Attendance & GPS):** Connect `/(tabs)/attendance` to `/api/v1/attendance/me/*` using on-action foreground GPS capture (`Idempotency-Key` header support).
 4. **Phase 3D+ (Tasks, AMC, Notifications & Profile):** Connect field task execution, photo compression (`expo-image-manipulator` `< 500 KB`), opt-in push registration, and employee self-service endpoints.

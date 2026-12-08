@@ -29,6 +29,14 @@ export function getDisplayErrorInfo(error: unknown): DisplayErrorInfo {
         requestId: normalized.requestId,
         retryable: true,
       };
+    case 'cancelled':
+      return {
+        title: 'Request Cancelled',
+        message: normalized.message,
+        code: normalized.code,
+        requestId: normalized.requestId,
+        retryable: false,
+      };
     case 'unauthorized':
       return {
         title: 'Authentication Required',

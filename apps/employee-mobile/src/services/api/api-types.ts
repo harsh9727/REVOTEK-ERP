@@ -25,6 +25,7 @@ export type ApiErrorKind =
   | 'server_error'
   | 'network_error'
   | 'timeout'
+  | 'cancelled'
   | 'unknown';
 
 export interface ApiRequestOptions {

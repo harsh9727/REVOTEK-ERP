@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ShieldCheck } from 'lucide-react-native';
@@ -13,8 +13,6 @@ import { useTheme } from '@/hooks/useTheme';
 export default function LoginPreviewScreen(): React.JSX.Element {
   const { theme } = useTheme();
   const router = useRouter();
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
 
   return (
     <ScreenContainer keyboardAvoiding>
@@ -33,17 +31,17 @@ export default function LoginPreviewScreen(): React.JSX.Element {
         <View style={{ gap: theme.spacing.base }}>
           <AppInput
             label="Employee Identifier"
-            value={identifier}
-            onChangeText={setIdentifier}
+            value=""
             placeholder="Email, phone, or employee code"
+            disabled
             required
           />
           <AppInput
             label="Password"
-            value={password}
-            onChangeText={setPassword}
+            value=""
             placeholder="Enter password"
             secureTextEntry
+            disabled
             required
           />
           <AppButton

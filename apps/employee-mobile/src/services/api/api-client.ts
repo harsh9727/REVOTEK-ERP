@@ -9,7 +9,7 @@ import {
   createRequestId,
   getDefaultApiHeaders,
 } from '@/services/api/api-config';
-import { parseAxiosError } from '@/services/api/api-errors';
+import { parseAxiosError, ApiClientError } from '@/services/api/api-errors';
 import type {
   ApiRequestOptions,
   ApiSuccessResponse,
@@ -20,7 +20,10 @@ export type AccessTokenProvider = () => Promise<string | null> | string | null;
 let registeredTokenProvider: AccessTokenProvider | null = null;
 
 /**
- * Registers the Phase 3B Bearer token provider without embedding auth flows in Phase 3A.
+ * Registers the Phase 3B Bearer token provider without embedding auth flows in Phase 3A/3A.1.
+ * Phase 3B note: when implementing a single-flight 401 refresh retry interceptor, explicitly
+ * overwrite `originalRequest.headers.set('Authorization', ...)` with the rotated access token
+ * before replaying the request so stale expired Bearer headers are never reused.
  */
 export function setAccessTokenProvider(
   provider: AccessTokenProvider | null,
@@ -53,9 +56,23 @@ export function createApiHttpClient(): AxiosInstance {
       config.headers.set('X-Request-Id', createRequestId());
 
       if (registeredTokenProvider && !config.headers.has('Authorization')) {
-        const token = await registeredTokenProvider();
-        if (token) {
-          config.headers.set('Authorization', `Bearer ${token}`);
+        let rawToken: string | null;
+        try {
+          rawToken = await registeredTokenProvider();
+        } catch {
+          return Promise.reject(
+            new ApiClientError({
+              message: 'Unable to read session credentials safely. Please sign in again.',
+              code: 'TOKEN_PROVIDER_ERROR',
+              kind: 'unauthorized',
+              statusCode: null,
+            }),
+          );
+        }
+
+        const normalizedToken = typeof rawToken === 'string' ? rawToken.trim() : '';
+        if (normalizedToken.length > 0) {
+          config.headers.set('Authorization', `Bearer ${normalizedToken}`);
         }
       }
       return config;

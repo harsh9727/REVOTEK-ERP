@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Info, Moon, Sun } from 'lucide-react-native';
@@ -6,7 +6,7 @@ import { AppCard } from '@/components/ui/AppCard';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { ScreenContainer } from '@/components/ui/ScreenContainer';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { getMobileEnv } from '@/config/env';
+import { getMobileEnvSafe } from '@/config/env';
 import { useTheme } from '@/hooks/useTheme';
 import { formatApiHostPreview, formatEnvironmentLabel } from '@/utils/formatters';
 import type { ThemeMode } from '@/types/common';
@@ -14,7 +14,7 @@ import type { ThemeMode } from '@/types/common';
 export default function SettingsScreen(): React.JSX.Element {
   const { theme, mode, setMode } = useTheme();
   const router = useRouter();
-  const env = getMobileEnv();
+  const envResult = useMemo(() => getMobileEnvSafe(), []);
 
   const renderThemeOption = (
     optionMode: ThemeMode,
@@ -104,7 +104,7 @@ export default function SettingsScreen(): React.JSX.Element {
               Application
             </Text>
             <Text style={[theme.typography.label, { color: theme.colors.textPrimary }]}>
-              {env.appName}
+              {envResult.ok ? envResult.env.appName : envResult.appName}
             </Text>
           </View>
           <View style={styles.infoRow}>
@@ -112,7 +112,7 @@ export default function SettingsScreen(): React.JSX.Element {
               Version
             </Text>
             <Text style={[theme.typography.label, { color: theme.colors.textPrimary }]}>
-              {env.appVersion}
+              {envResult.ok ? envResult.env.appVersion : envResult.appVersion}
             </Text>
           </View>
           <View style={styles.infoRow}>
@@ -120,24 +120,39 @@ export default function SettingsScreen(): React.JSX.Element {
               Environment
             </Text>
             <StatusBadge
-              label={formatEnvironmentLabel(env.appEnv)}
-              tone={env.isDevelopment ? 'warning' : 'success'}
+              label={formatEnvironmentLabel(
+                envResult.ok ? envResult.env.appEnv : envResult.appEnv,
+              )}
+              tone={
+                (envResult.ok ? envResult.env.isDevelopment : envResult.isDevelopment)
+                  ? 'warning'
+                  : 'success'
+              }
             />
           </View>
           <View style={styles.infoRowColumn}>
             <Text style={[theme.typography.bodyMedium, { color: theme.colors.textSecondary }]}>
-              Configured API Endpoint
+              API Configuration
             </Text>
-            <Text
-              numberOfLines={2}
-              style={[
-                theme.typography.caption,
-                styles.apiUrlText,
-                { color: theme.colors.textPrimary },
-              ]}
-            >
-              {formatApiHostPreview(env.apiBaseUrl)}
-            </Text>
+            {envResult.ok ? (
+              <Text
+                numberOfLines={2}
+                style={[
+                  theme.typography.caption,
+                  styles.apiUrlText,
+                  { color: theme.colors.textPrimary },
+                ]}
+              >
+                {formatApiHostPreview(envResult.env.apiBaseUrl)}
+              </Text>
+            ) : (
+              <View style={{ gap: theme.spacing.xs }}>
+                <StatusBadge label="Configuration Required" tone="danger" />
+                <Text style={[theme.typography.caption, { color: theme.colors.danger }]}>
+                  {envResult.errorMessage}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       </AppCard>

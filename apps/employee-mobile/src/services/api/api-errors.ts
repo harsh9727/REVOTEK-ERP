@@ -91,10 +91,27 @@ export function parseAxiosError(error: unknown): ApiClientError {
   }
 
   if (!axios.isAxiosError(error)) {
+    if (axios.isCancel(error)) {
+      return new ApiClientError({
+        message: 'The request was cancelled.',
+        code: 'REQUEST_CANCELLED',
+        kind: 'cancelled',
+        statusCode: null,
+      });
+    }
     return new ApiClientError({
       message: 'An unexpected application error occurred.',
       code: 'UNKNOWN_CLIENT_ERROR',
       kind: 'unknown',
+      statusCode: null,
+    });
+  }
+
+  if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+    return new ApiClientError({
+      message: 'The request was cancelled.',
+      code: 'REQUEST_CANCELLED',
+      kind: 'cancelled',
       statusCode: null,
     });
   }

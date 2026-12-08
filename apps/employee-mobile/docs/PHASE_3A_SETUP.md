@@ -51,7 +51,16 @@ Set `EXPO_PUBLIC_API_BASE_URL` according to your target runtime:
 | **Android Emulator** | `http://10.0.2.2:4000/api/v1` | `10.0.2.2` routes to the host Windows/Mac `localhost` |
 | **iOS Simulator (macOS)** | `http://localhost:4000/api/v1` | Shares loopback interface with host macOS |
 | **Physical Phone (Android/iOS)** | `http://<HOST_LAN_IP>:4000/api/v1` | e.g., `http://192.168.1.45:4000/api/v1`; phone and PC must share the same Wi-Fi LAN and firewall port `4000` must allow inbound local traffic |
-| **Staging / Production** | `https://api.revotek.example/api/v1` | Required when `EXPO_PUBLIC_APP_ENV` is `staging` or `production` |
+| **Staging / Production** | `https://<api-domain>/api/v1` | **HTTPS required** (`http://` is rejected) when `EXPO_PUBLIC_APP_ENV` is `staging` or `production` |
+
+### EAS Environment Configuration (`preview` and `production`)
+In `apps/employee-mobile/eas.json`, the `preview` (`staging`) and `production` profiles intentionally omit `EXPO_PUBLIC_API_BASE_URL` so hostnames are never hardcoded in source control. Configure them cleanly via EAS Environment Variables before running cloud builds:
+
+```powershell
+cd apps/employee-mobile
+eas env:create --name EXPO_PUBLIC_API_BASE_URL --value "https://<staging-api-host>/api/v1" --environment preview --visibility plaintext
+eas env:create --name EXPO_PUBLIC_API_BASE_URL --value "https://<prod-api-host>/api/v1" --environment production --visibility plaintext
+```
 
 > [!CAUTION]
 > Never put secrets (database passwords, Cloudinary API secret, SMTP credentials, JWT/signing keys) into `EXPO_PUBLIC_*` variables. Everything prefixed with `EXPO_PUBLIC_` is embedded in plaintext inside the compiled JS bundle.
@@ -79,7 +88,25 @@ pnpm.cmd --filter @revotek/employee-mobile ios
 pnpm.cmd --filter @revotek/employee-mobile web
 ```
 
-> **Development App Identifiers:** Currently configured as `com.revotek.employeemobile.dev` in `app.json` for both Android (`android.package`) and iOS (`ios.bundleIdentifier`). Confirm the final production reverse-DNS identifier with the organization before App Store / Play Store release.
+> **Development App Identifiers (`AUD-06`):** Currently configured as `com.revotek.employeemobile.dev` in `app.json` for both Android (`android.package`) and iOS (`ios.bundleIdentifier`). Confirm the final production reverse-DNS identifier with the owner before App Store / Play Store release.
+
+### Android Studio & Emulator Setup (When Installing Locally)
+
+1. Install **Android Studio** (includes SDK Manager & Virtual Device Manager) and **JDK 17** (compatible with Expo SDK 58 / Gradle).
+2. Inside Android Studio **SDK Manager -> SDK Platforms**, install **Android 15 (API 35)** or **Android 14 (API 34)**.
+3. Inside **SDK Manager -> SDK Tools**, install:
+   - **Android SDK Platform-Tools** (`adb`)
+   - **Android Emulator**
+   - **Android SDK Build-Tools**
+4. Set Windows user/system environment variables:
+   - `ANDROID_HOME` = `%LOCALAPPDATA%\Android\Sdk`
+   - `JAVA_HOME` = path to JDK 17 installation
+   - Append `%ANDROID_HOME%\platform-tools` and `%ANDROID_HOME%\emulator` to `PATH`
+5. Open **Device Manager -> Create Virtual Device**, choose **Pixel 7** or **Pixel 8** with an x86_64/arm64 Google Play API 34/35 system image.
+6. Verify tooling (`adb devices` / `emulator -list-avds`), launch the emulator, and run:
+   ```powershell
+   pnpm.cmd --filter @revotek/employee-mobile android
+   ```
 
 ---
 

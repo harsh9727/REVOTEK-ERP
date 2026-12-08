@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppErrorBoundary } from '@/components/ui/AppErrorBoundary';
 import { useTheme } from '@/hooks/useTheme';
 import { mobileQueryClient } from '@/services/query/query-client';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -40,9 +41,11 @@ export default function RootLayout(): React.JSX.Element {
   return (
     <SafeAreaProvider>
       <ThemeProvider initialMode="light">
-        <QueryClientProvider client={mobileQueryClient}>
-          <RootNavigator />
-        </QueryClientProvider>
+        <AppErrorBoundary>
+          <QueryClientProvider client={mobileQueryClient}>
+            <RootNavigator />
+          </QueryClientProvider>
+        </AppErrorBoundary>
       </ThemeProvider>
     </SafeAreaProvider>
   );
