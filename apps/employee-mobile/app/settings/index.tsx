@@ -1,0 +1,181 @@
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Info, Moon, Sun } from 'lucide-react-native';
+import { AppCard } from '@/components/ui/AppCard';
+import { AppHeader } from '@/components/ui/AppHeader';
+import { ScreenContainer } from '@/components/ui/ScreenContainer';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { getMobileEnv } from '@/config/env';
+import { useTheme } from '@/hooks/useTheme';
+import { formatApiHostPreview, formatEnvironmentLabel } from '@/utils/formatters';
+import type { ThemeMode } from '@/types/common';
+
+export default function SettingsScreen(): React.JSX.Element {
+  const { theme, mode, setMode } = useTheme();
+  const router = useRouter();
+  const env = getMobileEnv();
+
+  const renderThemeOption = (
+    optionMode: ThemeMode,
+    title: string,
+    description: string,
+    icon: React.JSX.Element,
+  ): React.JSX.Element => {
+    const selected = mode === optionMode;
+    return (
+      <Pressable
+        key={optionMode}
+        accessible
+        accessibilityRole="radio"
+        accessibilityState={{ checked: selected }}
+        accessibilityLabel={`${title} theme option`}
+        onPress={() => setMode(optionMode)}
+        style={({ pressed }) => [
+          styles.themeOption,
+          {
+            borderRadius: theme.radius.md,
+            borderColor: selected ? theme.colors.primary : theme.colors.border,
+            backgroundColor: selected
+              ? theme.colors.primaryLight
+              : pressed
+                ? theme.colors.surfaceMuted
+                : theme.colors.surface,
+            padding: theme.spacing.md,
+          },
+        ]}
+      >
+        <View style={styles.optionLeft}>
+          {icon}
+          <View style={styles.optionText}>
+            <Text style={[theme.typography.label, { color: theme.colors.textPrimary }]}>
+              {title}
+            </Text>
+            <Text style={[theme.typography.caption, { color: theme.colors.textSecondary }]}>
+              {description}
+            </Text>
+          </View>
+        </View>
+        <StatusBadge
+          label={selected ? 'Active' : 'Select'}
+          tone={selected ? 'primary' : 'neutral'}
+        />
+      </Pressable>
+    );
+  };
+
+  return (
+    <ScreenContainer>
+      <AppHeader
+        title="Settings"
+        subtitle="App Information & Theme"
+        onBack={() => router.back()}
+      />
+
+      <AppCard
+        title="Appearance"
+        subtitle="Light mode is the default Revotek corporate theme"
+        style={styles.cardGap}
+      >
+        <View style={{ gap: theme.spacing.sm }}>
+          {renderThemeOption(
+            'light',
+            'Light Mode',
+            'High-contrast corporate daylight theme',
+            <Sun size={20} color={theme.colors.primary} />,
+          )}
+          {renderThemeOption(
+            'dark',
+            'Dark Mode',
+            'Low-glare theme for low-light field environments',
+            <Moon size={20} color={theme.colors.secondaryBlue} />,
+          )}
+        </View>
+      </AppCard>
+
+      <AppCard
+        title="App Information"
+        subtitle="Environment & Build Metadata"
+        headerRight={<Info size={20} color={theme.colors.primary} />}
+      >
+        <View style={{ gap: theme.spacing.md }}>
+          <View style={styles.infoRow}>
+            <Text style={[theme.typography.bodyMedium, { color: theme.colors.textSecondary }]}>
+              Application
+            </Text>
+            <Text style={[theme.typography.label, { color: theme.colors.textPrimary }]}>
+              {env.appName}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={[theme.typography.bodyMedium, { color: theme.colors.textSecondary }]}>
+              Version
+            </Text>
+            <Text style={[theme.typography.label, { color: theme.colors.textPrimary }]}>
+              {env.appVersion}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={[theme.typography.bodyMedium, { color: theme.colors.textSecondary }]}>
+              Environment
+            </Text>
+            <StatusBadge
+              label={formatEnvironmentLabel(env.appEnv)}
+              tone={env.isDevelopment ? 'warning' : 'success'}
+            />
+          </View>
+          <View style={styles.infoRowColumn}>
+            <Text style={[theme.typography.bodyMedium, { color: theme.colors.textSecondary }]}>
+              Configured API Endpoint
+            </Text>
+            <Text
+              numberOfLines={2}
+              style={[
+                theme.typography.caption,
+                styles.apiUrlText,
+                { color: theme.colors.textPrimary },
+              ]}
+            >
+              {formatApiHostPreview(env.apiBaseUrl)}
+            </Text>
+          </View>
+        </View>
+      </AppCard>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  cardGap: {
+    marginBottom: 16,
+  },
+  themeOption: {
+    borderWidth: 1.25,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 56,
+  },
+  optionLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  optionText: {
+    flex: 1,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  infoRowColumn: {
+    gap: 4,
+  },
+  apiUrlText: {
+    fontWeight: '600',
+  },
+});

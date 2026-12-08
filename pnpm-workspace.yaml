@@ -5,3 +5,6 @@ packages:
 allowBuilds:
   esbuild: true
   '@scarf/scarf': false
+
+minimumReleaseAgeExclude:
+  - lucide-react-native@1.89.0
