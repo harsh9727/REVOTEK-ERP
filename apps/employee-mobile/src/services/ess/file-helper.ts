@@ -11,6 +11,21 @@ export interface SelectedMobileFile {
   bytes: number;
 }
 
+function resolveActualFileSize(uri: string, reportedSize: number | null | undefined, fallbackBytes: number): number {
+  if (typeof reportedSize === 'number' && reportedSize > 0) {
+    return reportedSize;
+  }
+  try {
+    const file = new File(uri);
+    if (typeof file.size === 'number' && file.size > 0) {
+      return file.size;
+    }
+  } catch {
+    // Ignore unsupported local URI schemes in web preview or test stubs
+  }
+  return fallbackBytes;
+}
+
 export async function pickProfileImageFile(): Promise<SelectedMobileFile | null> {
   const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!perm.granted) {
@@ -33,7 +48,7 @@ export async function pickProfileImageFile(): Promise<SelectedMobileFile | null>
     uri: asset.uri,
     filename: asset.fileName ?? `profile-${Date.now()}.jpg`,
     mimeType: asset.mimeType ?? 'image/jpeg',
-    bytes: asset.fileSize ?? 200_000,
+    bytes: resolveActualFileSize(asset.uri, asset.fileSize, 200_000),
   };
 }
 
@@ -53,7 +68,7 @@ export async function pickSupportingDocumentFile(): Promise<SelectedMobileFile |
     uri: asset.uri,
     filename: asset.name || `document-${Date.now()}.pdf`,
     mimeType: asset.mimeType ?? 'application/pdf',
-    bytes: asset.size ?? 100_000,
+    bytes: resolveActualFileSize(asset.uri, asset.size, 100_000),
   };
 }
 

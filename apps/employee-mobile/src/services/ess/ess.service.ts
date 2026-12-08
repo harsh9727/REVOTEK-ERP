@@ -145,8 +145,16 @@ export const essService = {
     form.append('timestamp', String(sig.timestamp));
     form.append('signature', sig.signature);
     form.append('folder', sig.folder);
-    form.append('public_id', sig.publicId);
+    form.append(
+      'public_id',
+      sig.publicId.startsWith(`${sig.folder}/`)
+        ? sig.publicId.slice(sig.folder.length + 1)
+        : sig.publicId,
+    );
     form.append('type', sig.deliveryType);
+    if (sig.allowedFormats) {
+      form.append('allowed_formats', sig.allowedFormats);
+    }
     form.append('file', {
       uri: input.file.uri,
       name: input.file.filename,

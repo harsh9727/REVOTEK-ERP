@@ -67,7 +67,10 @@ vi.mock('expo-location', () => ({
 
 vi.mock('expo-image-picker', () => ({
   requestMediaLibraryPermissionsAsync: vi.fn(async () => ({ granted: true })),
-  launchImageLibraryAsync: vi.fn(async () => ({ canceled: true, assets: [] })),
+  launchImageLibraryAsync: vi.fn(async () => ({
+    canceled: false,
+    assets: [{ uri: 'file:///tmp/large-photo.jpg', fileName: 'large-photo.jpg', mimeType: 'image/jpeg' }],
+  })),
 }));
 
 vi.mock('expo-document-picker', () => ({
@@ -77,8 +80,9 @@ vi.mock('expo-document-picker', () => ({
 vi.mock('expo-file-system', () => {
   class MockFile {
     uri: string;
-    constructor(_dir: unknown, name: string) {
-      this.uri = `file:///cache/${name}`;
+    size = 750_000;
+    constructor(dirOrUri: unknown, name?: string) {
+      this.uri = name ? `file:///cache/${name}` : String(dirOrUri);
     }
     static async downloadFileAsync(
       url: string,
@@ -124,6 +128,12 @@ import {
   validateMediaUploadSize,
 } from '@/services/ess/ess.utils';
 import { captureForegroundAttendanceLocation } from '@/services/ess/location-helper';
+import { pickProfileImageFile } from '@/services/ess/file-helper';
+import {
+  createAttendancePunchRetryGuard,
+  getInitialEmployeeRequestRouteState,
+  syncEmployeeRequestRouteCategory,
+} from '@/services/ess/ess-controllers';
 import { getAccessToken, saveTokens } from '@/services/storage/secure-storage';
 
 function makeAxiosHttpError(
@@ -604,6 +614,240 @@ describe('Revotek Employee Mobile — Phase 3C Employee Self-Service Suite', () 
       const receipt = await essService.markAnnouncementRead('ann-1');
       expect(readMarked).toBe(true);
       expect(receipt.isRead).toBe(true);
+    });
+  });
+
+  describe('9. Stabilization Regression Fixes (BUG-3C-01 & BUG-3C-02)', () => {
+    it('clears timeout handles after foreground location resolution and resolves true file bytes when picker omits fileSize', async () => {
+      const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+      const loc = await captureForegroundAttendanceLocation();
+      expect(loc.status).toBe('granted');
+      expect(clearSpy).toHaveBeenCalled();
+
+      const picked = await pickProfileImageFile();
+      expect(picked).not.toBeNull();
+      expect(picked?.bytes).toBe(750_000);
+      expect(validateMediaUploadSize(picked!)).toContain('500 KB');
+    });
+  });
+
+  describe('10. Stabilization Regression Fixes (BUG-3C-03 & BUG-3C-04)', () => {
+    it('syncs Employee Requests category filter, default category, and modal visibility across kept-mounted param updates (BUG-3C-03)', () => {
+      const state = getInitialEmployeeRequestRouteState(undefined);
+      expect(state).toEqual({
+        categoryFilter: 'all',
+        createVisible: false,
+        newCategory: 'general_hr',
+      });
+
+      const syncedSalary = syncEmployeeRequestRouteCategory('salary_query', {
+        setCategoryFilter: (v) => {
+          state.categoryFilter = v;
+        },
+        setNewCategory: (v) => {
+          state.newCategory = v;
+        },
+        setCreateVisible: (v) => {
+          state.createVisible = v;
+        },
+      });
+      expect(syncedSalary).toBe(true);
+      expect(state).toEqual({
+        categoryFilter: 'salary_query',
+        createVisible: true,
+        newCategory: 'salary_query',
+      });
+
+      // User closes modal and subsequently navigates via another shortcut without unmounting route
+      state.createVisible = false;
+      const syncedDoc = syncEmployeeRequestRouteCategory('document_request', {
+        setCategoryFilter: (v) => {
+          state.categoryFilter = v;
+        },
+        setNewCategory: (v) => {
+          state.newCategory = v;
+        },
+        setCreateVisible: (v) => {
+          state.createVisible = v;
+        },
+      });
+      expect(syncedDoc).toBe(true);
+      expect(state).toEqual({
+        categoryFilter: 'document_request',
+        createVisible: true,
+        newCategory: 'document_request',
+      });
+
+      // Invalid category param leaves existing state untouched
+      const syncedInvalid = syncEmployeeRequestRouteCategory('not_a_real_category', {
+        setCategoryFilter: (v) => {
+          state.categoryFilter = v;
+        },
+        setNewCategory: (v) => {
+          state.newCategory = v;
+        },
+        setCreateVisible: (v) => {
+          state.createVisible = v;
+        },
+      });
+      expect(syncedInvalid).toBe(false);
+      expect(state.categoryFilter).toBe('document_request');
+    });
+
+    it('preserves pending Idempotency-Key across network_error & timeout retries while clearing on terminal error or success (BUG-3C-04)', async () => {
+      const checkInGuard = createAttendancePunchRetryGuard();
+      const sentKeys: Array<string | undefined> = [];
+      let attempt = 0;
+
+      getApiHttpClient().defaults.adapter = (async (config) => {
+        attempt += 1;
+        sentKeys.push(config.headers?.['Idempotency-Key'] as string | undefined);
+        if (attempt === 1) {
+          throw new AxiosError('Network Error', 'ERR_NETWORK', config);
+        }
+        if (attempt === 2) {
+          throw new AxiosError('timeout of 15000ms exceeded', 'ECONNABORTED', config);
+        }
+        if (attempt === 3) {
+          return {
+            status: 201,
+            statusText: 'Created',
+            headers: new AxiosHeaders(),
+            config,
+            data: { success: true, data: { id: 'att-retry-1', status: 'present' } },
+          };
+        }
+        throw makeAxiosHttpError(config, 409, {
+          success: false,
+          error: { code: 'CONFLICT', message: 'Duplicate attendance punch.' },
+        });
+      }) as AxiosAdapter;
+
+      const key1 = checkInGuard.acquireKey();
+      // Attempt 1: network_error preserves pending key
+      try {
+        await essService.checkInMe({ idempotencyKey: key1 });
+      } catch (err) {
+        const res = checkInGuard.handleError(err);
+        expect(res.normalized.kind).toBe('network_error');
+        expect(res.keyPreserved).toBe(true);
+      }
+      expect(checkInGuard.peekKey()).toBe(key1);
+
+      // Attempt 2: timeout still preserves the exact same pending key
+      const retryKeyAfterNet = checkInGuard.acquireKey();
+      expect(retryKeyAfterNet).toBe(key1);
+      try {
+        await essService.checkInMe({ idempotencyKey: retryKeyAfterNet });
+      } catch (err) {
+        const res = checkInGuard.handleError(err);
+        expect(res.normalized.kind).toBe('timeout');
+        expect(res.keyPreserved).toBe(true);
+      }
+      expect(checkInGuard.peekKey()).toBe(key1);
+
+      // Attempt 3: succeeds using identical Idempotency-Key and clears guard
+      const retryKeyAfterTimeout = checkInGuard.acquireKey();
+      expect(retryKeyAfterTimeout).toBe(key1);
+      await essService.checkInMe({ idempotencyKey: retryKeyAfterTimeout });
+      checkInGuard.markSucceeded();
+      expect(checkInGuard.peekKey()).toBeNull();
+      expect(sentKeys).toEqual([key1, key1, key1]);
+
+      // Attempt 4: new punch allocates fresh key and terminal 409 clears it cleanly
+      const key2 = checkInGuard.acquireKey();
+      expect(key2).not.toBe(key1);
+      try {
+        await essService.checkInMe({ idempotencyKey: key2 });
+      } catch (err) {
+        const res = checkInGuard.handleError(err);
+        expect(res.normalized.kind).toBe('conflict');
+        expect(res.keyPreserved).toBe(false);
+      }
+      expect(checkInGuard.peekKey()).toBeNull();
+    });
+
+    it('formats signed Cloudinary upload FormData with unprefixed public_id and allowed_formats (BUG-3C-05)', async () => {
+      let capturedBody: FormData | null = null;
+      const originalFetch = globalThis.fetch;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: unknown, init?: RequestInit) => {
+          capturedBody = (init?.body as FormData) ?? null;
+          return {
+            ok: true,
+            json: async () => ({
+              public_id: 'revotek-erp/employee_profile/emp-1/avatar_123',
+              resource_type: 'image',
+              type: 'upload',
+              secure_url: 'https://res.cloudinary.com/demo/image/upload/avatar_123.png',
+              format: 'png',
+              bytes: 1200,
+            }),
+          } as unknown as Response;
+        }),
+      );
+
+      getApiHttpClient().defaults.adapter = (async (config) => {
+        if (config.url === '/media/signature') {
+          return {
+            status: 200,
+            statusText: 'OK',
+            headers: new AxiosHeaders(),
+            config,
+            data: {
+              success: true,
+              data: {
+                cloudName: 'demo',
+                apiKey: 'pub-key',
+                timestamp: 1700000000,
+                signature: 'sig-hex',
+                folder: 'revotek-erp/employee_profile/emp-1',
+                publicId: 'revotek-erp/employee_profile/emp-1/avatar_123',
+                deliveryType: 'upload',
+                uploadUrl: 'https://api.cloudinary.com/v1_1/demo/auto/upload',
+                allowedFormats: 'jpg,jpeg,png,webp',
+              },
+            },
+          };
+        }
+        return {
+          status: 201,
+          statusText: 'Created',
+          headers: new AxiosHeaders(),
+          config,
+          data: {
+            success: true,
+            data: {
+              id: 'media-1',
+              publicId: 'revotek-erp/employee_profile/emp-1/avatar_123',
+              category: 'employee_profile',
+              deliveryType: 'upload',
+            },
+          },
+        };
+      }) as AxiosAdapter;
+
+      try {
+        const asset = await essService.uploadPrivateMedia({
+          category: 'employee_profile',
+          relatedEntityType: 'employee',
+          relatedEntityId: 'emp-1',
+          file: {
+            uri: 'file:///tmp/avatar.png',
+            filename: 'avatar.png',
+            mimeType: 'image/png',
+            bytes: 1200,
+          },
+        });
+        expect(asset.id).toBe('media-1');
+        expect(capturedBody).not.toBeNull();
+        expect(capturedBody!.get('folder')).toBe('revotek-erp/employee_profile/emp-1');
+        expect(capturedBody!.get('public_id')).toBe('avatar_123');
+        expect(capturedBody!.get('allowed_formats')).toBe('jpg,jpeg,png,webp');
+      } finally {
+        vi.stubGlobal('fetch', originalFetch);
+      }
     });
   });
 });

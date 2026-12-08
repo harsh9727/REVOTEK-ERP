@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -34,12 +34,12 @@ import { parseAxiosError } from '@/services/api/api-errors';
 import { essQueryKeys, essService } from '@/services/ess/ess.service';
 import {
   buildMonthlyAttendanceCalendar,
-  createClientIdempotencyKey,
   formatIsoTimestampTime,
   formatMinutesToHours,
   getCurrentMonthRange,
   getStatusTone,
 } from '@/services/ess/ess.utils';
+import { useAttendancePunchRetryGuard } from '@/services/ess/ess-controllers';
 import { captureForegroundAttendanceLocation } from '@/services/ess/location-helper';
 
 export default function AttendanceScreen(): React.JSX.Element {
@@ -67,9 +67,9 @@ export default function AttendanceScreen(): React.JSX.Element {
   const [corrReason, setCorrReason] = useState('');
   const [corrError, setCorrError] = useState<string | null>(null);
 
-  // Prevents accidental duplicate submissions for the same punch action
-  const pendingCheckInKeyRef = useRef<string | null>(null);
-  const pendingCheckOutKeyRef = useRef<string | null>(null);
+  // Prevents accidental duplicate submissions for the same punch action across transient network timeouts
+  const checkInGuard = useAttendancePunchRetryGuard();
+  const checkOutGuard = useAttendancePunchRetryGuard();
 
   const todayQuery = useQuery({
     queryKey: essQueryKeys.attendanceToday,
@@ -130,9 +130,7 @@ export default function AttendanceScreen(): React.JSX.Element {
 
   const checkInMutation = useMutation({
     mutationFn: async () => {
-      if (!pendingCheckInKeyRef.current) {
-        pendingCheckInKeyRef.current = createClientIdempotencyKey();
-      }
+      const idempotencyKey = checkInGuard.acquireKey();
       const loc = await captureForegroundAttendanceLocation();
       setLocationNotice(loc.explanation);
 
@@ -145,26 +143,24 @@ export default function AttendanceScreen(): React.JSX.Element {
         altitudeMeters: loc.altitudeMeters,
         isMockLocation: loc.isMockLocation,
         capturedAt: loc.capturedAt,
-        idempotencyKey: pendingCheckInKeyRef.current,
+        idempotencyKey,
       });
     },
     onSuccess: async () => {
-      pendingCheckInKeyRef.current = null;
+      checkInGuard.markSucceeded();
       setPunchNotes('');
       setPunchMessage('Checked in successfully using server timestamp.');
       await refreshAttendanceData();
     },
     onError: (err) => {
-      pendingCheckInKeyRef.current = null;
-      setPunchMessage(parseAxiosError(err).message);
+      const { normalized } = checkInGuard.handleError(err);
+      setPunchMessage(normalized.message);
     },
   });
 
   const checkOutMutation = useMutation({
     mutationFn: async () => {
-      if (!pendingCheckOutKeyRef.current) {
-        pendingCheckOutKeyRef.current = createClientIdempotencyKey();
-      }
+      const idempotencyKey = checkOutGuard.acquireKey();
       const loc = await captureForegroundAttendanceLocation();
       setLocationNotice(loc.explanation);
 
@@ -177,18 +173,18 @@ export default function AttendanceScreen(): React.JSX.Element {
         altitudeMeters: loc.altitudeMeters,
         isMockLocation: loc.isMockLocation,
         capturedAt: loc.capturedAt,
-        idempotencyKey: pendingCheckOutKeyRef.current,
+        idempotencyKey,
       });
     },
     onSuccess: async () => {
-      pendingCheckOutKeyRef.current = null;
+      checkOutGuard.markSucceeded();
       setPunchNotes('');
       setPunchMessage('Checked out successfully.');
       await refreshAttendanceData();
     },
     onError: (err) => {
-      pendingCheckOutKeyRef.current = null;
-      setPunchMessage(parseAxiosError(err).message);
+      const { normalized } = checkOutGuard.handleError(err);
+      setPunchMessage(normalized.message);
     },
   });
 

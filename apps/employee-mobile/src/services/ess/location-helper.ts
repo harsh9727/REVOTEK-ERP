@@ -38,11 +38,19 @@ export async function captureForegroundAttendanceLocation(): Promise<ForegroundL
       accuracy: Location.Accuracy.Balanced,
     });
 
+    let timerId: ReturnType<typeof setTimeout> | undefined;
     const timeoutPromise = new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error('Location timeout')), LOCATION_TIMEOUT_MS);
+      timerId = setTimeout(() => reject(new Error('Location timeout')), LOCATION_TIMEOUT_MS);
     });
 
-    const fix = await Promise.race([fixPromise, timeoutPromise]);
+    let fix: Location.LocationObject;
+    try {
+      fix = await Promise.race([fixPromise, timeoutPromise]);
+    } finally {
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+      }
+    }
     return {
       status: 'granted',
       latitude: fix.coords.latitude,

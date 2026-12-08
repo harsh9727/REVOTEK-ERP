@@ -23,7 +23,6 @@ import {
 import {
   EMPLOYEE_REQUEST_CATEGORIES,
   createEmployeeRequestSchema,
-  type EmployeeRequestCategory,
   type EmployeeRequestItem,
 } from '@revotek/shared';
 import { AppButton } from '@/components/ui/AppButton';
@@ -45,13 +44,7 @@ import {
   formatIsoDateShort,
   getRequestStatusTone,
 } from '@/services/ess/ess.utils';
-
-function isValidCategoryParam(raw: unknown): raw is EmployeeRequestCategory {
-  return (
-    typeof raw === 'string' &&
-    (EMPLOYEE_REQUEST_CATEGORIES as readonly string[]).includes(raw)
-  );
-}
+import { useEmployeeRequestRouteCategorySync } from '@/services/ess/ess-controllers';
 
 export default function EmployeeRequestsScreen(): React.JSX.Element {
   const { theme } = useTheme();
@@ -62,17 +55,18 @@ export default function EmployeeRequestsScreen(): React.JSX.Element {
 
   const ownEmployeeId = hrProfile?.linked ? hrProfile.employee.id : (user?.employee?.id ?? null);
 
-  const [categoryFilter, setCategoryFilter] = useState<EmployeeRequestCategory | 'all'>(
-    isValidCategoryParam(params.category) ? params.category : 'all',
-  );
+  const {
+    categoryFilter,
+    setCategoryFilter,
+    createVisible,
+    setCreateVisible,
+    newCategory,
+    setNewCategory,
+  } = useEmployeeRequestRouteCategorySync(params.category);
   const [refreshing, setRefreshing] = useState(false);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
 
   // Create request modal state
-  const [createVisible, setCreateVisible] = useState(isValidCategoryParam(params.category));
-  const [newCategory, setNewCategory] = useState<EmployeeRequestCategory>(
-    isValidCategoryParam(params.category) ? params.category : 'general_hr',
-  );
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [attachmentMediaId, setAttachmentMediaId] = useState<string | null>(null);
