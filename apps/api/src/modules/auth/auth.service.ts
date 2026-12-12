@@ -47,7 +47,10 @@ async function issueAndSendResetOtp(
   const expiresInMinutes = env.RESET_OTP_EXPIRY_MINUTES;
   const user = await authRepository.findUserByEmail(email);
 
-  if (!user || user.status !== 'active') {
+  const mayReset =
+    user?.status === 'active' ||
+    (user?.status === 'invited' && (await authRepository.hasOpenInvitation(user.id)));
+  if (!user || !mayReset) {
     return {
       message: GENERIC_FORGOT_PASSWORD_MESSAGE,
       expiresInMinutes,
@@ -144,7 +147,9 @@ export const authService = {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    if (user.status !== 'active') {
+    const isInvited =
+      user.status === 'invited' && (await authRepository.hasOpenInvitation(user.id));
+    if (user.status !== 'active' && !isInvited) {
       await authRepository.insertLoginEvent({
         userId: user.id,
         email: user.email,
@@ -220,6 +225,10 @@ export const authService = {
       throw new UnauthorizedError('Invalid email or password');
     }
 
+    if (isInvited && !(await authRepository.acceptInvitation(user.id))) {
+      throw new UnauthorizedError('Invalid email or password');
+    }
+
     await authRepository.recordLoginSuccess(user.id);
     const { roles, permissions } = await authRepository.getUserRolesAndPermissions(user.id);
     const employee = await authRepository.findEmployeeSummaryByUserId(user.id).catch(() => null);
@@ -285,7 +294,7 @@ export const authService = {
         email: user.email,
         fullName: user.fullName,
         phone: user.phone,
-        status: user.status,
+        status: 'active',
         mustChangePassword: user.mustChangePassword,
         lastLoginAt: new Date().toISOString(),
         roles,

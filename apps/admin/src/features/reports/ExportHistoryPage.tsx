@@ -8,6 +8,7 @@ import { useToast } from '@/components/shared/ToastProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { apiGet, apiGetBlob } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/permissions';
 
 type ExportRow = ReportExportItem & Record<string, unknown>;
 
@@ -20,6 +21,9 @@ function formatBytes(bytes: number | null): string {
 
 export function ExportHistoryPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isCeo = user?.roles.some((r) => r.code === 'ceo_super_admin') ?? false;
+  const canDownload = (requestedByUserId: string) => isCeo || requestedByUserId === user?.id;
   const [downloadingId, setDownloadingId] = React.useState<string | null>(null);
   const [queryState, setQueryState] = React.useState<DataTableQueryState>({
     page: 1,
@@ -162,7 +166,14 @@ export function ExportHistoryPage() {
             type="button"
             size="sm"
             variant="outline"
-            disabled={row.status !== 'completed' || downloadingId === row.id}
+            disabled={
+              row.status !== 'completed' || downloadingId === row.id || !canDownload(row.requestedByUserId)
+            }
+            title={
+              canDownload(row.requestedByUserId)
+                ? undefined
+                : 'Only the person who created this export can download it'
+            }
             onClick={() => void handleDownload(row)}
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />

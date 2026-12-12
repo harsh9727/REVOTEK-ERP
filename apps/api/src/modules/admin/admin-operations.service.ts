@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { and, desc, eq, gte, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import type {
   AdminModuleSettings,
@@ -137,9 +136,11 @@ export const adminOperationsService = {
       backupType: r.backupType,
       storageProvider: r.storageProvider,
       fileSizeBytes: r.fileSizeBytes,
-      checksumSha256: r.checksumSha256,
+      // Entries with a checksum come from an earlier version, which hashed the entry's own name and marked it
+      // recoverable without any check. Neither value says anything about a backup file.
+      checksumSha256: null,
       status: r.status,
-      verifiedRecoverable: r.verifiedRecoverable,
+      verifiedRecoverable: r.verifiedRecoverable && !r.checksumSha256,
       retentionUntil: r.retentionUntil ? r.retentionUntil.toISOString() : null,
       initiatedByName: r.initiatedByUserId ? (nameMap.get(r.initiatedByUserId) ?? null) : null,
       restoreRequestedByName: r.restoreRequestedByUserId
@@ -166,10 +167,6 @@ export const adminOperationsService = {
       now.getTime() + modSettings.backupRetentionDays * 24 * 60 * 60 * 1000,
     );
     const backupCode = `BKP-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const checksumSha256 = crypto
-      .createHash('sha256')
-      .update(`${backupCode}:${input.storageProvider}:${now.toISOString()}`)
-      .digest('hex');
 
     const [created] = await db
       .insert(backupHistory)
@@ -178,9 +175,10 @@ export const adminOperationsService = {
         backupType: input.backupType,
         storageProvider: input.storageProvider,
         fileSizeBytes: null,
-        checksumSha256,
+        // This only logs a backup made elsewhere: there is no file here to hash or to test.
+        checksumSha256: null,
         status: 'completed',
-        verifiedRecoverable: true,
+        verifiedRecoverable: false,
         retentionUntil,
         initiatedByUserId: meta.actorUserId,
         notes: input.notes?.trim() || null,
@@ -207,7 +205,7 @@ export const adminOperationsService = {
     const db = getDb();
     const [updated] = await db
       .update(backupHistory)
-      .set({ verifiedRecoverable: true })
+      .set({ verifiedRecoverable: true, checksumSha256: null })
       .where(eq(backupHistory.id, id))
       .returning({ id: backupHistory.id });
     if (!updated) throw new NotFoundError('Backup record not found');

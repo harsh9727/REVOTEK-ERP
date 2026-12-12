@@ -49,6 +49,8 @@ export interface HolidayLike {
 
 export interface MonthlyAttendanceBreakdown {
   calendarDays: number;
+  /** Days of the month the person was employed. Missing means the whole month. */
+  employedDays?: number;
   presentDays: number;
   absentDays: number;
   halfDays: number;
@@ -84,12 +86,56 @@ export function getMonthDateRange(payrollMonth: string): {
   };
 }
 
+/** First and last day of the month a person was employed, or null when they were not employed at all. */
+export function getEmployedWindow(
+  payrollMonth: string,
+  joiningDate?: string | null,
+  exitDate?: string | null,
+): { from: string; to: string; employedDays: number } | null {
+  const { startDate, endDate } = getMonthDateRange(payrollMonth);
+  const from = joiningDate && joiningDate > startDate ? joiningDate : startDate;
+  const to = exitDate && exitDate < endDate ? exitDate : endDate;
+  if (from > to) return null;
+  return { from, to, employedDays: Number(to.slice(8)) - Number(from.slice(8)) + 1 };
+}
+
+/**
+ * An approved review replaces the computed day counts. For someone who joined or left during the month it
+ * must not cover more days than they were employed; otherwise it has to be approved again.
+ */
+export function reviewFitsEmployedDays(
+  review: {
+    presentDays: string | number;
+    absentDays: string | number;
+    halfDays: string | number;
+    paidLeaves: string | number;
+    unpaidLeaves: string | number;
+    weeklyOffs: string | number;
+    publicHolidays: string | number;
+  },
+  employedDays: number,
+  calendarDays: number,
+): boolean {
+  if (employedDays >= calendarDays) return true;
+  const reviewedDays =
+    Number(review.presentDays) +
+    Number(review.absentDays) +
+    Number(review.halfDays) +
+    Number(review.paidLeaves) +
+    Number(review.unpaidLeaves) +
+    Number(review.weeklyOffs) +
+    Number(review.publicHolidays);
+  return reviewedDays <= employedDays;
+}
+
 export function aggregateEmployeeMonthAttendance(params: {
   payrollMonth: string;
   policy: PayrollPolicy;
   records: AttendanceRecordLike[];
   approvedLeaves: ApprovedLeaveLike[];
   holidays: HolidayLike[];
+  joiningDate?: string | null;
+  exitDate?: string | null;
 }): MonthlyAttendanceBreakdown {
   const { payrollMonth, policy, records, approvedLeaves, holidays } = params;
   const { calendarDays } = getMonthDateRange(payrollMonth);
@@ -98,6 +144,7 @@ export function aggregateEmployeeMonthAttendance(params: {
   const month = Number(monthStr);
 
   const recByDate = new Map(records.map((r) => [r.attendanceDate, r]));
+  const employed = getEmployedWindow(payrollMonth, params.joiningDate, params.exitDate);
   const holidaySet = new Set(holidays.filter((h) => !h.isOptional).map((h) => h.holidayDate));
   const weeklyOffSet = new Set(policy.weeklyOffDays);
 
@@ -113,6 +160,7 @@ export function aggregateEmployeeMonthAttendance(params: {
 
   for (let d = 1; d <= calendarDays; d += 1) {
     const iso = `${yearStr}-${monthStr}-${String(d).padStart(2, '0')}`;
+    if (!employed || iso < employed.from || iso > employed.to) continue;
     const dayOfWeek = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
     const rec = recByDate.get(iso);
 
@@ -188,6 +236,7 @@ export function aggregateEmployeeMonthAttendance(params: {
 
   return {
     calendarDays,
+    employedDays: employed?.employedDays ?? 0,
     presentDays,
     absentDays,
     halfDays,
@@ -223,7 +272,11 @@ export function computeProratedSalaryFromAttendance(params: {
   );
 
   const basisDays = policy.prorationBasis === 'fixed_30' ? 30 : breakdown.calendarDays;
-  const payableDays = Math.max(0, roundHalf(basisDays - unpaidEquivalent));
+  // A joiner or leaver can earn at most the days they were employed; a full month earns the whole basis.
+  const employedDays = breakdown.employedDays ?? breakdown.calendarDays;
+  const maxPayableDays =
+    employedDays < breakdown.calendarDays ? Math.min(basisDays, employedDays) : basisDays;
+  const payableDays = Math.max(0, roundHalf(maxPayableDays - unpaidEquivalent));
   const payRatio = basisDays > 0 ? Math.min(1, payableDays / basisDays) : 0;
   const earnedGrossPay = roundCurrency(baseGrossPay * payRatio);
   const attendanceDeduction = Math.max(0, roundCurrency(baseGrossPay - earnedGrossPay));

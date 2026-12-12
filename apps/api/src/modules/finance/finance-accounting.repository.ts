@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import type {
   CreateAccountTransferInput,
   CreateFinanceAccountInput,
@@ -32,6 +32,12 @@ import {
   toPaise,
 } from './finance.utils.js';
 
+/**
+ * Statuses that count towards balances. A reversed entry stays in the books next to its reversal entry;
+ * leaving it out would count the reversal alone and move the balance twice.
+ */
+export const LEDGER_JOURNAL_STATUSES: JournalStatus[] = ['posted', 'reversed'];
+
 export const financeAccountingRepository = {
   async listAccountGroups() {
     await ensureFinanceSeedDefaults();
@@ -54,7 +60,7 @@ export const financeAccountingRepository = {
         financeJournalEntries,
         eq(financeJournalLines.journalEntryId, financeJournalEntries.id),
       )
-      .where(eq(financeJournalEntries.status, 'posted'));
+      .where(inArray(financeJournalEntries.status, LEDGER_JOURNAL_STATUSES));
 
     const debitByAcc = new Map<string, number>();
     const creditByAcc = new Map<string, number>();
@@ -455,7 +461,7 @@ export const financeAccountingRepository = {
     await ensureFinanceSeedDefaults();
     const db = getDb();
     const accounts = await db.select().from(financeAccounts).orderBy(financeAccounts.code);
-    const conds: SQL[] = [eq(financeJournalEntries.status, 'posted')];
+    const conds: SQL[] = [inArray(financeJournalEntries.status, LEDGER_JOURNAL_STATUSES)];
     if (fromDate) conds.push(gte(financeJournalEntries.entryDate, fromDate));
     if (toDate) conds.push(lte(financeJournalEntries.entryDate, toDate));
 
@@ -513,7 +519,7 @@ export const financeAccountingRepository = {
 
     const conds: SQL[] = [
       eq(financeJournalLines.accountId, accountId),
-      eq(financeJournalEntries.status, 'posted'),
+      inArray(financeJournalEntries.status, LEDGER_JOURNAL_STATUSES),
     ];
     if (fromDate) conds.push(gte(financeJournalEntries.entryDate, fromDate));
     if (toDate) conds.push(lte(financeJournalEntries.entryDate, toDate));

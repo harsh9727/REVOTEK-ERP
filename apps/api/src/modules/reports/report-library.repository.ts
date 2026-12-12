@@ -104,7 +104,7 @@ export async function syncSystemReportCatalog(force = false): Promise<void> {
   return syncPromise;
 }
 
-async function getUserContextIds(auth: AuthContext): Promise<{
+export async function getUserContextIds(auth: AuthContext): Promise<{
   sharedReportIds: Set<string>;
   userDepartmentId: string | null;
 }> {

@@ -4,6 +4,7 @@ import { ProtectedRoute, RequirePermission } from '@/components/auth/ProtectedRo
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { PageLoadingState } from '@/components/shared/StateViews';
 import { NAV_MODULES } from '@/config/navigation';
+import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 
@@ -761,6 +762,7 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<Navigate to="/forgot-password" replace />} />
+      <Route path="/change-password" element={<ChangePasswordPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AdminLayout />}>

@@ -744,7 +744,7 @@ export const hrLifecycleRepository = {
         ),
       db
         .select({
-          total: sql<string>`COALESCE(SUM(balance_amount::numeric), 0)::text`,
+          total: sql<string>`COALESCE(SUM(${employeeLoans.remainingBalance}::numeric), 0)::text`,
         })
         .from(employeeLoans)
         .where(

@@ -7,6 +7,7 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  KeyRound,
   Loader2,
   LogOut,
   MailOpen,
@@ -385,6 +386,10 @@ export function Header({
             {hasPermission('users.read') || hasPermission('settings.read') ? (
               <DropdownMenuSeparator />
             ) : null}
+            <DropdownMenuItem onClick={() => navigate('/change-password')} disabled={!user}>
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              Change Password
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={() => void handleSignOut()} disabled={!user}>
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sign Out

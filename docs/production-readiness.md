@@ -27,7 +27,7 @@ Stage 1 delivers the complete **Revotek Elevators ERP Admin Web Panel** (`apps/a
 | `DATABASE_URL` | Yes | PostgreSQL connection URI |
 | `LOG_LEVEL` | No | `info` or `warn` |
 | `API_RATE_LIMIT_WINDOW_MS` | No | Rate-limit window (default `900000`) |
-| `API_RATE_LIMIT_MAX` | No | Max requests per IP per window (default `100`) |
+| `API_RATE_LIMIT_MAX` | No | Max requests per signed-in session (or per IP when signed out) per window (default `1000`) |
 | `CLOUDINARY_CLOUD_NAME` | For media | Cloudinary cloud identifier |
 | `CLOUDINARY_API_KEY` | For media | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | For media | Backend-only secret for upload signatures |

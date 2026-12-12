@@ -9,6 +9,7 @@ import {
   inArray,
   isNull,
   ne,
+  notInArray,
   or,
   sql,
   type SQL,
@@ -27,6 +28,8 @@ import {
   designations,
   employees,
   loginEvents,
+  permissions,
+  rolePermissions,
   roles,
   securityEvents,
   userInvitations,
@@ -421,6 +424,18 @@ export const usersRepository = {
     return rows.map((r) => r.code);
   },
 
+  async getSensitivePermissionCodesByRoleIds(roleIds: string[]): Promise<string[]> {
+    if (roleIds.length === 0) return [];
+    const db = getDb();
+    const rows = await db
+      .selectDistinct({ code: permissions.code })
+      .from(rolePermissions)
+      .innerJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+      .where(and(inArray(rolePermissions.roleId, roleIds), eq(permissions.isSensitive, true)))
+      .orderBy(permissions.code);
+    return rows.map((r) => r.code);
+  },
+
   async countActiveSuperAdmins(excludeUserId?: string): Promise<number> {
     const db = getDb();
     const rows = await db
@@ -596,14 +611,20 @@ export const usersRepository = {
         .where(eq(users.id, userId));
 
       if (input.roleIds) {
-        await tx.delete(userRoles).where(eq(userRoles.userId, userId));
-        await tx.insert(userRoles).values(
-          input.roleIds.map((roleId) => ({
-            userId,
-            roleId,
-            assignedBy: input.actorUserId,
-          })),
-        );
+        // Unchanged roles keep their row: its assignment time tells a permanent role from a temporary grant.
+        await tx
+          .delete(userRoles)
+          .where(and(eq(userRoles.userId, userId), notInArray(userRoles.roleId, input.roleIds)));
+        await tx
+          .insert(userRoles)
+          .values(
+            input.roleIds.map((roleId) => ({
+              userId,
+              roleId,
+              assignedBy: input.actorUserId,
+            })),
+          )
+          .onConflictDoNothing();
       }
 
       if (input.revokeSessions) {

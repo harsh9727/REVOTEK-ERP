@@ -34,9 +34,11 @@ import { renderEnterpriseReportExcel } from './exporters/excel-exporter.js';
 import { renderEnterpriseReportPdf } from './exporters/pdf-exporter.js';
 import { getReportBrandingContext } from './report-branding.helper.js';
 import { reportExecutorService } from './report-executor.service.js';
+import { getUserContextIds } from './report-library.repository.js';
 import { reportShareService } from './report-share.service.js';
 import {
   buildReportSecurityContext,
+  canAccessReportDefinition,
   isSuperAdminAuth,
 } from './report-scope.guard.js';
 
@@ -193,6 +195,25 @@ async function storeExportArtifact(params: {
   }
 
   return null;
+}
+
+/**
+ * Tells whether the user may open the report an export came from. Holding reports.history.view shows that
+ * exports exist; it does not replace the permissions of the report itself.
+ */
+async function createReportAccessCheck(auth: AuthContext) {
+  const context = await getUserContextIds(auth);
+  return (report: typeof reportDefinitions.$inferSelect): boolean =>
+    canAccessReportDefinition(
+      auth,
+      {
+        ...report,
+        requiredPermissions: Array.isArray(report.requiredPermissions)
+          ? (report.requiredPermissions as string[])
+          : [],
+      },
+      { ...context, reportId: report.id },
+    );
 }
 
 async function mapExportRow(exportId: string): Promise<ReportExportItem> {
@@ -389,6 +410,16 @@ export const reportExportService = {
     if (!superAdmin && !perms.has('reports.history.view') && item.requestedByUserId !== auth.user.id) {
       throw new ForbiddenError('You do not have permission to view this export job.');
     }
+    if (!superAdmin) {
+      const [report] = await getDb()
+        .select()
+        .from(reportDefinitions)
+        .where(eq(reportDefinitions.id, item.reportId))
+        .limit(1);
+      if (!report || !(await createReportAccessCheck(auth))(report)) {
+        throw new ForbiddenError('You do not have permission to view this export job.');
+      }
+    }
     return item;
   },
 
@@ -399,6 +430,11 @@ export const reportExportService = {
   ): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
     const db = getDb();
     const item = await this.getExportStatus(exportId, auth);
+
+    // The file holds the rows its requester was allowed to see, which can be more than this user's own.
+    if (item.requestedByUserId !== auth.user.id && !isSuperAdminAuth(auth)) {
+      throw new ForbiddenError('Only the person who created this export can download it. Run the report to get your own copy.');
+    }
 
     if (item.status !== 'completed') {
       throw new BadRequestError(`Export job is currently '${item.status}' and not ready for download.`);
@@ -475,11 +511,10 @@ export const reportExportService = {
 
     const whereCond = canSeeAll ? undefined : eq(reportExports.requestedByUserId, auth.user.id);
 
-    const rows = await db
+    const allRows = await db
       .select({
         exp: reportExports,
-        repCode: reportDefinitions.code,
-        repName: reportDefinitions.name,
+        report: reportDefinitions,
         userName: users.fullName,
       })
       .from(reportExports)
@@ -487,6 +522,8 @@ export const reportExportService = {
       .leftJoin(users, eq(reportExports.requestedByUserId, users.id))
       .where(whereCond)
       .orderBy(desc(reportExports.createdAt));
+    const canOpenReport = superAdmin ? () => true : await createReportAccessCheck(auth);
+    const rows = allRows.filter((r) => canOpenReport(r.report));
 
     const totalItems = rows.length;
     const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
@@ -498,8 +535,8 @@ export const reportExportService = {
         id: r.exp.id,
         executionId: r.exp.executionId,
         reportId: r.exp.reportId,
-        reportCode: r.repCode,
-        reportName: r.repName,
+        reportCode: r.report.code,
+        reportName: r.report.name,
         requestedByUserId: r.exp.requestedByUserId,
         requestedByName: r.userName ?? null,
         exportFormat: r.exp.exportFormat,

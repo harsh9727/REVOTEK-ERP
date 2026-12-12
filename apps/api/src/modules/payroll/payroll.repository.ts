@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import type {
   AttendancePayrollPreviewItem,
   CreateEmployeeLoanInput,
@@ -40,10 +40,32 @@ import {
   computeProratedSalaryFromAttendance,
   computeStatutoryDeductions,
   DEFAULT_PAYROLL_POLICY,
+  getEmployedWindow,
   getMonthDateRange,
   resolveEffectiveOvertimeMultiplier,
+  reviewFitsEmployedDays,
   roundCurrency,
 } from './payroll-attendance.js';
+
+const LEFT_STATUSES: (typeof employees.$inferSelect)['status'][] = [
+  'resigned',
+  'terminated',
+  'retired',
+  'archived',
+];
+
+/** Staff to pay for a month: employed on at least one day of it. A leaver without an exit date is not paid. */
+function payableInMonth(startDate: string, endDate: string) {
+  return and(
+    eq(salaryStructures.isActive, true),
+    isNull(employees.deletedAt),
+    lte(employees.joiningDate, endDate),
+    or(
+      gte(employees.exitDate, startDate),
+      and(isNull(employees.exitDate), notInArray(employees.status, LEFT_STATUSES)),
+    ),
+  );
+}
 
 export const payrollRepository = {
   getPayrollPolicy(): Promise<PayrollPolicy> {
@@ -290,13 +312,15 @@ export const payrollRepository = {
         structure: salaryStructures,
         employeeCode: employees.employeeCode,
         employeeName: employees.fullName,
+        joiningDate: employees.joiningDate,
+        exitDate: employees.exitDate,
         shiftOvertimeEnabled: shifts.overtimeEnabled,
         shiftOvertimeMultiplier: shifts.overtimeRateMultiplier,
       })
       .from(salaryStructures)
       .innerJoin(employees, eq(salaryStructures.employeeId, employees.id))
       .leftJoin(shifts, eq(employees.assignedShiftId, shifts.id))
-      .where(and(eq(salaryStructures.isActive, true), isNull(employees.deletedAt)))
+      .where(payableInMonth(startDate, endDate))
       .orderBy(employees.employeeCode);
 
     const [existingRun] = await db
@@ -371,7 +395,15 @@ export const payrollRepository = {
     const processedEmpSet = new Set(existingItems.map((i) => i.employeeId));
 
     const items: AttendancePayrollPreviewItem[] = activeStructs.map(
-      ({ structure, employeeCode, employeeName, shiftOvertimeEnabled, shiftOvertimeMultiplier }) => {
+      ({
+        structure,
+        employeeCode,
+        employeeName,
+        joiningDate,
+        exitDate,
+        shiftOvertimeEnabled,
+        shiftOvertimeMultiplier,
+      }) => {
         const empRecords = attRows.filter((a) => a.employeeId === structure.employeeId);
         const empLeaves = leaveRows.filter((l) => l.employeeId === structure.employeeId);
 
@@ -381,12 +413,19 @@ export const payrollRepository = {
           records: empRecords,
           approvedLeaves: empLeaves,
           holidays: holidayRows,
+          joiningDate,
+          exitDate,
         });
 
-        const review = reviewByEmp.get(structure.employeeId);
+        const storedReview = reviewByEmp.get(structure.employeeId);
+        const review =
+          storedReview && reviewFitsEmployedDays(storedReview, computed.employedDays ?? 0, calendarDays)
+            ? storedReview
+            : undefined;
         const breakdown = review
           ? {
               calendarDays,
+              employedDays: computed.employedDays,
               presentDays: Number(review.presentDays),
               absentDays: Number(review.absentDays),
               halfDays: Number(review.halfDays),
@@ -503,6 +542,21 @@ export const payrollRepository = {
       .limit(1);
     if (existingRun && existingRun.status === 'paid') {
       throw new ConflictError(`Payroll for ${input.payrollMonth} is paid and attendance cannot be edited`);
+    }
+
+    const [employee] = await db
+      .select({ joiningDate: employees.joiningDate, exitDate: employees.exitDate })
+      .from(employees)
+      .where(eq(employees.id, input.employeeId))
+      .limit(1);
+    if (!employee) throw new NotFoundError('Employee not found.');
+    const employedDays =
+      getEmployedWindow(input.payrollMonth, employee.joiningDate, employee.exitDate)?.employedDays ?? 0;
+    const { calendarDays } = getMonthDateRange(input.payrollMonth);
+    if (!reviewFitsEmployedDays(input, employedDays, calendarDays)) {
+      throw new BadRequestError(
+        `This employee was employed for ${employedDays} day(s) in ${input.payrollMonth}. The reviewed days cannot add up to more.`,
+      );
     }
 
     const [existing] = await db
@@ -652,13 +706,15 @@ export const payrollRepository = {
       .select({
         structure: salaryStructures,
         employeeCode: employees.employeeCode,
+        joiningDate: employees.joiningDate,
+        exitDate: employees.exitDate,
         shiftOvertimeEnabled: shifts.overtimeEnabled,
         shiftOvertimeMultiplier: shifts.overtimeRateMultiplier,
       })
       .from(salaryStructures)
       .innerJoin(employees, eq(salaryStructures.employeeId, employees.id))
       .leftJoin(shifts, eq(employees.assignedShiftId, shifts.id))
-      .where(and(eq(salaryStructures.isActive, true), isNull(employees.deletedAt)));
+      .where(payableInMonth(startDate, endDate));
 
     if (activeStructs.length === 0) {
       throw new BadRequestError('Configure active employee salary structures before running payroll');
@@ -716,7 +772,14 @@ export const payrollRepository = {
 
     if (
       policy.requireApprovedAttendance &&
-      activeStructs.some((s) => reviewByEmp.get(s.structure.employeeId)?.status !== 'approved')
+      activeStructs.some((s) => {
+        const review = reviewByEmp.get(s.structure.employeeId);
+        const employedDays =
+          getEmployedWindow(payrollMonth, s.joiningDate, s.exitDate)?.employedDays ?? 0;
+        return (
+          review?.status !== 'approved' || !reviewFitsEmployedDays(review, employedDays, calendarDays)
+        );
+      })
     ) {
       throw new BadRequestError(
         'Review and approve monthly attendance adjustments before processing payroll',
@@ -728,7 +791,14 @@ export const payrollRepository = {
     let totalNet = 0;
 
     const computedItems = activeStructs.map(
-      ({ structure, employeeCode, shiftOvertimeEnabled, shiftOvertimeMultiplier }) => {
+      ({
+        structure,
+        employeeCode,
+        joiningDate,
+        exitDate,
+        shiftOvertimeEnabled,
+        shiftOvertimeMultiplier,
+      }) => {
         const empRecords = attRows.filter((a) => a.employeeId === structure.employeeId);
         const empLeaves = leaveRows.filter((l) => l.employeeId === structure.employeeId);
         const computed = aggregateEmployeeMonthAttendance({
@@ -737,12 +807,19 @@ export const payrollRepository = {
           records: empRecords,
           approvedLeaves: empLeaves,
           holidays: holidayRows,
+          joiningDate,
+          exitDate,
         });
 
-        const review = reviewByEmp.get(structure.employeeId);
+        const storedReview = reviewByEmp.get(structure.employeeId);
+        const review =
+          storedReview && reviewFitsEmployedDays(storedReview, computed.employedDays ?? 0, calendarDays)
+            ? storedReview
+            : undefined;
         const breakdown = review
           ? {
               calendarDays,
+              employedDays: computed.employedDays,
               presentDays: Number(review.presentDays),
               absentDays: Number(review.absentDays),
               halfDays: Number(review.halfDays),
@@ -851,6 +928,7 @@ export const payrollRepository = {
           overtimePay,
           prorationBasis: policy.prorationBasis,
           basisDays,
+          employedDays: breakdown.employedDays,
           payableDays,
         },
         payslipNumber: `PS-${payrollMonth.replace('-', '')}-${employeeCode}`,

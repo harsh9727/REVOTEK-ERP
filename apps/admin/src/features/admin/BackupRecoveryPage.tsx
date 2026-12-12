@@ -27,12 +27,17 @@ import { apiGet, apiPost } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/permissions';
 
 const STATUS_BADGE_MAP: Record<string, 'success' | 'warning' | 'destructive' | 'secondary' | 'outline'> = {
-  completed: 'success',
+  completed: 'secondary',
   running: 'outline',
   failed: 'destructive',
   restore_requested: 'warning',
-  restore_approved: 'success',
+  restore_approved: 'warning',
   restored: 'success',
+};
+
+const STATUS_LABEL_MAP: Record<string, string> = {
+  completed: 'logged',
+  restore_approved: 'restore approved (not run)',
 };
 
 export function BackupRecoveryPage() {
@@ -65,21 +70,21 @@ export function BackupRecoveryPage() {
   const createMutation = useMutation({
     mutationFn: (payload: CreateBackupRecordInput) => apiPost('/admin/backups', payload),
     onSuccess: () => {
-      toast.success('Backup snapshot recorded');
+      toast.success('Backup logged', 'No backup was taken by the ERP.');
       setCreateOpen(false);
       form.reset();
       invalidate();
     },
-    onError: (err) => toast.error('Backup failed', err.message),
+    onError: (err) => toast.error('Could not log the backup', err.message),
   });
 
   const verifyMutation = useMutation({
     mutationFn: (id: string) => apiPost(`/admin/backups/${id}/verify`, {}),
     onSuccess: () => {
-      toast.success('Backup verified', 'Checksum and recoverability verified.');
+      toast.success('Restore test recorded', 'Your confirmation is in the audit log.');
       invalidate();
     },
-    onError: (err) => toast.error('Verification failed', err.message),
+    onError: (err) => toast.error('Could not record the test', err.message),
   });
 
   const requestRestoreMutation = useMutation({
@@ -97,7 +102,7 @@ export function BackupRecoveryPage() {
   const approveRestoreMutation = useMutation({
     mutationFn: (id: string) => apiPost(`/admin/backups/${id}/restore-approve`, {}),
     onSuccess: () => {
-      toast.success('Restore approved', 'Dual-control restore authorization recorded.');
+      toast.success('Approval recorded', 'No restore has been run. Run it on the database server.');
       invalidate();
     },
     onError: (err) => toast.error('Approval failed', err.message),
@@ -106,7 +111,7 @@ export function BackupRecoveryPage() {
   const columns: DataTableColumn<BackupHistoryItem>[] = [
     {
       key: 'backupCode',
-      header: 'Snapshot Code',
+      header: 'Log Entry',
       exportValue: (r) => r.backupCode,
       render: (r) => (
         <div>
@@ -118,37 +123,27 @@ export function BackupRecoveryPage() {
       ),
     },
     {
-      key: 'checksumSha256',
-      header: 'Integrity Digest',
-      exportValue: (r) => r.checksumSha256 ?? '',
-      render: (r) => (
-        <span className="font-mono text-[11px] text-muted-foreground">
-          {r.checksumSha256 ? `${r.checksumSha256.slice(0, 16)}...` : '—'}
-        </span>
-      ),
-    },
-    {
       key: 'verifiedRecoverable',
-      header: 'Verified',
-      exportValue: (r) => (r.verifiedRecoverable ? 'Yes' : 'Pending'),
+      header: 'Restore Tested',
+      exportValue: (r) => (r.verifiedRecoverable ? 'Confirmed by staff' : 'No'),
       render: (r) =>
         r.verifiedRecoverable ? (
           <Badge variant="success">
             <CheckCircle2 className="mr-1 h-3 w-3" aria-hidden="true" />
-            Verified
+            Confirmed by staff
           </Badge>
         ) : (
-          <Badge variant="outline">Unverified</Badge>
+          <Badge variant="outline">Not tested</Badge>
         ),
     },
     {
       key: 'status',
       header: 'Status & Dual Control',
-      exportValue: (r) => r.status,
+      exportValue: (r) => STATUS_LABEL_MAP[r.status] ?? r.status,
       render: (r) => (
         <div className="space-y-0.5 text-xs">
           <Badge variant={STATUS_BADGE_MAP[r.status] ?? 'outline'}>
-            {r.status.replace(/_/g, ' ')}
+            {STATUS_LABEL_MAP[r.status] ?? r.status.replace(/_/g, ' ')}
           </Badge>
           {r.restoreRequestedByName ? (
             <p className="text-[11px] text-muted-foreground">
@@ -175,13 +170,13 @@ export function BackupRecoveryPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Backup & Recovery Visibility"
-        description="Track database snapshot metadata, SHA-256 checksums, and dual-control restore authorizations without exposing infrastructure credentials."
+        title="Backup & Recovery Log"
+        description="This page is only a log. The ERP does not take, check or restore backups: do that on the database server, then record it here."
         actions={
           canManage ? (
             <Button type="button" onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Record Snapshot
+              Log a Backup
             </Button>
           ) : null
         }
@@ -200,7 +195,7 @@ export function BackupRecoveryPage() {
           extraActions: canManage
             ? [
                 {
-                  label: 'Verify Recoverability',
+                  label: 'Confirm Restore Was Tested',
                   onClick: (r) => verifyMutation.mutate(r.id),
                   disabled: (r) => r.verifiedRecoverable,
                 },
@@ -217,8 +212,8 @@ export function BackupRecoveryPage() {
               ]
             : [],
         }}
-        emptyTitle="No backup snapshots logged yet"
-        emptyDescription="Record manual or scheduled PostgreSQL snapshots to maintain recovery visibility."
+        emptyTitle="No backups logged yet"
+        emptyDescription="Log the backups you take on the database server. Nothing is backed up from this page."
       />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -226,10 +221,10 @@ export function BackupRecoveryPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <DatabaseBackup className="h-4 w-4 text-primary" />
-              Record Backup Snapshot
+              Log a Backup
             </DialogTitle>
             <DialogDescription>
-              Log a verified backup snapshot metadata entry with retention tracking.
+              Record a backup you have already taken. Saving this entry does not create one.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -267,7 +262,7 @@ export function BackupRecoveryPage() {
                 Cancel
               </Button>
               <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Recording...' : 'Record Snapshot'}
+                {createMutation.isPending ? 'Saving...' : 'Save Log Entry'}
               </Button>
             </DialogFooter>
           </form>
@@ -282,7 +277,7 @@ export function BackupRecoveryPage() {
               Dual-Control Restore Request
             </DialogTitle>
             <DialogDescription>
-              Request authorization to restore snapshot {restoreTarget?.backupCode}. A different CEO / Super Admin must approve.
+              Ask for approval to restore {restoreTarget?.backupCode}. A different CEO / Super Admin must approve, and the restore itself is then run on the database server.
             </DialogDescription>
           </DialogHeader>
           <form

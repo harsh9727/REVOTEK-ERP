@@ -13,6 +13,7 @@ import {
 } from '@revotek/shared';
 import { FileDown, Plus, Trash2 } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
 import { ConfirmDeleteDialog } from '@/components/shared/ConfirmDeleteDialog';
 import { DocumentPreviewDialog } from '@/components/shared/DocumentPreviewDialog';
 import {
@@ -209,6 +210,8 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
     onError: (err) => toast.error('Save failed', err.message),
   });
 
+  const navigate = useNavigate();
+
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: CommercialDocumentStatus }) =>
       apiPost(`/documents/${id}/status`, { status }),
@@ -290,11 +293,14 @@ export function CommercialDocumentsPage({ documentType }: { documentType: Commer
             onClick: (row: CommercialDocumentItem) =>
               statusMutation.mutate({ id: row.id, status: 'issued' }),
           },
+        ]
+      : []),
+    ...(documentType === 'invoice' && hasPermission('finance.payment.manage')
+      ? [
           {
-            label: 'Mark Paid',
+            label: 'Record Payment',
             disabled: (row: CommercialDocumentItem) => row.status === 'paid' || row.status === 'cancelled',
-            onClick: (row: CommercialDocumentItem) =>
-              statusMutation.mutate({ id: row.id, status: 'paid' }),
+            onClick: () => navigate('/finance/customer-payments'),
           },
         ]
       : []),

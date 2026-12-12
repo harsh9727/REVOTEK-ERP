@@ -66,7 +66,8 @@ export function AttendancePage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { hasPermission } = useAuth();
-  const today = new Date().toISOString().slice(0, 10);
+  // The office calendar date; the UTC date is still yesterday until 05:30.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
   const [queryState, setQueryState] = React.useState<DataTableQueryState>({
     page: 1,

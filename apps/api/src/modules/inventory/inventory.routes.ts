@@ -104,7 +104,8 @@ export function createInventoryRouter(): Router {
   router.get('/stock-transactions', requireAnyPermission(READ_ANY), listLedgerController);
   router.post(
     '/movements',
-    requireAnyPermission(['inventory.write', 'inventory.stock.inward', 'inventory.material.issue', 'inventory.transfer.manage']),
+    // The service narrows this by movement type.
+    requireAnyPermission(['inventory.write', 'inventory.stock.inward', 'inventory.transfer.manage']),
     recordMovementController,
   );
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { ReportDataset, ReportDomain } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import {
@@ -36,9 +36,20 @@ import {
 } from '../../db/schema/index.js';
 import { financeRepository } from '../finance/finance.repository.js';
 
+export interface LegacyReportScope {
+  /** Employees whose rows may be shown in HR and attendance reports; null means everyone. */
+  employeeIds?: string[] | null;
+  includeConfidentialDocuments?: boolean;
+}
+
 export const reportsRepository = {
-  async generate(domain: ReportDomain, subType?: string): Promise<ReportDataset> {
+  async generate(
+    domain: ReportDomain,
+    subType?: string,
+    scope: LegacyReportScope = {},
+  ): Promise<ReportDataset> {
     const db = getDb();
+    const inEmployeeScope = scope.employeeIds ? inArray(employees.id, scope.employeeIds) : undefined;
 
     switch (domain) {
       case 'hr': {
@@ -55,7 +66,7 @@ export const reportsRepository = {
             .from(leaveBalances)
             .innerJoin(employees, eq(leaveBalances.employeeId, employees.id))
             .innerJoin(leaveTypes, eq(leaveBalances.leaveTypeId, leaveTypes.id))
-            .where(isNull(employees.deletedAt))
+            .where(and(isNull(employees.deletedAt), inEmployeeScope))
             .orderBy(employees.employeeCode);
 
           const mapped = rows.map((r) => ({
@@ -93,7 +104,9 @@ export const reportsRepository = {
             })
             .from(employeeDocuments)
             .innerJoin(employees, eq(employeeDocuments.employeeId, employees.id))
-            .where(and(isNull(employees.deletedAt), isNull(employeeDocuments.deletedAt)))
+            .where(
+              and(isNull(employees.deletedAt), isNull(employeeDocuments.deletedAt), inEmployeeScope),
+            )
             .orderBy(employeeDocuments.expiryDate);
 
           return {
@@ -155,6 +168,7 @@ export const reportsRepository = {
             })
             .from(employeeExits)
             .innerJoin(employees, eq(employeeExits.employeeId, employees.id))
+            .where(inEmployeeScope)
             .orderBy(desc(employeeExits.resignationDate));
 
           return {
@@ -221,6 +235,7 @@ export const reportsRepository = {
             .innerJoin(employees, eq(employeeAssetAllocations.employeeId, employees.id))
             .innerJoin(items, eq(employeeAssetAllocations.itemId, items.id))
             .innerJoin(warehouses, eq(employeeAssetAllocations.warehouseId, warehouses.id))
+            .where(inEmployeeScope)
             .orderBy(desc(employeeAssetAllocations.allocatedDate));
 
           return {
@@ -251,6 +266,7 @@ export const reportsRepository = {
             })
             .from(employeeOnboardings)
             .innerJoin(employees, eq(employeeOnboardings.employeeId, employees.id))
+            .where(inEmployeeScope)
             .orderBy(desc(employeeOnboardings.startedAt));
 
           return {
@@ -278,7 +294,7 @@ export const reportsRepository = {
           })
           .from(employees)
           .innerJoin(departments, eq(employees.departmentId, departments.id))
-          .where(isNull(employees.deletedAt))
+          .where(and(isNull(employees.deletedAt), inEmployeeScope))
           .orderBy(employees.employeeCode);
 
         return {
@@ -309,6 +325,7 @@ export const reportsRepository = {
           })
           .from(attendanceRecords)
           .innerJoin(employees, eq(attendanceRecords.employeeId, employees.id))
+          .where(inEmployeeScope)
           .orderBy(desc(attendanceRecords.attendanceDate))
           .limit(200);
 
@@ -605,7 +622,12 @@ export const reportsRepository = {
           })
           .from(dmsDocuments)
           .innerJoin(dmsCategories, eq(dmsDocuments.categoryId, dmsCategories.id))
-          .where(isNull(dmsDocuments.deletedAt))
+          .where(
+            and(
+              isNull(dmsDocuments.deletedAt),
+              scope.includeConfidentialDocuments ? undefined : eq(dmsDocuments.isConfidential, false),
+            ),
+          )
           .orderBy(desc(dmsDocuments.createdAt))
           .limit(300);
 

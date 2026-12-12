@@ -72,6 +72,53 @@ describe('Admin App Phase 2 & Phase 3', () => {
     });
   });
 
+  it('sends a user who must change their password to the form, then back to sign in', async () => {
+    const postSpy = vi
+      .spyOn(apiClient, 'apiPost')
+      .mockResolvedValue({ success: true, data: null, meta: { requestId: 'req-pwd' } });
+    renderWithProviders(<App />, {
+      initialEntries: ['/admin/users'],
+      initialUser: { ...TEST_CEO_USER, mustChangePassword: true },
+    });
+
+    expect(screen.getByText('Set a new password')).toBeTruthy();
+    const fill = (label: RegExp, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill(/^current password/i, 'Temporary!Pass1');
+    fill(/^new password/i, 'Replaced!Pass99');
+    fill(/^confirm new password/i, 'Different!Pass99');
+    fireEvent.click(screen.getByRole('button', { name: 'Change Password' }));
+    await waitFor(() => expect(screen.getByText('Passwords do not match')).toBeTruthy());
+    expect(postSpy).not.toHaveBeenCalled();
+
+    fill(/^confirm new password/i, 'Replaced!Pass99');
+    fireEvent.click(screen.getByRole('button', { name: 'Change Password' }));
+    await waitFor(() =>
+      expect(
+        screen.getByText('Your password has been updated. Sign in with your new credentials.'),
+      ).toBeTruthy(),
+    );
+    expect(postSpy).toHaveBeenCalledWith('/auth/change-password', {
+      currentPassword: 'Temporary!Pass1',
+      newPassword: 'Replaced!Pass99',
+    });
+  });
+
+  it('shows the reason when the server refuses a password change', async () => {
+    vi.spyOn(apiClient, 'apiPost').mockRejectedValue(new Error('Current password is incorrect'));
+    renderWithProviders(<App />, { initialEntries: ['/change-password'] });
+
+    for (const [label, value] of [
+      [/^current password/i, 'Wrong!Pass1'],
+      [/^new password/i, 'Replaced!Pass99'],
+      [/^confirm new password/i, 'Replaced!Pass99'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Change Password' }));
+    await waitFor(() => expect(screen.getByText('Current password is incorrect')).toBeTruthy());
+  });
+
   it('renders CEO Dashboard Overview with KPIs, platform summary, and date filter', async () => {
     vi.spyOn(apiClient, 'apiGet').mockResolvedValue({
       success: true,
@@ -4634,6 +4681,7 @@ describe('Admin App Phase 2 & Phase 3', () => {
 
     const bkp = renderWithProviders(<App />, { initialEntries: ['/admin/backups'] });
     await waitFor(() => expect(screen.getByText('BKP-20261206-1001')).toBeTruthy());
+    expect(screen.getByText(/This page is only a log/)).toBeTruthy();
     bkp.unmount();
 
     const hlth = renderWithProviders(<App />, { initialEntries: ['/admin/system-health'] });

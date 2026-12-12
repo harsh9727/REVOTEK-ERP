@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type {
   FinanceDashboardQuery,
   FinanceDashboardSummary,
@@ -24,7 +24,7 @@ import {
   supplierPayments,
   suppliers,
 } from '../../db/schema/index.js';
-import { financeAccountingRepository } from './finance-accounting.repository.js';
+import { financeAccountingRepository, LEDGER_JOURNAL_STATUSES } from './finance-accounting.repository.js';
 import { financeOpsRepository } from './finance-ops.repository.js';
 import { financePlanningRepository } from './finance-planning.repository.js';
 import { ensureFinanceSeedDefaults } from './finance-seed.helper.js';
@@ -142,7 +142,7 @@ export const financeAnalyticsRepository = {
       })
       .from(financeJournalLines)
       .innerJoin(financeJournalEntries, eq(financeJournalLines.journalEntryId, financeJournalEntries.id))
-      .where(eq(financeJournalEntries.status, 'posted'));
+      .where(inArray(financeJournalEntries.status, LEDGER_JOURNAL_STATUSES));
 
     const lineBalanceByAccount = new Map<string, number>();
     for (const line of postedLines) {

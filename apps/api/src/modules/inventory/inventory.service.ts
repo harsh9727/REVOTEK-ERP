@@ -31,6 +31,7 @@ import type {
   VerifyGrnInput,
   VerifyMaterialReturnInput,
 } from '@revotek/shared';
+import { ForbiddenError } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.context.js';
 import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
@@ -49,6 +50,22 @@ interface ActorMeta {
   ipAddress: string | null;
   requestId: string;
   auth?: AuthContext;
+}
+
+/** Direct movements change stock without an approval step, so each type needs its own permission. */
+function assertCanRecordMovement(
+  auth: AuthContext,
+  movementType: StockMovementActionInput['movementType'],
+): void {
+  const permissions = new Set(auth.permissions);
+  const allowed =
+    auth.roles.some((r) => r.code === 'ceo_super_admin') ||
+    permissions.has('inventory.write') ||
+    (movementType === 'stock_in' && permissions.has('inventory.stock.inward')) ||
+    (movementType === 'transfer' && permissions.has('inventory.transfer.manage'));
+  if (!allowed) {
+    throw new ForbiddenError(`You do not have permission to post a '${movementType}' stock movement.`);
+  }
 }
 
 export const inventoryService = {
@@ -254,7 +271,8 @@ export const inventoryService = {
     return inventoryRepository.reconcileLedgerToBalances(itemId, warehouseId);
   },
 
-  async recordMovement(input: StockMovementActionInput, meta: ActorMeta) {
+  async recordMovement(input: StockMovementActionInput, meta: ActorMeta, auth: AuthContext) {
+    assertCanRecordMovement(auth, input.movementType);
     const mov = await inventoryRepository.recordMovementTransaction(input, meta.actorUserId);
     await recordAuditEvent({
       actorUserId: meta.actorUserId,

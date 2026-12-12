@@ -267,8 +267,10 @@ export async function listLedgerController(req: Request, res: Response, next: Ne
 
 export async function recordMovementController(req: Request, res: Response, next: NextFunction) {
   try {
+    const auth = getAuthContext(req);
+    if (!auth) throw new UnauthorizedError();
     const input = stockMovementActionSchema.parse(req.body);
-    sendSuccess(req, res, await inventoryService.recordMovement(input, getActorMeta(req)), 201);
+    sendSuccess(req, res, await inventoryService.recordMovement(input, getActorMeta(req), auth), 201);
   } catch (err) {
     next(err);
   }

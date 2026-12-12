@@ -21,12 +21,16 @@ import { getRequestId } from '../../shared/http/request-context.js';
 import { sendSuccess } from '../../shared/http/response.js';
 import { sanitizeDownloadFilename } from '../../shared/utils/csv.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
-import { getAuthContext } from '../auth/auth.context.js';
+import { getAuthContext, type AuthContext } from '../auth/auth.context.js';
+import { resolveDmsAccessScope } from '../dms/dms.scope.js';
+import { getScopedEmployeeIds, resolveHrAccessScope } from '../hr/hr.scope.js';
+import { resolveTaskAccessScope } from '../tasks/tasks.scope.js';
 import { listAllowedBuilderSources } from './custom-builder.compiler.js';
 import { reportExecutorService } from './report-executor.service.js';
 import { reportExportService } from './report-export.service.js';
 import { reportLibraryRepository } from './report-library.repository.js';
 import { reportSchedulerService } from './report-scheduler.service.js';
+import { isSuperAdminAuth } from './report-scope.guard.js';
 import { reportSettingsService } from './report-settings.service.js';
 import { reportShareService } from './report-share.service.js';
 import { renderReportPdf } from './report-pdf.js';
@@ -36,8 +40,34 @@ const domainParamsSchema = z.object({
   domain: z.enum(REPORT_DOMAINS),
 });
 
-function assertReportPermission(permissions: string[], domain: ReportDomain): void {
-  const permSet = new Set(permissions);
+/** Module permission behind each domain, matching the report library catalog. */
+const DOMAIN_MODULE_PERMISSION: Record<
+  Exclude<ReportDomain, 'payroll' | 'finance' | 'hr' | 'attendance'>,
+  string[]
+> = {
+  tasks: ['tasks.read'],
+  crm: ['leads.read'],
+  customers: ['customers.read'],
+  documents: ['dms.read'],
+  sales: ['documents.read'],
+  amc: ['amc.read'],
+  inventory: ['inventory.read'],
+  purchases: ['purchases.read'],
+};
+
+/** HR report variants that hold data of another module. */
+const HR_SUBTYPE_PERMISSION: Record<string, string> = {
+  recruitment: 'recruitment.read',
+  exits: 'exit.read',
+  training: 'training.read',
+  assets: 'hr_assets.read',
+  onboarding: 'onboarding.read',
+  leave_balances: 'leave.read',
+};
+
+function assertReportPermission(auth: AuthContext, domain: ReportDomain, subType?: string): void {
+  if (isSuperAdminAuth(auth)) return;
+  const permSet = new Set(auth.permissions);
   if (domain === 'payroll') {
     const hasExportPerm =
       permSet.has('payroll.export') ||
@@ -55,9 +85,16 @@ function assertReportPermission(permissions: string[], domain: ReportDomain): vo
     }
     return;
   }
+  if (!permSet.has('reports.read') && !permSet.has('reports.module.view')) {
+    throw new ForbiddenError('Missing reports.read or reports.module.view permission');
+  }
   if (domain === 'hr') {
     if (!permSet.has('employees.read')) {
       throw new ForbiddenError('Missing employees.read permission for HR reports');
+    }
+    const subTypePermission = subType ? HR_SUBTYPE_PERMISSION[subType] : undefined;
+    if (subTypePermission && !permSet.has(subTypePermission)) {
+      throw new ForbiddenError(`Missing ${subTypePermission} permission`);
     }
     return;
   }
@@ -67,13 +104,32 @@ function assertReportPermission(permissions: string[], domain: ReportDomain): vo
     }
     return;
   }
-  if (
-    !permSet.has('reports.read') &&
-    !permSet.has('reports.module.view') &&
-    !permSet.has(`${domain}.read`)
-  ) {
-    throw new ForbiddenError(`Missing reports.read or ${domain}.read permission`);
+  const missing = DOMAIN_MODULE_PERMISSION[domain].find((code) => !permSet.has(code));
+  if (missing) {
+    throw new ForbiddenError(`Missing ${missing} permission`);
   }
+}
+
+async function generateScopedReport(auth: AuthContext, domain: ReportDomain, subType?: string) {
+  assertReportPermission(auth, domain, subType);
+  if (domain === 'hr' || domain === 'attendance') {
+    const scope = await resolveHrAccessScope(auth);
+    return reportsRepository.generate(domain, subType, { employeeIds: getScopedEmployeeIds(scope) });
+  }
+  if (domain === 'tasks') {
+    const scope = await resolveTaskAccessScope(auth);
+    // This report lists every task, so it is only for people who may open every task.
+    if (!scope.isFullTaskAdmin && !scope.permissions.has('tasks.materials.approve')) {
+      throw new ForbiddenError('You do not have permission to view all tasks');
+    }
+  }
+  if (domain === 'documents') {
+    const scope = await resolveDmsAccessScope(auth);
+    return reportsRepository.generate(domain, subType, {
+      includeConfidentialDocuments: scope.isFullDmsAdmin,
+    });
+  }
+  return reportsRepository.generate(domain, subType);
 }
 
 export function createReportsRouter(): Router {
@@ -708,8 +764,7 @@ export function createReportsRouter(): Router {
           ? req.query.subType.trim()
           : undefined;
 
-      assertReportPermission(auth.permissions, domain);
-      const dataset = await reportsRepository.generate(domain, subType);
+      const dataset = await generateScopedReport(auth, domain, subType);
 
       await recordAuditEvent({
         actorUserId: auth.user.id,
@@ -736,8 +791,7 @@ export function createReportsRouter(): Router {
           ? req.query.subType.trim()
           : undefined;
 
-      assertReportPermission(auth.permissions, domain);
-      const dataset = await reportsRepository.generate(domain, subType);
+      const dataset = await generateScopedReport(auth, domain, subType);
       const buffer = await renderReportPdf(dataset);
 
       await recordAuditEvent({

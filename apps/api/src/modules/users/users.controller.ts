@@ -24,6 +24,7 @@ function extractMeta(req: Request): UserActorMeta {
   return {
     actorUserId: auth.user.id,
     actorRoleCodes: auth.roles.map((r) => r.code),
+    actorPermissions: auth.permissions,
     ipAddress: req.ip ?? null,
     requestId: getRequestId(req),
   };

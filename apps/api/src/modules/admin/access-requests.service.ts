@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, isNull, lt, or, sql } from 'drizzle-orm';
 import type {
   AccessRequestItem,
   AdminModuleSettings,
@@ -18,11 +18,13 @@ import {
 } from '../../db/schema/index.js';
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
 } from '../../shared/errors/app-error.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { dispatchDomainEvent } from '../notifications/notification-dispatcher.service.js';
+import { findSensitivePermissionsActorLacks } from '../users/role-privileges.guard.js';
 import { adminRepository } from './admin.repository.js';
 
 export const DEFAULT_ADMIN_MODULE_SETTINGS: AdminModuleSettings = {
@@ -35,12 +37,24 @@ export const DEFAULT_ADMIN_MODULE_SETTINGS: AdminModuleSettings = {
   backupRetentionDays: 90,
 };
 
+const ROLE_ALREADY_HELD_MESSAGE =
+  'The requester already holds this role. Reject or cancel the request.';
+
 interface AccessRequestMeta {
   actorUserId: string;
   actorRoleCodes: string[];
   actorPermissions?: string[];
   ipAddress: string | null;
   requestId: string;
+}
+
+async function userHoldsRole(userId: string, roleId: string): Promise<boolean> {
+  const [row] = await getDb()
+    .select({ roleId: userRoles.roleId })
+    .from(userRoles)
+    .where(and(eq(userRoles.userId, userId), eq(userRoles.roleId, roleId)))
+    .limit(1);
+  return Boolean(row);
 }
 
 export const accessRequestsService = {
@@ -200,6 +214,9 @@ export const accessRequestsService = {
         .where(eq(roles.id, input.targetRoleId))
         .limit(1);
       if (!role) throw new BadRequestError('Selected target role does not exist');
+      if (await userHoldsRole(meta.actorUserId, input.targetRoleId)) {
+        throw new ConflictError('You already hold this role');
+      }
       if (role.code === 'ceo_super_admin' || role.hierarchyLevel >= 90) {
         isSensitiveTarget = true;
       }
@@ -286,44 +303,36 @@ export const accessRequestsService = {
         ? new Date(now.getTime() + reqRow.durationDays * 24 * 60 * 60 * 1000)
         : null;
 
-    await db
-      .update(accessRequests)
-      .set({
-        status: 'approved',
-        grantedAt: now,
-        expiresAt,
-        updatedAt: now,
-      })
-      .where(eq(accessRequests.id, reqId));
-
-    await db.insert(accessRequestGrants).values({
-      accessRequestId: reqRow.id,
-      userId: reqRow.requesterUserId,
-      grantedRoleId: reqRow.targetRoleId ?? null,
-      grantedPermissionCode: reqRow.targetPermissionCode ?? null,
-      isActive: true,
-      expiresAt,
-    });
-
-    if (reqRow.targetRoleId) {
-      const [existingRole] = await db
-        .select({ userId: userRoles.userId })
-        .from(userRoles)
-        .where(
-          and(
-            eq(userRoles.userId, reqRow.requesterUserId),
-            eq(userRoles.roleId, reqRow.targetRoleId),
-          ),
-        )
-        .limit(1);
-
-      if (!existingRole) {
-        await db.insert(userRoles).values({
-          userId: reqRow.requesterUserId,
-          roleId: reqRow.targetRoleId,
-        });
+    await db.transaction(async (tx) => {
+      if (reqRow.targetRoleId) {
+        // A grant must own the role it removes at expiry, so it cannot stand on a role already held.
+        const added = await tx
+          .insert(userRoles)
+          .values({ userId: reqRow.requesterUserId, roleId: reqRow.targetRoleId })
+          .onConflictDoNothing()
+          .returning({ roleId: userRoles.roleId });
+        if (added.length === 0) throw new ConflictError(ROLE_ALREADY_HELD_MESSAGE);
       }
-    }
+
+      await tx.insert(accessRequestGrants).values({
+        accessRequestId: reqRow.id,
+        userId: reqRow.requesterUserId,
+        grantedRoleId: reqRow.targetRoleId ?? null,
+        grantedPermissionCode: reqRow.targetPermissionCode ?? null,
+        isActive: true,
+        expiresAt,
+      });
+
+      await tx
+        .update(accessRequests)
+        .set({
+          status: 'approved',
+          grantedAt: now,
+          expiresAt,
+          updatedAt: now,
+        })
+        .where(eq(accessRequests.id, reqId));
+    });
   },
 
   async decideRequest(
@@ -340,6 +349,14 @@ export const accessRequestsService = {
     const isSuperAdmin = meta.actorRoleCodes.includes('ceo_super_admin');
     const db = getDb();
     const now = new Date();
+
+    if (
+      input.decision === 'approve' &&
+      existing.targetRoleId &&
+      (await userHoldsRole(existing.requesterUserId, existing.targetRoleId))
+    ) {
+      throw new ConflictError(ROLE_ALREADY_HELD_MESSAGE);
+    }
 
     if (stage === 'manager') {
       const [rawApprover] = await db
@@ -388,7 +405,17 @@ export const accessRequestsService = {
             updatedAt: now,
           })
           .where(eq(accessRequests.id, id));
-      } else if (existing.requiresCeoApproval && !isSuperAdmin) {
+      } else if (
+        !isSuperAdmin &&
+        (existing.requiresCeoApproval ||
+          (existing.targetRoleId !== null &&
+            (
+              await findSensitivePermissionsActorLacks(
+                [existing.targetRoleId],
+                meta.actorPermissions ?? [],
+              )
+            ).length > 0))
+      ) {
         await db
           .update(accessRequests)
           .set({
@@ -514,6 +541,8 @@ export const accessRequestsService = {
             and(
               eq(userRoles.userId, grant.userId),
               eq(userRoles.roleId, grant.grantedRoleId),
+              // Older grants could be given to someone who already held the role: that row predates the grant.
+              gte(userRoles.assignedAt, grant.createdAt),
             ),
           );
       }

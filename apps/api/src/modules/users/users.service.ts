@@ -19,11 +19,13 @@ import { escapeHtml } from '../../shared/utils/html.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { adminSecurityService } from '../admin/admin-security.service.js';
 import { hashPassword } from '../auth/password.js';
+import { findSensitivePermissionsActorLacks } from './role-privileges.guard.js';
 import { usersRepository } from './users.repository.js';
 
 export interface UserActorMeta {
   actorUserId: string;
   actorRoleCodes?: string[];
+  actorPermissions?: string[];
   ipAddress: string | null;
   requestId: string;
 }
@@ -83,6 +85,35 @@ async function assertSuperAdminHierarchyGuard(params: {
   }
 }
 
+/** Stops an administrator from reaching permissions they do not hold through another account. */
+async function assertActorHoldsRolePrivileges(
+  meta: UserActorMeta,
+  roleIds: string[],
+  action: 'assign_role' | 'reset_password',
+  targetUserId: string | null,
+) {
+  if (roleIds.length === 0 || (meta.actorRoleCodes ?? []).includes('ceo_super_admin')) return;
+  const missing = await findSensitivePermissionsActorLacks(roleIds, meta.actorPermissions ?? []);
+  if (missing.length === 0) return;
+
+  await usersRepository.logSecurityEvent({
+    eventType: 'role_escalation_blocked',
+    severity: 'high',
+    userId: meta.actorUserId,
+    ipAddress: meta.ipAddress,
+    description:
+      action === 'assign_role'
+        ? 'Attempt to assign a role with sensitive permissions the administrator does not hold.'
+        : 'Attempt to reset the password of an account with sensitive permissions the administrator does not hold.',
+    metadataJson: { targetUserId, targetRoleIds: roleIds, missingPermissions: missing },
+  });
+  throw new ForbiddenError(
+    action === 'assign_role'
+      ? `Only CEO / Super Admin can assign this role: it includes "${missing[0]}", which you do not hold.`
+      : 'Only CEO / Super Admin can reset this password. The user can also use Forgot Password on the sign-in page.',
+  );
+}
+
 export const usersService = {
   async listUsers(
     query: ListUsersQuery,
@@ -130,6 +161,7 @@ export const usersService = {
       meta,
       targetRoleIds: input.roleIds,
     });
+    await assertActorHoldsRolePrivileges(meta, input.roleIds, 'assign_role', null);
     await adminSecurityService.assertPasswordMeetsPolicy(input.password);
 
     const passwordHash = await hashPassword(input.password);
@@ -140,7 +172,8 @@ export const usersService = {
       phone: input.phone ? input.phone : null,
       passwordHash,
       status: input.sendInvitation && input.status === 'active' ? 'invited' : input.status,
-      mustChangePassword: input.mustChangePassword,
+      // Someone else chose this password, so an invited user replaces it at the first sign-in.
+      mustChangePassword: input.sendInvitation || input.mustChangePassword,
       roleIds: input.roleIds,
       employeeId: input.employeeId ?? null,
       invitedAt: input.sendInvitation ? new Date() : null,
@@ -194,6 +227,10 @@ export const usersService = {
       targetRoleIds: input.roleIds,
       nextStatus: input.status,
     });
+    const addedRoleIds = (input.roleIds ?? []).filter(
+      (id) => !existing.roles.some((r) => r.id === id),
+    );
+    await assertActorHoldsRolePrivileges(meta, addedRoleIds, 'assign_role', userId);
 
     const roleChanged = Boolean(
       input.roleIds &&
@@ -354,6 +391,12 @@ export const usersService = {
   ): Promise<void> {
     const existing = await this.getUserById(userId);
     await assertSuperAdminHierarchyGuard({ meta, targetUser: existing });
+    await assertActorHoldsRolePrivileges(
+      meta,
+      existing.roles.map((r) => r.id),
+      'reset_password',
+      userId,
+    );
     await adminSecurityService.assertPasswordMeetsPolicy(input.newPassword);
 
     const passwordHash = await hashPassword(input.newPassword);

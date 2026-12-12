@@ -37,7 +37,7 @@ describe('Notifications & Reports API', () => {
           lastLoginAt: null,
         },
         roles: [{ id: 'r1', code: 'service_manager', name: 'Service Manager' }],
-        permissions: ['reports.read', 'notifications.sync', 'notifications.read'],
+        permissions: ['reports.read', 'amc.read', 'notifications.sync', 'notifications.read'],
       };
     });
   });

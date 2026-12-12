@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, ilike, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, ilike, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { AuthEmployeeSummary, UserDeviceSessionItem } from '@revotek/shared';
 import { getDb } from '../../db/index.js';
 import {
@@ -10,6 +10,7 @@ import {
   permissions,
   rolePermissions,
   roles,
+  userInvitations,
   userRefreshTokens,
   userRoles,
   userSessions,
@@ -17,7 +18,71 @@ import {
 } from '../../db/schema/index.js';
 import type { AuthContext } from './auth.context.js';
 
+/** Active users, and invited users whose invitation is still open, may sign in or set a password. */
+function mayUseAccount(now: Date) {
+  return or(
+    eq(users.status, 'active'),
+    and(
+      eq(users.status, 'invited'),
+      exists(
+        getDb()
+          .select({ id: userInvitations.id })
+          .from(userInvitations)
+          .where(
+            and(
+              eq(userInvitations.userId, users.id),
+              eq(userInvitations.status, 'pending'),
+              gt(userInvitations.expiresAt, now),
+            ),
+          ),
+      ),
+    ),
+  );
+}
+
 export const authRepository = {
+  async hasOpenInvitation(userId: string): Promise<boolean> {
+    const db = getDb();
+    const [row] = await db
+      .select({ id: userInvitations.id })
+      .from(userInvitations)
+      .where(
+        and(
+          eq(userInvitations.userId, userId),
+          eq(userInvitations.status, 'pending'),
+          gt(userInvitations.expiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  },
+
+  /** Activates an invited user on their first successful sign-in. False when the invitation is gone. */
+  async acceptInvitation(userId: string): Promise<boolean> {
+    const db = getDb();
+    return db.transaction(async (tx) => {
+      const now = new Date();
+      const accepted = await tx
+        .update(userInvitations)
+        .set({ status: 'accepted', acceptedAt: now })
+        .where(
+          and(
+            eq(userInvitations.userId, userId),
+            eq(userInvitations.status, 'pending'),
+            gt(userInvitations.expiresAt, now),
+          ),
+        )
+        .returning({ id: userInvitations.id });
+      if (accepted.length === 0) return false;
+      const activated = await tx
+        .update(users)
+        .set({ status: 'active', updatedAt: now })
+        .where(and(eq(users.id, userId), eq(users.status, 'invited')))
+        .returning({ id: users.id });
+      return activated.length > 0;
+    });
+  },
+
   async findUserByEmail(email: string) {
     const db = getDb();
     const [row] = await db
@@ -665,7 +730,7 @@ export const authRepository = {
         and(
           eq(users.email, email.toLowerCase()),
           isNull(users.deletedAt),
-          eq(users.status, 'active'),
+          mayUseAccount(now),
           eq(passwordResetTokens.purpose, purpose),
           eq(passwordResetTokens.tokenType, 'otp'),
           isNull(passwordResetTokens.usedAt),
@@ -762,7 +827,7 @@ export const authRepository = {
           isNull(passwordResetTokens.usedAt),
           gt(passwordResetTokens.expiresAt, now),
           isNull(users.deletedAt),
-          eq(users.status, 'active'),
+          mayUseAccount(now),
         ),
       )
       .limit(1);

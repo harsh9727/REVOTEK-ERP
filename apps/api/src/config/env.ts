@@ -27,7 +27,7 @@ const envSchema = z.object({
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
   API_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
-  API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(1000),
   SESSION_COOKIE_NAME: z.string().trim().min(1).default('revotek_session'),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(24),
   MOBILE_ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(120),

@@ -60,6 +60,31 @@ interface ActorMeta {
   requestId: string;
 }
 
+/** Calendar date at the office (IST), where shifts are defined. */
+function getOfficeToday(): string {
+  return new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Staff punch for themselves, now, on their own shift: the server sets the time. Another day, another
+ * shift or working from home has to be entered by HR or go through a correction request.
+ */
+function toOwnCheckIn(input: AttendanceCheckInInput): AttendanceCheckInInput {
+  const today = getOfficeToday();
+  if (input.attendanceDate !== today) {
+    throw new ForbiddenError(
+      'You can only check in for today. Submit a correction request for another date.',
+    );
+  }
+  if (input.status === 'wfh') {
+    throw new ForbiddenError('Only HR can record work from home. Submit a correction request instead.');
+  }
+  if (input.shiftId) {
+    throw new ForbiddenError('Only HR can choose the shift. Leave it empty to use your assigned shift.');
+  }
+  return { ...input, checkInTime: undefined };
+}
+
 export const attendanceService = {
   // -------- Shifts --------
   listShifts: () => attendanceRepository.listShifts(),
@@ -251,7 +276,7 @@ export const attendanceService = {
 
   async getMyTodayAttendance(auth: AuthContext) {
     const emp = await hrRepository.findEmployeeByUserId(auth.user.id);
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getOfficeToday();
     if (!emp) {
       return {
         linked: false as const,
@@ -301,13 +326,13 @@ export const attendanceService = {
     if (!emp) {
       throw new NotFoundError('Current user is not linked to an active employee profile.');
     }
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getOfficeToday();
     return this.checkIn(
-      {
+      toOwnCheckIn({
         ...input,
         employeeId: emp.id,
         attendanceDate: input.attendanceDate || todayStr,
-      },
+      }),
       meta,
       auth,
     );
@@ -318,7 +343,7 @@ export const attendanceService = {
     if (!emp) {
       throw new NotFoundError('Current user is not linked to an active employee profile.');
     }
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getOfficeToday();
     const todayRecord = await attendanceRepository.findAttendanceByEmployeeAndDate(emp.id, todayStr);
     const targetRecord =
       todayRecord && todayRecord.checkInAt && !todayRecord.checkOutAt
@@ -328,7 +353,7 @@ export const attendanceService = {
     if (!targetRecord || !targetRecord.checkInAt) {
       throw new NotFoundError('No open attendance check-in record found to check out.');
     }
-    return this.checkOut(targetRecord.id, input, meta, auth);
+    return this.checkOut(targetRecord.id, { ...input, checkOutTime: undefined }, meta, auth);
   },
 
   async checkIn(input: AttendanceCheckInInput, meta: ActorMeta, auth?: AuthContext) {
@@ -341,6 +366,7 @@ export const attendanceService = {
       if (!scope.isFullHrAdmin && scope.ownEmployeeId !== input.employeeId) {
         throw new ForbiddenError('You can only check in for yourself.');
       }
+      if (!scope.isFullHrAdmin) input = toOwnCheckIn(input);
     }
 
     if (input.isFieldVisit) {
@@ -428,6 +454,7 @@ export const attendanceService = {
       if (!scope.isFullHrAdmin && scope.ownEmployeeId !== existing.employeeId) {
         throw new ForbiddenError('You can only check out your own attendance record.');
       }
+      if (!scope.isFullHrAdmin) input = { ...input, checkOutTime: undefined };
     }
 
     if (existing.isFieldVisit) {

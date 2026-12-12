@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { v2 as cloudinary } from 'cloudinary';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import {
   isImageUpload,
   MAX_DOCUMENT_UPLOAD_BYTES,
@@ -18,6 +18,8 @@ import { getDb } from '../../db/index.js';
 import {
   companyAnnouncements,
   customers,
+  dmsDocuments,
+  dmsDocumentVersions,
   elevators,
   employeeRequests,
   expenses,
@@ -36,6 +38,12 @@ import {
   resolveCustomerAccessScope,
   type CustomerAccessScope,
 } from '../customers/customers.scope.js';
+import {
+  evaluateDmsCapabilities,
+  loadDmsGrantOverlayForDocuments,
+  resolveDmsAccessScope,
+  type DmsAccessScope,
+} from '../dms/dms.scope.js';
 import { resolveFinanceScope } from '../finance/finance.scope.js';
 import {
   hrScopeRepository,
@@ -215,6 +223,7 @@ interface MediaScopeCache {
   hrScope?: HrAccessScope;
   taskScope?: TaskAccessScope;
   custScope?: CustomerAccessScope;
+  dmsScope?: DmsAccessScope;
   hrOwnEmployeeIdResolved?: boolean;
   hrOwnEmployeeId?: string | null;
 }
@@ -300,6 +309,52 @@ async function canAccessCustomerEntityById(
   return canAccessCustomerRecord(custScope, cust);
 }
 
+/** Applies the DMS rules of the document a stored file belongs to. Null when no document uses the file. */
+async function resolveDmsFileCapabilities(
+  auth: AuthContext,
+  mediaAssetId: string,
+  cache: MediaScopeCache,
+): Promise<{ canDownload: boolean; canDelete: boolean } | null> {
+  const db = getDb();
+  const docs = await db
+    .selectDistinct({
+      id: dmsDocuments.id,
+      relatedModule: dmsDocuments.relatedModule,
+      customerId: dmsDocuments.customerId,
+      employeeId: dmsDocuments.employeeId,
+      departmentId: dmsDocuments.departmentId,
+      uploadedByUserId: dmsDocuments.uploadedByUserId,
+      createdBy: dmsDocuments.createdBy,
+      isConfidential: dmsDocuments.isConfidential,
+      legalHold: dmsDocuments.legalHold,
+      status: dmsDocuments.status,
+      deletedAt: dmsDocuments.deletedAt,
+    })
+    .from(dmsDocuments)
+    .leftJoin(dmsDocumentVersions, eq(dmsDocumentVersions.documentId, dmsDocuments.id))
+    .where(
+      or(
+        eq(dmsDocuments.currentMediaAssetId, mediaAssetId),
+        eq(dmsDocumentVersions.mediaAssetId, mediaAssetId),
+      ),
+    );
+  if (docs.length === 0) return null;
+
+  cache.dmsScope ??= await resolveDmsAccessScope(auth);
+  const scope = cache.dmsScope;
+  const overlays = await loadDmsGrantOverlayForDocuments(
+    scope,
+    docs.map((d) => d.id),
+  );
+  const caps = docs
+    .filter((d) => !d.deletedAt)
+    .map((d) => evaluateDmsCapabilities(scope, d, overlays.get(d.id)));
+  return {
+    canDownload: caps.some((c) => c.canDownload),
+    canDelete: caps.length > 0 && caps.every((c) => c.canDelete),
+  };
+}
+
 function isCategoryCompatibleWithEntity(category: string, relatedEntityType: string): boolean {
   if (category === 'finance_document') {
     return ['finance', 'expense', 'finance_income', 'supplier_invoice', 'customer_payment', 'supplier_payment'].includes(
@@ -332,7 +387,13 @@ function isCategoryCompatibleWithEntity(category: string, relatedEntityType: str
 
 async function canAccessMediaEntity(
   auth: AuthContext,
-  target: { category: string; relatedEntityType: string; relatedEntityId: string },
+  target: {
+    category: string;
+    relatedEntityType: string;
+    relatedEntityId: string;
+    /** Set when the file is already stored, so DMS files can be checked against their document. */
+    mediaAssetId?: string;
+  },
   mode: 'read' | 'write',
   ownerUserId?: string | null,
   cache: MediaScopeCache = {},
@@ -617,9 +678,12 @@ async function canAccessMediaEntity(
   }
 
   if (target.relatedEntityType === 'dms_upload' || target.relatedEntityType === 'dms_document') {
-    return mode === 'read'
-      ? perms.has('dms.read') || perms.has('documents.read')
-      : perms.has('dms.create') || perms.has('dms.update');
+    if (target.mediaAssetId) {
+      const caps = await resolveDmsFileCapabilities(auth, target.mediaAssetId, cache);
+      if (caps) return mode === 'read' ? caps.canDownload : caps.canDelete;
+    }
+    // A file no document uses yet is visible only to its uploader, who was allowed above.
+    return mode === 'write' && (perms.has('dms.create') || perms.has('dms.update'));
   }
 
   if (target.relatedEntityType === 'amc_contract' || target.relatedEntityType === 'amc') {
@@ -811,6 +875,7 @@ export const mediaService = {
           category: row.category,
           relatedEntityType: row.relatedEntityType,
           relatedEntityId: row.relatedEntityId,
+          mediaAssetId: row.id,
         },
         'read',
         row.ownerUserId,
@@ -913,6 +978,7 @@ export const mediaService = {
         category: asset.category,
         relatedEntityType: asset.relatedEntityType,
         relatedEntityId: asset.relatedEntityId,
+        mediaAssetId: asset.id,
       },
       'read',
       asset.ownerUserId,
@@ -1005,6 +1071,7 @@ export const mediaService = {
           category: asset.category,
           relatedEntityType: asset.relatedEntityType,
           relatedEntityId: asset.relatedEntityId,
+          mediaAssetId: asset.id,
         },
         'write',
         asset.ownerUserId,

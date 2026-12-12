@@ -223,6 +223,16 @@ export const documentsService = {
       throw new ConflictError('Paid invoices/documents cannot be modified');
     }
 
+    // Paid states follow from recorded payments; setting them here would leave no payment behind them.
+    if (
+      existing.status !== input.status &&
+      (input.status === 'paid' || input.status === 'partially_paid')
+    ) {
+      throw new ConflictError(
+        'Record the payment under Finance > Customer Payments. The paid status is then set automatically.',
+      );
+    }
+
     const allowedNext = ALLOWED_DOCUMENT_STATUS_TRANSITIONS[existing.status] ?? [];
     if (existing.status !== input.status && !allowedNext.includes(input.status)) {
       throw new ConflictError(
